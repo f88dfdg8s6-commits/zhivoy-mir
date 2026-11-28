@@ -1,0 +1,8 @@
+{
+  "project_id": "YOUR_EXISTING_PROJECT_ID",
+  "d1": "YOUR_EXISTING_DATABASE_BINDING",
+  "r2": null,
+  "capabilities": [
+    "mcp"
+  ]
+}

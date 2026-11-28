@@ -10,3 +10,6 @@ node_modules/
 .wrangler/
 snapshots/
 exports/
+.openai/hosting.json
+*.tar.gz
+*.zip

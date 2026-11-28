@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#141619">
+<meta name="robots" content="noindex, nofollow">
+<title>Живой мир — менеджер ролевой вселенной</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<div class="shell">
+  <aside id="side" class="sidebar" aria-label="Навигация">
+    <div class="brand"><span class="brand-icon" data-icon="logo"></span><span><b>Живой мир</b><small>Менеджер ролевой вселенной</small></span></div>
+    <div class="world-group">
+      <label for="world-select">ВСЕЛЕННАЯ</label>
+      <div class="world-select">
+        <span data-icon="globe"></span>
+        <select id="world-select" aria-label="Текущая вселенная" disabled><option>Загрузка…</option></select>
+        <span class="select-arrow" data-icon="down"></span>
+      </div>
+      <button type="button" class="new-world" data-action="new"><span data-icon="plus"></span> Новая вселенная</button>
+    </div>
+    <div class="nav-group">
+      <div class="nav-label">РАБОЧАЯ ОБЛАСТЬ</div>
+      <nav id="nav"></nav>
+    </div>
+    <button type="button" class="nav-item" data-action="player"><span data-icon="users"></span>Персонаж игрока</button>
+    <button type="button" class="nav-item" data-action="controls"><span data-icon="settings"></span>Режим и диагностика</button>
+    <div class="private"><span data-icon="lock"></span><span><b>Приватное пространство</b><small>Доступ только владельцу</small></span></div>
+  </aside>
+  <button type="button" id="shade" class="shade" data-action="menu" aria-label="Закрыть меню"></button>
+  <div class="workspace">
+    <header class="toolbar">
+      <div class="toolbar-left">
+        <button type="button" class="button icon-button mobile-menu" data-action="menu" aria-label="Открыть меню" aria-controls="side" aria-expanded="false"><span data-icon="menu"></span></button>
+        <div class="search-wrap">
+          <form id="search-form" role="search">
+            <span data-icon="search"></span>
+            <input id="search" type="search" placeholder="Поиск по вселенной…" aria-label="Поиск по вселенной" autocomplete="off">
+            <kbd id="key-hint">Ctrl K</kbd>
+          </form>
+          <div id="quick" class="quick" hidden></div>
+        </div>
+      </div>
+      <div class="toolbar-actions">
+        <button type="button" class="button" data-action="import" title="Импорт"><span data-icon="upload"></span><span class="toolbar-label">Импорт</span></button>
+        <button type="button" class="button" data-action="export" title="Экспорт"><span data-icon="download"></span><span class="toolbar-label">Экспорт</span></button>
+      </div>
+    </header>
+    <main id="main" tabindex="-1" aria-busy="true"><div class="loading">Открываем вселенную…</div></main>
+  </div>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

@@ -1,0 +1,12 @@
+dist/
+.env
+.env.*
+.dev.vars*
+*.sqlite*
+*.db
+*.dump
+*.bundle
+node_modules/
+.wrangler/
+snapshots/
+exports/

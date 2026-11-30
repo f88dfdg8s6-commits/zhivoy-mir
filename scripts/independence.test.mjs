@@ -1013,3 +1013,35 @@ test('address travel in a new unmapped world persists return access and respects
   assert.equal(state().places.length,4);
   assert.equal(Object.keys(state().vehicles).length,1);
 });
+
+
+test('MCP persists nested interiors and routes out and back through the known entrance',async()=>{
+  const {tool,site}=environment();
+  const scope={world_id:'nested-space'};
+  const world={...demoWorld(),title:'Учебный мир',turn:0,npcs:[]};
+  world.scene={...world.scene,location:'Мастерская',present:[],elapsed_seconds:0};
+  assert.equal((await site('/api/worlds',{id:scope.world_id,world})).status,201);
+  const evidence='Мастерская на Полевая 16. Вход на Полевая 16, подъезд 2, этаж 6, квартира 42, кухня.';
+  const entry='Вход на Полевая 16';
+  const floor=entry+', подъезд 2, этаж 6';
+  const apartment=floor+', квартира 42';
+  const child=(parent,to,category)=>({kind:'move',to,propose_place:{parent,category,evidence}});
+  const read=async(id,episodes)=>(await tool('get_turn_context',{...scope,plan:{id,kind:'journey',episodes}})).structuredContent;
+  const view=await read('enter',[
+    {kind:'exit',to:'Полевая 16',evidence},{kind:'move',to:entry,entrance:true,evidence},
+    child(entry,'подъезд 2','zone'),child(entry+', подъезд 2','этаж 6','floor'),
+    child(floor,apartment,'room'),child(apartment,'кухня','room')
+  ]);
+  const kitchen=apartment+', кухня';
+  assert.equal(view.plan_result?.location,kitchen,JSON.stringify(view.plan_result));
+  const action='Захожу на кухню.';
+  const save={...scope,turn_id:'enter',expected_turn:view.turn,expected_revision:view.revision,
+    resolution_key:view.plan_result.key,player_text:action+'\n'+evidence,narration:action,
+    player_segments:[{kind:'action',source:action,rendered:action},{kind:'ooc',source:evidence}]};
+  assert.equal((await tool('save_game_turn',save)).structuredContent.turn,1);
+  assert.equal((await tool('save_game_turn',save)).structuredContent.duplicate,true);
+  const back=await read('return',[{kind:'exit'},{kind:'move',to:kitchen}]);
+  assert.ok(back.plan_result.episodes.some(step=>step.kind==='arrival'&&step.location==='Полевая 16'));
+  assert.equal(back.plan_result.location,kitchen);
+  assert.equal(back.plan_result.discovered,undefined);
+});

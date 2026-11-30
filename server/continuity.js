@@ -357,7 +357,7 @@ async function evaluateJourney(world,state,plan,settings) {
           map={...map,places:[...(map.places??[]),added]};
           network=undefined;
           discovered.push(added);
-          route={from:location,to,seconds:added.seconds,access:'open',inferred:true};
+          route={from:location,to:added.id,seconds:added.seconds,access:'open'};
         }
       }
       if (!exiting&&!route&&boarding&&confirmsPlace(evidence,requested)&&

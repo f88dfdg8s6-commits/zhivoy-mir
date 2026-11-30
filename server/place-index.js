@@ -211,14 +211,19 @@ export function publicPlaces(state,nearby,location) {
 export async function proposeLocalSpace(world,state,from,to,draft) {
   const room=registeredPlace(state,from);
   if (!room||room.known===false||!['building','floor','room','outdoors','zone'].includes(room.category)||
-      !['room','zone'].includes(draft.category)||registeredPlace(state,to)||registeredPlace(state,draft.parent)?.id!==room.id||
-      placeAccess(state,'',from)!=='open'||!draft.evidence?.trim()||!to.trim()||to.includes(',')||to.length>60||
-      /(?:замок|закрыт|служебн|охраня|секрет|обход|запасн|туннел|архив|склад)/iu.test(to)) return null;
-  if ((state.routes??[]).some(edge=>edge.access!=='open'&&[edge.from,edge.to].some(end=>nameOfRoom(end)===nameOfRoom(to)))) return null;
-  const key=JSON.stringify([world.id,room.id,draft.category,placeWords(to)]);
+      !['floor','room','zone'].includes(draft.category)||registeredPlace(state,to)||registeredPlace(state,draft.parent)?.id!==room.id||
+      placeAccess(state,'',from)!=='open'||!draft.evidence?.trim()) return null;
+  const parts=to.split(',').map(part=>part.trim());
+  const label=parts.pop();
+  if (parts.length&&placeWords(parts.join(', '))!==placeWords(geographicLabel(state,room))) return null;
+  if (!label||label.length>60||
+      /(?:замок|закрыт|служебн|охраня|секрет|обход|запасн|туннел|архив|склад)/iu.test(label)) return null;
+  if ((state.routes??[]).some(edge=>edge.access!=='open'&&[edge.from,edge.to].some(end=>nameOfRoom(end)===nameOfRoom(label)))) return null;
+  if ((state.places??[]).some(node=>node.parent===room.id&&[node.label,...(node.aliases??[])].some(name=>placeWords(name)===placeWords(label)))) return null;
+  const key=JSON.stringify([world.id,room.id,draft.category,placeWords(label)]);
   const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key)));
   const id='place:'+Array.from(hash.subarray(0,12),byte=>byte.toString(16).padStart(2,'0')).join('');
-  const added=definePlace(state,{id,label:to,category:draft.category,parent:room.id,known:true},draft.evidence.trim());
+  const added=definePlace(state,{id,label,category:draft.category,parent:room.id,known:true},draft.evidence.trim());
   return {...added,seconds:draft.category==='zone'?5:30,from:geographicLabel(state,room)};
 }
 

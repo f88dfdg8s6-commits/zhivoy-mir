@@ -48,6 +48,14 @@ export function liteToolDefs({sceneSchema}) {
 }
 
 /** Сводка конституции для игрового контекста: статья, заголовок, честный уровень исполнения, обязанность рассказчика. */
+// Что NPC делает открыто; причины (чувства, сведения, сомнения) рассказчику не раскрываются.
+const CONTACT_HINTS = {
+  invite: 'зовёт куда-нибудь или предлагает встретиться', message: 'пишет или передаёт весточку', call: 'звонит',
+  confront: 'хочет высказать претензию', apologize: 'хочет извиниться', reconcile: 'делает первый шаг к примирению',
+  confess: 'хочет сказать о своих чувствах', end_relationship: 'сообщает, что больше не хочет продолжать отношения',
+  small_talk: 'заговаривает о чём-то обыденном (только в этой сцене)'
+};
+
 export function constitutionSummary(constitution) {
   if (!constitution) return null;
   const reg = enforcementRegistry();
@@ -208,7 +216,7 @@ export const liteHandlers = {
     const c = this.constitution.current();
     const contacts = full ? state.intentions.filter(i => i.status === 'active' && i.kind === 'contact_player').map(i => ({
       intention_id: i.id, from: i.npc, from_name: state.characters[i.npc]?.name, to: i.about, mode: i.mode,
-      hint: {invite: 'зовёт куда-нибудь или предлагает встретиться', message: 'пишет или передаёт весточку', confront: 'хочет высказать претензию'}[i.mode]})) : [];
+      hint: CONTACT_HINTS[i.mode]})) : [];
     const here = new Set(state.scene.present.map(p => p.id));
     return {
       profile: 'lite', genre: state.genre ?? '', sandbox: !!state.sandbox,

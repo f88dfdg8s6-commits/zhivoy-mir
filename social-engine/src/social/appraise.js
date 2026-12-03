@@ -19,7 +19,7 @@ function pick(candidates, tendencies, rng, impulsivity) {
   return best;
 }
 
-function decisionReopen(p, permanent) {
+export function decisionReopen(p, permanent) {
   return {
     permanent,
     min_amends_scenes: 1 + Math.round(4 * p.grudge.holds),

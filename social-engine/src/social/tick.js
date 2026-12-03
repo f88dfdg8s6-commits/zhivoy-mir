@@ -92,6 +92,9 @@ export function advanceTime({state, hours, seed}) {
   const active = state.intentions.filter(x => x.status === 'active' && ['warn_others', 'complain_to_authority', 'avoid'].includes(x.kind));
   for (const x of active) for (const y of active) {
     if (x.npc >= y.npc || x.about !== y.about) continue;
+    // Союз — только если позиция одного стала известна другому: кто-то из двоих сам предупреждает окружающих.
+    // Совпадение молчаливых намерений (оба избегают) друг другу неизвестно и союза не создаёт.
+    if (x.kind !== 'warn_others' && y.kind !== 'warn_others') continue;
     const bond = Math.max(attachment(state.characters[x.npc], y.npc), attachment(state.characters[y.npc], x.npc));
     if (bond < 0.3) continue;
     addDelta(deltas, x.npc, y.npc, 'trust', 4); addDelta(deltas, y.npc, x.npc, 'trust', 4);

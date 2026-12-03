@@ -299,7 +299,8 @@ export class SocialEngine {
       },
       present, pending_turn: pending,
       recent_turns: s.turn_order.slice(-5).map(t => s.turns[t]).filter(t => t.status === 'committed').map(t => ({turn_id: t.turn_id, player_text: t.player_text, narration: t.final.narration})),
-      ...(full ? {active_intentions: s.intentions.filter(i => i.status === 'active' && i.disclosure !== 'hidden' && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about))),
+      ...(full ? {active_intentions: s.intentions.filter(i => i.status === 'active' && i.disclosure !== 'hidden' && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about)))
+          .map(({basis, ...i}) => i), // основание (чувства и сведения NPC) — скрытое
         encounter_briefs: this.encounterBriefs(s)} : {}),
       ...(this.isLite(s) ? this.liteContext(s, full) : {}),
       protocol: [
@@ -328,7 +329,8 @@ export class SocialEngine {
       knowledge: s.knowledge[cid] ?? [],
       // Скрытые намерения не показываются; «при встрече» — только если адресат сейчас в сцене.
       intentions: s.intentions.filter(i => i.npc === cid && i.status === 'active' && i.disclosure !== 'hidden'
-        && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about))),
+        && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about)))
+          .map(({basis, ...i}) => i), // основание (чувства и сведения NPC) — скрытое
       goals: s.goals[cid] ?? c.personality.goals.map(g => ({...g, status: 'active'})),
       boundary_history: s.history[cid] ? Object.fromEntries(Object.entries(s.history[cid]).map(([k, v]) => [k, v.boundary])) : {}
     };

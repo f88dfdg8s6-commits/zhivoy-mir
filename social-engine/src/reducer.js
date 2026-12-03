@@ -38,14 +38,15 @@ export function reduce(state, {type, payload: p}) {
       return state;
     case 'turn_interpreted': {
       const t = state.turns[p.turn_id];
-      t.interpretations.push({acts: p.acts, by: p.by});
+      t.interpretations.push({acts: p.acts, ...(p.facts ? {facts: p.facts} : {}), by: p.by});
       t.acts = p.acts;
+      if (p.facts) t.facts = p.facts; // исправленная интерпретация целиком заменяет и акты, и факты
       t.status = p.needs_review ? 'awaiting_review' : 'interpreted';
       return state;
     }
     case 'interpretation_reviewed': {
       const t = state.turns[p.turn_id];
-      t.reviews.push({approved: p.approved, notes: p.notes, by: p.by});
+      t.reviews.push({approved: p.approved, notes: p.notes, by: p.by, ...(p.interpretation_hash ? {interpretation_hash: p.interpretation_hash} : {})});
       t.status = p.approved ? 'interpretation_approved' : 'interpretation_rejected';
       return state;
     }

@@ -9,6 +9,10 @@ import {clamp, round, seededRandom} from '../util.js';
 
 const COST = {ask: 2, search: 3, confront: 0};
 
+/** Первоисточники, на которых основана гипотеза (служебно): вывод, переданный дальше, несёт их с собой. */
+function supportRoots(mind, h) {
+  return (mind.work.provenance.hypotheses[h.id]?.counted_support ?? []).flatMap(c => c.roots);
+}
 function groupView(mind, npcId, group) { return mind.work.hypotheses.filter(h => h.npc === npcId && h.group === group); }
 function personsIn(hs) {
   return [...new Set(hs.flatMap(h => [h.kind === 'culprit' ? h.proposition.subject : null, h.blames]).filter(Boolean))];
@@ -69,14 +73,14 @@ function ask(mind, inv, asker, asked, rng) {
     const protects = m.claim.subject !== asked && attachment(B, m.claim.subject) >= 0.5;
     if (willing < 0.3 || protects) { concealed++; continue; }
     const r = relation(state, asker, asked).trust / 100 * m.reliability * 1.1;
-    mind.remember(asker, {kind: 'testimony', origin_kind: m.origin_kind, claim: m.claim, source: asked, reliability: r,
+    mind.remember(asker, {kind: 'testimony', relay: m, claim: m.claim, source: asked, reliability: r,
       circumstances: `рассказал(а) ${B.name} в ходе расспросов`});
     shared++;
   }
   // Расспрос — это тоже сведения: спрошенный узнаёт, что спрашивающий подозревает.
   const top = hs.filter(h => h.status === 'open' && h.kind !== 'unknown_culprit').sort((a, b) => b.credence - a.credence)[0];
   if (top && top.credence >= 0.3) {
-    mind.remember(asked, {kind: 'statement', claim: top.proposition, source: asker,
+    mind.remember(asked, {kind: 'statement', claim: top.proposition, source: asker, roots: supportRoots(mind, top), basis: 'suspects',
       reliability: relation(state, asked, asker).trust / 100 * top.credence, circumstances: `${A.name} расспрашивал(а) об этом`});
   }
   mind.log({type: concealed && !shared ? 'information_concealed' : 'questioned', npc: asker, asked, investigation: inv.id, shared, concealed});
@@ -157,7 +161,7 @@ export function cognitionTick({state, hours, seed, tick}) {
     for (const r of [...recipients].sort()) {
       const R = state.characters[r];
       if (!isNpc(R) || !isAlive(R) || r === h.npc || r === h.proposition.subject) continue;
-      mind.remember(r, {kind: 'testimony', origin_kind: 'testimony', claim: h.proposition, source: h.npc,
+      mind.remember(r, {kind: 'testimony', roots: supportRoots(mind, h), basis: 'concluded', claim: h.proposition, source: h.npc,
         reliability: relation(state, r, h.npc).trust / 100 * 0.9, circumstances: `${npc.name} поделился(ась) выводом`});
       mind.log({type: 'conclusion_shared', npc: h.npc, to: r, hypothesis: h.id});
     }
@@ -176,6 +180,21 @@ export function cognitionTick({state, hours, seed, tick}) {
         if (!mind.work.log.some(l => l.type === 'not_worth_attention' && l.npc === npc.id && l.group === r.group)) mind.log({type: 'not_worth_attention', npc: npc.id, group: r.group, interest: r.interest, threshold: r.threshold});
       }
     }
+    // Возобновление: убеждение по делу пересмотрено после того, как расследование завершилось.
+    if (!inv) for (const old of mind.work.investigations.filter(i => i.npc === npc.id && i.reopen_requested && i.status !== 'active')) {
+      const r = ranked.find(x => x.group === old.group);
+      const req = old.reopen_requested;
+      delete old.reopen_requested;
+      if (!r || r.interest < r.threshold) { mind.log({type: 'reopen_declined', npc: npc.id, investigation: old.id, interest: r?.interest ?? 0}); continue; }
+      old.rounds.push({status: old.status, end_reason: old.end_reason, ended_tick: old.ended_tick, asked: old.asked, searched: old.searched,
+        found: old.found, steps: old.steps, spent_hours: old.spent_hours});
+      old.history.push({tick, from: old.status, to: 'active', reason: req.reason});
+      Object.assign(old, {status: 'active', asked: [], searched: [], found: [], steps: [], confronted: false, ended_tick: null, end_reason: null,
+        interest: r.interest, budget_hours: round(old.spent_hours + 6 + 30 * cog.diligence * (0.5 + r.stake), 1)});
+      mind.log({type: 'investigation_reopened', npc: npc.id, investigation: old.id, reason: req.reason});
+      inv = old;
+      break;
+    }
     const best = ranked.find(r => r.interest >= r.threshold && !mind.work.investigations.some(i => i.npc === npc.id && i.group === r.group));
     if (inv && best && best.interest > inv.interest + 0.25) {
       Object.assign(inv, {status: 'superseded', ended_tick: tick, end_reason: 'появилась более важная цель'});
@@ -185,7 +204,7 @@ export function cognitionTick({state, hours, seed, tick}) {
     if (!inv && best) {
       inv = {id: mind.next('inv'), npc: npc.id, group: best.group, status: 'active', interest: best.interest, stake: best.stake,
         budget_hours: round(6 + 30 * cog.diligence * (0.5 + best.stake), 1), spent_hours: 0, asked: [], searched: [], found: [], confronted: false,
-        steps: [], started_tick: tick, goal: 'выяснить: ' + groupView(mind, npc.id, best.group).filter(h => h.status === 'open').map(h => render(h.proposition, names)).join(' / ')};
+        steps: [], rounds: [], history: [{tick, from: null, to: 'active', reason: 'подозрение сочтено стоящим внимания'}], started_tick: tick, goal: 'выяснить: ' + groupView(mind, npc.id, best.group).filter(h => h.status === 'open').map(h => render(h.proposition, names)).join(' / ')};
       mind.work.investigations.push(inv);
       mind.log({type: 'investigation_started', npc: npc.id, investigation: inv.id, interest: best.interest});
       const priority = 1 + Math.round(4 * clamp(best.interest, 0, 1));

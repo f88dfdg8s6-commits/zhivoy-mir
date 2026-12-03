@@ -31,21 +31,45 @@ export const MUTANTS = [
   ['NPC получают доступ к объективной истине (оракул)', 'src/cognition/investigate.js', 'const mind = new Mind(state, {tick, rng});',
     "const mind = new Mind(state, {tick, rng}); for (const f of state.world?.facts ?? []) for (const c of Object.values(state.characters)) mind.remember(c.id, {kind: 'observation', claim: f.proposition, source: 'self', reliability: 0.9});"],
   ['Скрытое действие замечают присутствующие', 'src/engine.js', "source: 'turn:' + turnId}); continue; }", "source: 'turn:' + turnId}); }"],
-  ['Гипотеза подтверждается одной лишь высокой уверенностью', 'src/cognition/mind.js', 'if (h.credence >= threshold && sources.size >= 2 && firsthand)', 'if (h.credence >= 0.5)'],
-  ['Подтверждение без прямого наблюдения или улики', 'src/cognition/mind.js', 'sources.size >= 2 && firsthand)', 'sources.size >= 2)'],
-  ['Подтверждение без независимых источников', 'src/cognition/mind.js', 'sources.size >= 2 && firsthand)', 'firsthand)'],
+  ['Гипотеза подтверждается одной лишь высокой уверенностью', 'src/cognition/mind.js', 'if (h.credence >= T && proven)', 'if (h.credence >= 0.5)'],
+  ['Подтверждение без прямого наблюдения или улики', 'src/cognition/mind.js', 'const proven = S.agents.length >= 2 && S.firsthand;', 'const proven = S.agents.length >= 2;'],
+  ['Подтверждение без независимых источников', 'src/cognition/mind.js', 'const proven = S.agents.length >= 2 && S.firsthand;', 'const proven = S.firsthand;'],
   ['Обыск находит улики в любом месте', 'src/cognition/investigate.js', '.filter(e => e.place === place)) {', '.filter(e => true)) {'],
   ['Расследуют все, независимо от личности', 'src/cognition/investigate.js', 'const best = ranked.find(r => r.interest >= r.threshold &&', 'const best = ranked.find(r => true &&'],
   ['Старые сведения не пересматриваются', 'src/cognition/mind.js', 'm.reliability = round(m.reliability * 0.5, 3);', ''],
-  ['Опровергающие сведения не учитываются', 'src/cognition/mind.js', "- con.reduce((s, [m, w]) => s + w * Math.log(1 + 6 * m.reliability), 0);", ';'],
+  ['Опровергающие сведения не учитываются', 'src/cognition/mind.js', 'L: this.prior(npcId, h) + S.total - C.total,', 'L: this.prior(npcId, h) + S.total,'],
   ['Скрытые намерения видны рассказчику', 'src/engine.js', "i.status === 'active' && i.disclosure !== 'hidden'\n", "i.status === 'active'\n"],
   ['Скрытая часть хода выдаётся всем', 'src/engine.js', "full === 'hidden' ? t.consequences : {...t.consequences, hidden: undefined}", 't.consequences'],
   ['Отчёт о времени раскрывает деятельность NPC', 'src/engine.js', "if (!CAPS[principal.role].includes('read.hidden')) return", 'if (false) return'],
-  ['Расспрошенный выдаёт всё, даже покрывая близкого', 'src/cognition/investigate.js', 'if (willing < 0.3 || protects)', 'if (false)']
+  ['Расспрошенный выдаёт всё, даже покрывая близкого', 'src/cognition/investigate.js', 'if (willing < 0.3 || protects)', 'if (false)'],
+  // Исправления раздела 14: происхождение сведений, повторная интерпретация, пересмотр убеждений.
+  ['Независимость считается по рассказчикам, а не по первоисточникам', 'src/cognition/mind.js', 'const roots = this.prov(m.id).roots;', "const roots = ['teller:' + m.source];"],
+  ['Первоисточник учитывается при каждом пересказе', 'src/cognition/mind.js', 'const fresh = roots.filter(r => !covered.has(r));', 'const fresh = roots;'],
+  ['Повторы слуха сохраняются как новые сведения', 'src/cognition/mind.js', 'const covering = same.find(m => roots.every(x => this.prov(m.id).roots.includes(x)));', 'const covering = null;'],
+  ['Нет защиты от круговой передачи', 'src/cognition/mind.js', 'if (chain.includes(npcId)) {', 'if (false) {'],
+  ['Сведение учитывается и «за» альтернативу, и «против» гипотезы', 'src/cognition/mind.js', 'con.filter(x => live(x) && !elsewhere.has(x[0].id))', 'con.filter(x => live(x))'],
+  ['Отказ информатора от своих слов не учитывается', 'src/cognition/mind.js', 'const live = ([m]) => !withdrawn.has(m.id);', 'const live = () => true;'],
+  ['Одно расхождение порождает дубликат группы гипотез', 'src/cognition/mind.js', 'if (this.competing(npcId, o.claim, m.claim)) continue;', ''],
+  ['Служебная цепочка попадает в субъективную память NPC', 'src/cognition/mind.js', 'circumstances, reliability: r, base_reliability: r, notes: [], also_heard_from: []};', 'circumstances, reliability: r, base_reliability: r, notes: [], also_heard_from: [], chain};'],
+  ['Исправление интерпретации не заменяет факты', 'src/engine.js', "acts: input.acts, facts: input.facts, by: principal.id, needs_review: true", 'acts: input.acts, by: principal.id, needs_review: true'],
+  ['Шлюз теряет исправленные факты', 'src/gateway.js', "{universe_id, turn_id, acts, facts: facts ?? []}", '{universe_id, turn_id, acts, facts: []}'],
+  ['Контролёр проверяет только акты', 'src/gateway.js', 'acts: current.acts, facts: current.facts, context', 'acts: current.acts, facts: [], context'],
+  ['Утверждение устаревшей интерпретации принимается', 'src/engine.js', 'if (input.interpretation_hash && input.interpretation_hash !== interpretationHash(t))', 'if (false)'],
+  ['Скрытое действие можно приписать другому', 'src/engine.js', "f.mode === 'covert' && f.proposition.subject !== actorId", 'false'],
+  ['Подтверждённое убеждение не пересматривается', 'src/cognition/mind.js', "} else if (h.status === 'confirmed') {", "} else if (false) {"],
+  ['Опровергнутая гипотеза не открывается вновь', 'src/cognition/mind.js', "} else if (h.status === 'refuted') {", "} else if (false) {"],
+  ['Расследование не возобновляется', 'src/cognition/mind.js', 'i.reopen_requested = {tick: this.tick, reason: `гипотеза ${h.id}: ${reason}`};', ''],
+  ['Последствия подтверждения начисляются повторно', 'src/cognition/mind.js', "if (this.applied(key)) { this.log({type: 'consequences_already_applied'", "if (false) { this.log({type: 'consequences_already_applied'"],
+  ['Пересмотр убеждения откатывает отношения', 'src/cognition/mind.js', "this.log({type: 'belief_revised', npc: npcId, hypothesis: h.id, from});",
+    "this.log({type: 'belief_revised', npc: npcId, hypothesis: h.id, from}); if (this.accused(h)) { addDelta(this.deltas, npcId, this.accused(h), 'trust', 34); addDelta(this.deltas, npcId, this.accused(h), 'resentment', -30); }"],
+  ['Пересмотр убеждения отменяет решения', 'src/cognition/mind.js', "this.log({type: 'belief_revised', npc: npcId, hypothesis: h.id, from});",
+    "this.log({type: 'belief_revised', npc: npcId, hypothesis: h.id, from}); for (const d of this.state.decisions) if (d.basis === 'investigation:' + h.id) d.status = 'revoked';"],
+  ['Происхождение не восстанавливается из журнала', 'src/cognition/mind.js', "for (const key of ['memories', 'roots', 'hypotheses']) Object.assign(cg.provenance[key], patch.provenance?.[key] ?? {});", ''],
+  ['Персонаж «знает» глубину цепочки собеседника', 'src/cognition/mind.js', "informant_basis: informantBasis,", "informant_basis: chain.length > 1 ? 'chain:' + chain.join('>') : informantBasis,"]
 ];
 
 function runTests(dir) {
-  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', ...['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition'].map(f => `test/${f}.test.mjs`)],
+  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', ...['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'artistic'].map(f => `test/${f}.test.mjs`)],
     {cwd: dir, encoding: 'utf8', timeout: 300000});
   const pass = Number(r.stdout.match(/# pass (\d+)/)?.[1] ?? 0), fail = Number(r.stdout.match(/# fail (\d+)/)?.[1] ?? 0);
   return {ok: r.status === 0, pass, fail};

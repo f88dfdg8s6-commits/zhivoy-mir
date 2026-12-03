@@ -6,7 +6,7 @@
 // Адаптеры моделей подключаются как функции:
 //   interpreter({context, player_text, actor_id, feedback}) -> {acts, facts?}  (facts: said|visible|covert, см. docs/COGNITION.md)
 //   narrator({context, sealed, player_text, feedback}) -> {narration, reaction_spans}
-//   controller.reviewInterpretation({player_text, acts, context}) -> {approved, notes}
+//   controller.reviewInterpretation({player_text, acts, facts, context}) -> {approved, notes}  (проверяет обе составляющие)
 //   controller.verify({narration, checklist, sealed, player_text}) -> [{id, pass, fragment, reason}]
 // Контролёр должен быть независимой моделью/сессией: шлюз действует от отдельного участника.
 import {EngineError} from './util.js';
@@ -37,10 +37,13 @@ export class StrictGateway {
       try {
         let res = i === 0 || !this.turnExists(universe_id, turn_id)
           ? this.as('server', 'submit_action', {universe_id, turn_id, actor_id, player_text, acts, ...(facts?.length ? {facts} : {})})
-          : this.as('server', 'revise_interpretation', {universe_id, turn_id, acts});
+          // Исправление атомарно заменяет и акты, и факты; отсутствие фактов — явное удаление прежних.
+          : this.as('server', 'revise_interpretation', {universe_id, turn_id, acts, facts: facts ?? []});
         if (res.status === 'awaiting_review') {
-          const review = await this.controller.reviewInterpretation({player_text, acts, context});
-          res = this.as('ctrl', 'review_interpretation', {universe_id, turn_id, approved: !!review.approved, notes: review.notes ?? ''});
+          // Контролёр получает актуальную интерпретацию целиком (из движка, а не из памяти шлюза).
+          const current = this.engine.call(this.ctrl, 'get_turn', {universe_id, turn_id}).interpretation;
+          const review = await this.controller.reviewInterpretation({player_text, acts: current.acts, facts: current.facts, context});
+          res = this.as('ctrl', 'review_interpretation', {universe_id, turn_id, approved: !!review.approved, notes: review.notes ?? '', interpretation_hash: current.hash});
           if (!review.approved) { feedback = review.notes; log.push({stage: 'review', rejected: review.notes}); continue; }
         }
         sealed = res;

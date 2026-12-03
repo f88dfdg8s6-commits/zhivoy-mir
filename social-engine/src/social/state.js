@@ -3,7 +3,8 @@ import {RELATION_DIMS} from '../model/acts.js';
 import {relationFrom} from '../model/character.js';
 import {clamp, round} from '../util.js';
 
-export const emptyCognition = () => ({memories: [], hypotheses: [], investigations: [], log: [], counters: {m: 0, h: 0, g: 0, inv: 0, log: 0}});
+export const emptyCognition = () => ({memories: [], hypotheses: [], investigations: [], log: [], counters: {m: 0, h: 0, g: 0, inv: 0, log: 0},
+  provenance: {memories: {}, roots: {}, hypotheses: {}}, applied: []});
 
 export function emptyUniverse({id, title, mode, owner, created_at}) {
   return {

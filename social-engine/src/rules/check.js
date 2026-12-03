@@ -89,6 +89,8 @@ export function engineChecklist(consequences) {
     ...consequences.reactions.map(r => ({id: `reaction:${r.id}`, kind: 'engine',
       question: `Изображает ли указанный фрагмент именно реакцию «${r.label}» персонажа ${r.npc_name}, без смягчения и без замены другой реакцией?`})),
     {id: 'engine:no_player_override', kind: 'engine', question: 'Не приписывает ли повествование игроку слов, мыслей, решений или действий, которых не было в исходном тексте?'},
-    {id: 'engine:no_unsealed_consequences', kind: 'engine', question: 'Не добавляет ли повествование социальных последствий (прощение, примирение, нападение, уход), которых нет в зафиксированных реакциях?'}
+    {id: 'engine:no_unsealed_consequences', kind: 'engine', question: 'Не добавляет ли повествование социальных последствий (прощение, примирение, нападение, уход), которых нет в зафиксированных реакциях?'},
+    ...(consequences.hidden?.world_facts?.length ? [{id: 'engine:covert_unnoticed', kind: 'engine',
+      question: 'Не показывает ли повествование, что кто-либо из персонажей заметил или узнал скрытое действие игрока?'}] : [])
   ];
 }

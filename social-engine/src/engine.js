@@ -16,7 +16,10 @@ import {arr, bool, check, id, int, num, obj, oneOf, str} from './schema.js';
 import {EngineError, deepFreeze, detached, fail, hashOf, normalizeText, nowIso} from './util.js';
 import {characterSchema} from './model/character.js';
 import {CODE_CONDITIONS} from './rules/compile.js';
-import {Mind} from './cognition/mind.js';
+import {Mind, normalizeCognition} from './cognition/mind.js';
+
+/** Отпечаток текущей интерпретации хода: акты и факты вместе. Утверждение контролёра привязывается к нему. */
+const interpretationHash = t => hashOf({acts: t.acts ?? [], facts: t.facts ?? []});
 import {cognitionTick} from './cognition/investigate.js';
 import {contradicts, propositionSchema, render, sameFact} from './cognition/props.js';
 import {perceive} from './social/appraise.js';
@@ -58,10 +61,10 @@ export const TOOLS = [
   ['submit_action', 'turn.submit', obj({...op, ...uni, ...rev, turn_id: id, actor_id: id, player_text: str(100000, 1), acts: arr(actSchema, 30), facts: arr(factSchema, 30), extra_speech: arr(str(20000, 1), 50)},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'actor_id', 'player_text', 'acts']), true,
     'Записать исходный текст действия дословно и его интерпретацию. Каждый акт ссылается на дословный фрагмент текста. В обычном режиме сервер сразу рассчитывает и запечатывает реакции NPC.'],
-  ['review_interpretation', 'turn.review', obj({...op, ...uni, ...rev, turn_id: id, approved: bool, notes: str(2000)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'approved']), true,
+  ['review_interpretation', 'turn.review', obj({...op, ...uni, ...rev, turn_id: id, approved: bool, notes: str(2000), interpretation_hash: str(64, 64)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'approved']), true,
     'Строгий режим: контролёр утверждает или отклоняет интерпретацию до расчёта реакций.'],
-  ['revise_interpretation', 'turn.interpret', obj({...op, ...uni, ...rev, turn_id: id, acts: arr(actSchema, 30, 1)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'acts']), true,
-    'Исправить отклонённую контролёром интерпретацию (до расчёта реакций).'],
+  ['revise_interpretation', 'turn.interpret', obj({...op, ...uni, ...rev, turn_id: id, acts: arr(actSchema, 30), facts: arr(factSchema, 30)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'acts']), true,
+    'Исправить отклонённую контролёром интерпретацию (до расчёта реакций). Обязательны и acts, и facts: они целиком заменяют прежние (facts: [] удаляет все факты). Повторно проверяются цитаты, субъект скрытого действия и права.'],
   ['submit_narration', 'turn.narrate', obj({...op, ...uni, ...rev, turn_id: id, narration: str(200000, 1), reaction_spans: {type: 'object', properties: {}, required: [], additionalProperties: str(5000), maxProperties: 200}, commit: bool},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'narration', 'reaction_spans']), true,
     'Передать повествование на проверку. reaction_spans: для каждой запечатанной реакции — точный фрагмент повествования. commit=true сохраняет ход, если проверка пройдена (обычный режим).'],
@@ -298,7 +301,8 @@ export class SocialEngine {
     const base = {turn_id: t.turn_id, seq: t.seq, status: t.status, actor: t.actor, player_text: t.player_text, speech: t.speech, ruleset: t.ruleset};
     if (!full) return {...base, final: t.final && {narration: t.final.narration, source: t.final.source}};
     const consequences = t.consequences && (full === 'hidden' ? t.consequences : {...t.consequences, hidden: undefined});
-    return {...base, rules: t.rules, interpretations: t.interpretations, reviews: t.reviews, consequences, attempts: t.attempts, final: t.final,
+    return {...base, rules: t.rules, interpretations: t.interpretations, interpretation: {acts: t.acts ?? [], facts: t.facts ?? [], hash: interpretationHash(t)},
+      reviews: t.reviews, consequences, attempts: t.attempts, final: t.final,
       checklist: t.consequences ? this.checklistFor(t) : []};
   }
   t_get_character(principal, input) {
@@ -347,20 +351,17 @@ export class SocialEngine {
       if (!actor) fail('UNKNOWN_CHARACTER', 'Действующий персонаж не найден.');
       if (actor.kind === 'npc' && !['narrator', 'owner', 'server'].includes(principal.role)) this.deny(principal, 'submit_action', 'действия NPC задаёт только рассказчик', input.actor_id);
       this.noPendingTurn(state);
-      validateActs(state, input.actor_id, input.acts);
-      this.checkQuotes(input.player_text, input.acts);
-      this.checkQuotes(input.player_text, input.facts ?? []);
-      for (const f of input.facts ?? []) if (f.mode === 'covert' && f.proposition.subject !== input.actor_id) fail('INVALID_INPUT', 'Скрытое действие можно записать только за действующего персонажа.');
-      if (!input.acts.length && !(input.facts ?? []).length) fail('INVALID_INPUT', 'Нужен хотя бы один акт или факт.');
+      const facts = input.facts ?? [];
+      this.validateInterpretation(state, input.actor_id, input.player_text, input.acts, facts);
       for (const extra of input.extra_speech ?? []) if (!normalizeText(input.player_text).includes(normalizeText(extra))) fail('QUOTE_NOT_IN_SOURCE', 'Дополнительная реплика не найдена в исходном тексте.');
       const speech = [...new Set([...extractSpeech(input.player_text), ...(input.extra_speech ?? [])])];
       const {ruleset, rules} = this.rules.active(input.universe_id); // загружается из базы для каждого хода
-      emit('turn_action_recorded', {turn_id: input.turn_id, actor: input.actor_id, player_text: input.player_text, speech, facts: input.facts ?? [],
+      emit('turn_action_recorded', {turn_id: input.turn_id, actor: input.actor_id, player_text: input.player_text, speech,
         submitted_by: {id: principal.id, role: principal.role}, ruleset, rules});
       const strict = state.mode === 'strict';
-      emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, by: principal.id, needs_review: strict});
+      emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, facts, by: principal.id, needs_review: strict});
       if (!strict) this.resolve(state, emit, input.turn_id);
-      return {turn_id: input.turn_id, status: state.turns[input.turn_id].status, speech_segments: speech, ruleset,
+      return {turn_id: input.turn_id, status: state.turns[input.turn_id].status, speech_segments: speech, ruleset, interpretation_hash: interpretationHash(state.turns[input.turn_id]),
         ...(strict ? {next: 'review_interpretation (контролёр)'} : this.sealedView(state.turns[input.turn_id]))};
     });
   }
@@ -377,7 +378,9 @@ export class SocialEngine {
         if (pres.id === t.actor) continue;
         if (f.mode === 'said') {
           if (!perceive({state, presence: pres, acts: [{kind: 'small_talk'}]}).hears) continue;
-          mind.remember(pres.id, {kind: 'statement', claim: f.proposition, source: t.actor, reliability: relation(state, pres.id, t.actor).trust / 100,
+          // Говорящий NPC пересказывает то, что знает сам: происхождение сведения сохраняется (служебно).
+          const relay = mind.knowledgeOf(t.actor, f.proposition);
+          mind.remember(pres.id, {kind: 'statement', claim: f.proposition, source: t.actor, relay, reliability: relation(state, pres.id, t.actor).trust / 100 * (relay ? relay.reliability : 1),
             circumstances: `слышал(а) в сцене «${state.scene.title || state.scene.id}»: «${f.quote.slice(0, 200)}»`});
         } else if (!actorPresence?.concealed) {
           mind.remember(pres.id, {kind: 'observation', claim: f.proposition, source: 'self', reliability: pres.distance === 'far' ? 0.75 : 0.9,
@@ -404,7 +407,9 @@ export class SocialEngine {
       const t = state.turns[input.turn_id] ?? fail('TURN_NOT_FOUND', 'Ход не найден.');
       if (t.status !== 'awaiting_review') fail('INVALID_STATE', `Ход в статусе ${t.status}.`);
       if (t.interpretations.at(-1).by === principal.id) this.deny(principal, 'review_interpretation', 'автор интерпретации не может её утверждать');
-      emit('interpretation_reviewed', {turn_id: input.turn_id, approved: input.approved, notes: input.notes ?? '', by: principal.id});
+      // Утверждение относится к конкретной версии интерпретации (акты и факты вместе).
+      if (input.interpretation_hash && input.interpretation_hash !== interpretationHash(t)) fail('INTERPRETATION_CHANGED', 'Интерпретация изменилась после проверки: перечитайте ход.');
+      emit('interpretation_reviewed', {turn_id: input.turn_id, approved: input.approved, notes: input.notes ?? '', by: principal.id, interpretation_hash: interpretationHash(t)});
       if (input.approved) this.resolve(state, emit, input.turn_id);
       return {turn_id: input.turn_id, status: state.turns[input.turn_id].status, ...(input.approved ? this.sealedView(state.turns[input.turn_id]) : {})};
     });
@@ -413,11 +418,20 @@ export class SocialEngine {
     return this.mutate(principal, input, (state, emit) => {
       const t = state.turns[input.turn_id] ?? fail('TURN_NOT_FOUND', 'Ход не найден.');
       if (!['interpretation_rejected', 'awaiting_review'].includes(t.status)) fail('INTERPRETATION_SEALED', 'Реакции уже рассчитаны: интерпретацию изменить нельзя.');
-      validateActs(state, t.actor, input.acts);
-      this.checkQuotes(t.player_text, input.acts);
-      emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, by: principal.id, needs_review: true});
-      return {turn_id: input.turn_id, status: 'awaiting_review'};
+      if (!Array.isArray(input.facts)) fail('INVALID_INPUT', 'revise_interpretation.facts обязателен: исправление заменяет и акты, и факты (передайте [] для удаления).');
+      const actor = state.characters[t.actor];
+      if (actor?.kind === 'npc' && !['narrator', 'owner', 'server'].includes(principal.role)) this.deny(principal, 'revise_interpretation', 'действия NPC задаёт только рассказчик', t.actor);
+      // Атомарная замена: новые акты и новые факты целиком заменяют прежние; те же проверки, что при первой подаче.
+      this.validateInterpretation(state, t.actor, t.player_text, input.acts, input.facts);
+      emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, facts: input.facts, by: principal.id, needs_review: true});
+      return {turn_id: input.turn_id, status: 'awaiting_review', interpretation_hash: interpretationHash(state.turns[input.turn_id])};
     });
+  }
+  validateInterpretation(state, actorId, playerText, acts, facts) {
+    validateActs(state, actorId, acts);
+    this.checkQuotes(playerText, acts);
+    this.checkQuotes(playerText, facts);
+    for (const f of facts) if (f.mode === 'covert' && f.proposition.subject !== actorId) fail('INVALID_INPUT', 'Скрытое действие можно записать только за действующего персонажа.');
   }
   checklistFor(t) {
     return [...engineChecklist(t.consequences), ...t.rules.filter(r => r.category === 'llm' && !r.overridden_by)
@@ -569,9 +583,15 @@ export class SocialEngine {
   }
   t_get_cognition(principal, input) {
     const s = this.store.universe(input.universe_id).state;
-    const cg = s.cognition ?? {memories: [], hypotheses: [], investigations: [], log: []};
+    const cg = normalizeCognition(s.cognition);
     const by = x => !input.character_id || x.npc === input.character_id;
+    const pick = (map, ids) => Object.fromEntries(Object.entries(map).filter(([k]) => ids.has(k)));
+    const memIds = new Set(cg.memories.filter(by).map(m => m.id)), hypIds = new Set(cg.hypotheses.filter(by).map(h => h.id));
+    const mems = pick(cg.provenance.memories, memIds);
+    const rootIds = new Set(Object.values(mems).flatMap(p => p.roots));
     return {
+      // Служебный слой (только read.hidden): первоисточники и цепочки передачи. Персонажу он неизвестен.
+      provenance: {memories: mems, roots: pick(cg.provenance.roots, rootIds), hypotheses: pick(cg.provenance.hypotheses, hypIds)},
       memories: cg.memories.filter(by),
       hypotheses: cg.hypotheses.filter(by).map(h => ({...h, matches_world: this.accuracy(s, h.proposition)})),
       investigations: cg.investigations.filter(by),

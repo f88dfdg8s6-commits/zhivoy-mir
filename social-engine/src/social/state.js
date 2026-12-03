@@ -3,6 +3,8 @@ import {RELATION_DIMS} from '../model/acts.js';
 import {relationFrom} from '../model/character.js';
 import {clamp, round} from '../util.js';
 
+export const emptyCognition = () => ({memories: [], hypotheses: [], investigations: [], log: [], counters: {m: 0, h: 0, g: 0, inv: 0, log: 0}});
+
 export function emptyUniverse({id, title, mode, owner, created_at}) {
   return {
     id, title, mode, owner, created_at,
@@ -18,6 +20,8 @@ export function emptyUniverse({id, title, mode, owner, created_at}) {
     turns: {}, turn_order: [], pending_turn: null, turn_seq: 0,
     violations: [],
     social_log: [],
+    cognition: emptyCognition(),   // скрытая познавательная деятельность NPC
+    world: {facts: [], evidence: []}, // объективный слой: только владелец/сервер мира
     counters: {decision: 0, knowledge: 0, intention: 0, violation: 0, social: 0}
   };
 }

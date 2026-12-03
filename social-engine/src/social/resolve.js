@@ -4,6 +4,7 @@
 import {appraiseTarget, appraiseWitness, reconsider} from './appraise.js';
 import {applyDelta, isAlive, isNpc, presentNpcs, relation} from './state.js';
 import {ACTS, REACTION_LABELS} from '../model/acts.js';
+import {applyCognition} from '../cognition/mind.js';
 import {fail, hashOf, seededRandom} from '../util.js';
 
 export function validateActs(state, actorId, acts) {
@@ -24,7 +25,7 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
   const rngFor = npcId => seededRandom(`${seed}:${state.turn_seq}:${npcId}`);
   const turnSeq = state.turn_seq;
   const targets = [...new Set(acts.map(a => a.target))].filter(t => isNpc(state.characters[t]) && isAlive(state.characters[t]));
-  const witnesses = presentNpcs(state).filter(p => p.id !== actorId && !targets.includes(p.id) && isAlive(state.characters[p.id]));
+  const witnesses = !acts.length ? [] : presentNpcs(state).filter(p => p.id !== actorId && !targets.includes(p.id) && isAlive(state.characters[p.id]));
   const audience = witnesses.length;
   const targetResults = [];
   const revoked = [], kept = [];
@@ -102,7 +103,7 @@ export function applyConsequences(state, c) {
   for (const i of c.intentions ?? []) {
     const dup = state.intentions.find(x => x.status === 'active' && x.npc === i.npc && x.kind === i.kind && x.about === i.about);
     if (dup) { dup.priority = Math.max(dup.priority, i.priority); continue; }
-    state.intentions.push({id: `i${++state.counters.intention}`, ...i, status: 'active', origin: c.turn_id ?? c.origin});
+    state.intentions.push({id: `i${++state.counters.intention}`, ...i, status: 'active', origin: c.turn_id ?? c.origin ?? i.origin});
     const npc = state.characters[i.npc];
     // Способность менять планы: гибкий персонаж откладывает текущую цель ради нового намерения.
     if (npc?.personality && npc.personality.plan_flexibility >= 0.5) {
@@ -110,7 +111,8 @@ export function applyConsequences(state, c) {
       const top = goals.filter(g => g.status === 'active').sort((a, b) => b.priority - a.priority)[0];
       if (top && i.priority >= top.priority) {
         top.status = 'postponed';
-        top.postponed_by = i.kind;
+        // Причина из скрытого намерения не раскрывается: видно лишь, что у персонажа появились другие заботы.
+        top.postponed_by = i.disclosure === 'hidden' ? 'private_matter' : i.kind;
       }
     }
   }
@@ -119,4 +121,6 @@ export function applyConsequences(state, c) {
     if (it) Object.assign(it, {status: done.status, outcome: done.outcome});
   }
   for (const s of c.social_events ?? []) state.social_log.push({id: `s${++state.counters.social}`, ...s});
+  if (c.cognition) applyCognition(state, c.cognition);
+  for (const f of c.world_facts ?? []) { state.world ??= {facts: [], evidence: []}; state.world.facts.push(f); }
 }

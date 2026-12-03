@@ -3,6 +3,7 @@
 // Здесь нет обращений ко времени, случайности или сети: только данные событий.
 import {emptyUniverse} from './social/state.js';
 import {applyConsequences} from './social/resolve.js';
+import {emptyCognition} from './social/state.js';
 
 export function reduce(state, {type, payload: p}) {
   switch (type) {
@@ -30,7 +31,7 @@ export function reduce(state, {type, payload: p}) {
     }
     case 'turn_action_recorded':
       state.turns[p.turn_id] = {turn_id: p.turn_id, seq: state.turn_seq, status: 'recorded', actor: p.actor, player_text: p.player_text,
-        speech: p.speech, submitted_by: p.submitted_by, ruleset: p.ruleset, rules: p.rules, scene_id: state.scene.id,
+        speech: p.speech, facts: p.facts ?? [], submitted_by: p.submitted_by, ruleset: p.ruleset, rules: p.rules, scene_id: state.scene.id,
         interpretations: [], reviews: [], attempts: [], consequences: null, final: null};
       state.turn_order.push(p.turn_id);
       state.pending_turn = p.turn_id;
@@ -81,6 +82,7 @@ export function reduce(state, {type, payload: p}) {
     case 'turn_committed': {
       const t = state.turns[p.turn_id];
       applyConsequences(state, t.consequences);
+      if (t.consequences.hidden) applyConsequences(state, t.consequences.hidden);
       t.status = 'committed';
       t.final = {attempt: p.attempt, source: p.source, narration: p.narration, unverified: p.unverified};
       state.turn_seq += 1;
@@ -92,6 +94,14 @@ export function reduce(state, {type, payload: p}) {
       state.pending_turn = null;
       return state;
     }
+    case 'cognition_updated':
+      state.cognition ??= emptyCognition();
+      applyConsequences(state, p.consequences);
+      return state;
+    case 'world_fact_added':
+      state.world ??= {facts: [], evidence: []};
+      state.world[p.kind === 'evidence' ? 'evidence' : 'facts'].push(p.item);
+      return state;
     case 'time_advanced':
       applyConsequences(state, p.consequences);
       state.clock.social_hours += p.hours;

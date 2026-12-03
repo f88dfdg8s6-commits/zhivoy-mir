@@ -52,7 +52,11 @@ switch (cmd) {
     engine.call(p, 'create_universe', {operation_id: opId(), ...sc.universe});
     const rev = () => engine.call(p, 'get_turn_context', {universe_id: u}).revision;
     for (const c of sc.characters) engine.call(p, 'upsert_character', {operation_id: opId(), universe_id: u, expected_revision: rev(), character: c});
-    const first = Object.values(sc.scenes ?? {})[0];
+    // Объективный слой мира (скрытые факты и улики), если сценарий его задаёт. Наблюдения NPC не загружаются:
+    // это игровые события, их вводят по ходу игры (world_observation).
+    for (const f of sc.world?.facts ?? []) engine.call(p, 'add_world_fact', {operation_id: opId(), universe_id: u, expected_revision: rev(), ...f});
+    for (const e of sc.world?.evidence ?? []) engine.call(p, 'add_evidence', {operation_id: opId(), universe_id: u, expected_revision: rev(), ...e});
+    const first = Array.isArray(sc.scenes) ? sc.scenes[0] : Object.values(sc.scenes ?? {})[0];
     if (first) engine.call(p, 'set_scene', {operation_id: opId(), universe_id: u, expected_revision: rev(), scene: first});
     out({universe_id: u, revision: rev(), characters: sc.characters.length});
     break;

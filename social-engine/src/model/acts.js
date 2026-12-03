@@ -65,7 +65,7 @@ export const GOAL_TRIGGERS = Object.freeze(['boundary_violated', 'humiliated_pub
   'betrayed', 'helped', 'apologized_to', 'witnessed_violence', 'witnessed_harm_to_attached', 'witnessed_humiliation',
   'heard_rumor']);
 export const INTENTION_KINDS = Object.freeze(['avoid', 'warn_others', 'spread_rumor', 'complain_to_authority',
-  'retaliate', 'seek_support', 'reconcile', 'protect', 'confront_later']);
+  'retaliate', 'seek_support', 'reconcile', 'protect', 'confront_later', 'investigate']);
 
 export const REACTION_LABELS = Object.freeze({
   comply: 'соглашается', refuse: 'прямо отказывает', warn: 'предупреждает', ignore: 'не обращает внимания',

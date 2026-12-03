@@ -4,7 +4,7 @@
 // пользователю не передаётся никогда.
 //
 // Адаптеры моделей подключаются как функции:
-//   interpreter({context, player_text, actor_id, feedback}) -> {acts}
+//   interpreter({context, player_text, actor_id, feedback}) -> {acts, facts?}  (facts: said|visible|covert, см. docs/COGNITION.md)
 //   narrator({context, sealed, player_text, feedback}) -> {narration, reaction_spans}
 //   controller.reviewInterpretation({player_text, acts, context}) -> {approved, notes}
 //   controller.verify({narration, checklist, sealed, player_text}) -> [{id, pass, fragment, reason}]
@@ -30,13 +30,13 @@ export class StrictGateway {
     const log = [];
     let sealed;
     // 1. Интерпретация и её независимое утверждение (до расчёта реакций).
-    let feedback = null, acts;
+    let feedback = null, acts, facts;
     for (let i = 0; i < 2 && !sealed; i++) {
-      try { ({acts} = await this.interpreter({context, player_text, actor_id, feedback})); }
+      try { ({acts, facts} = await this.interpreter({context, player_text, actor_id, feedback})); }
       catch (e) { log.push({stage: 'interpret', technical: String(e.message ?? e)}); continue; }
       try {
         let res = i === 0 || !this.turnExists(universe_id, turn_id)
-          ? this.as('server', 'submit_action', {universe_id, turn_id, actor_id, player_text, acts})
+          ? this.as('server', 'submit_action', {universe_id, turn_id, actor_id, player_text, acts, ...(facts?.length ? {facts} : {})})
           : this.as('server', 'revise_interpretation', {universe_id, turn_id, acts});
         if (res.status === 'awaiting_review') {
           const review = await this.controller.reviewInterpretation({player_text, acts, context});

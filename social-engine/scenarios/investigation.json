@@ -1,0 +1,1150 @@
+{
+  "title": "Склад: пропажа ящика C17",
+  "description": "Сценарий расследований NPC: кража на складе, ложный след на невиновного, контрабанда, информация только из игровых источников.",
+  "universe": {
+    "universe_id": "warehouse",
+    "title": "Склад у причала",
+    "mode": "standard"
+  },
+  "characters": [
+    {
+      "id": "player",
+      "name": "Игрок",
+      "kind": "player"
+    },
+    {
+      "id": "ilya",
+      "name": "Илья Ветров",
+      "kind": "npc",
+      "public_description": "Хозяин склада у причала, подозрительный и дотошный.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.5,
+          "patience": 0.5,
+          "assertiveness": 0.65,
+          "warmth": 0.6,
+          "impulsivity": 0.4
+        },
+        "values": [
+          {
+            "id": "family",
+            "weight": 0.9,
+            "violated_by": [
+              "betray",
+              "insult"
+            ],
+            "upheld_by": [
+              "help"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "shop",
+            "acts": [
+              "threaten"
+            ],
+            "severity": 3,
+            "warnings_before_action": 1
+          }
+        ],
+        "conflict_tolerance": 0.4,
+        "habits": [],
+        "preferences": {
+          "likes": [],
+          "dislikes": []
+        },
+        "fears": [],
+        "attachments": [
+          {
+            "to": "marta",
+            "kind": "жена",
+            "strength": 0.9
+          },
+          {
+            "to": "oskar",
+            "kind": "деловой партнёр",
+            "strength": 0.4
+          }
+        ],
+        "goals": [
+          {
+            "id": "season",
+            "text": "Закрыть сезон без убытков",
+            "priority": 3
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.5,
+          "refuse": 0.7,
+          "warn": 0.5,
+          "ignore": 0.2,
+          "irritation": 0.5,
+          "withdraw": 0.3,
+          "end_conversation": 0.6,
+          "confront": 0.6,
+          "physical_resistance": 0.1,
+          "stop_cooperation": 0.8,
+          "break_relationship": 0.4,
+          "disapprove": 0.7,
+          "laugh": 0.0,
+          "intervene": 0.4,
+          "support_target": 0.8,
+          "support_actor": 0.0,
+          "leave": 0.2
+        },
+        "grudge": {
+          "holds": 0.6,
+          "forgiveness": 0.5,
+          "permanent_on": []
+        },
+        "plan_flexibility": 0.6,
+        "restraint": {
+          "physical": 0.9
+        },
+        "reputation_sensitivity": 0.3,
+        "stranger_baseline": {
+          "trust": 35,
+          "respect": 40,
+          "sympathy": 50,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 50
+        },
+        "goal_triggers": [
+          {
+            "on": "heard_rumor",
+            "intention": "avoid",
+            "weight": 0.7
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.7,
+          "suspicion": 0.7,
+          "diligence": 0.9,
+          "discretion": 0.4,
+          "gossip": 0.4,
+          "credulity": 0.3,
+          "access": [
+            "warehouse",
+            "harbor_ledger"
+          ]
+        }
+      },
+      "relations": {
+        "player": {
+          "trust": 35,
+          "sympathy": 30,
+          "cooperation": 70
+        },
+        "marta": {
+          "trust": 90,
+          "sympathy": 85
+        },
+        "oskar": {
+          "trust": 75
+        },
+        "fedor": {
+          "trust": 50,
+          "sympathy": 45
+        },
+        "zhanna": {
+          "trust": 20,
+          "resentment": 40,
+          "dislike": 40
+        }
+      }
+    },
+    {
+      "id": "marta",
+      "name": "Марта Ветрова",
+      "kind": "npc",
+      "public_description": "Жена Ильи, ведёт лавку, любит поговорить.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.5,
+          "patience": 0.5,
+          "assertiveness": 0.6,
+          "warmth": 0.6,
+          "impulsivity": 0.4
+        },
+        "values": [
+          {
+            "id": "family",
+            "weight": 0.9,
+            "violated_by": [
+              "betray",
+              "insult"
+            ],
+            "upheld_by": [
+              "help"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "shop",
+            "acts": [
+              "threaten"
+            ],
+            "severity": 3,
+            "warnings_before_action": 1
+          }
+        ],
+        "conflict_tolerance": 0.4,
+        "habits": [],
+        "preferences": {
+          "likes": [],
+          "dislikes": []
+        },
+        "fears": [],
+        "attachments": [
+          {
+            "to": "ilya",
+            "kind": "муж",
+            "strength": 0.9
+          }
+        ],
+        "goals": [
+          {
+            "id": "work",
+            "text": "Делать свою работу",
+            "priority": 3
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.5,
+          "refuse": 0.7,
+          "warn": 0.5,
+          "ignore": 0.2,
+          "irritation": 0.5,
+          "withdraw": 0.3,
+          "end_conversation": 0.6,
+          "confront": 0.6,
+          "physical_resistance": 0.1,
+          "stop_cooperation": 0.8,
+          "break_relationship": 0.4,
+          "disapprove": 0.7,
+          "laugh": 0.0,
+          "intervene": 0.4,
+          "support_target": 0.8,
+          "support_actor": 0.0,
+          "leave": 0.2
+        },
+        "grudge": {
+          "holds": 0.6,
+          "forgiveness": 0.5,
+          "permanent_on": []
+        },
+        "plan_flexibility": 0.4,
+        "restraint": {
+          "physical": 0.9
+        },
+        "reputation_sensitivity": 0.3,
+        "stranger_baseline": {
+          "trust": 35,
+          "respect": 40,
+          "sympathy": 50,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 50
+        },
+        "goal_triggers": [
+          {
+            "on": "heard_rumor",
+            "intention": "avoid",
+            "weight": 0.7
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.6,
+          "suspicion": 0.3,
+          "diligence": 0.4,
+          "discretion": 0.3,
+          "gossip": 0.8,
+          "credulity": 0.7,
+          "access": [
+            "market"
+          ]
+        }
+      },
+      "relations": {
+        "ilya": {
+          "trust": 90,
+          "sympathy": 85
+        },
+        "player": {
+          "trust": 75,
+          "sympathy": 70
+        }
+      }
+    },
+    {
+      "id": "oskar",
+      "name": "Оскар Линд",
+      "kind": "npc",
+      "public_description": "Смотритель порта, ведёт портовую книгу и паромный журнал.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.5,
+          "patience": 0.5,
+          "assertiveness": 0.6,
+          "warmth": 0.6,
+          "impulsivity": 0.4
+        },
+        "values": [
+          {
+            "id": "family",
+            "weight": 0.9,
+            "violated_by": [
+              "betray",
+              "insult"
+            ],
+            "upheld_by": [
+              "help"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "shop",
+            "acts": [
+              "threaten"
+            ],
+            "severity": 3,
+            "warnings_before_action": 1
+          }
+        ],
+        "conflict_tolerance": 0.4,
+        "habits": [],
+        "preferences": {
+          "likes": [],
+          "dislikes": []
+        },
+        "fears": [],
+        "attachments": [
+          {
+            "to": "ilya",
+            "kind": "старый деловой партнёр",
+            "strength": 0.4
+          }
+        ],
+        "goals": [
+          {
+            "id": "work",
+            "text": "Делать свою работу",
+            "priority": 3
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.5,
+          "refuse": 0.7,
+          "warn": 0.5,
+          "ignore": 0.2,
+          "irritation": 0.5,
+          "withdraw": 0.3,
+          "end_conversation": 0.6,
+          "confront": 0.6,
+          "physical_resistance": 0.1,
+          "stop_cooperation": 0.8,
+          "break_relationship": 0.4,
+          "disapprove": 0.7,
+          "laugh": 0.0,
+          "intervene": 0.4,
+          "support_target": 0.8,
+          "support_actor": 0.0,
+          "leave": 0.2
+        },
+        "grudge": {
+          "holds": 0.6,
+          "forgiveness": 0.5,
+          "permanent_on": []
+        },
+        "plan_flexibility": 0.4,
+        "restraint": {
+          "physical": 0.9
+        },
+        "reputation_sensitivity": 0.3,
+        "stranger_baseline": {
+          "trust": 35,
+          "respect": 40,
+          "sympathy": 50,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 50
+        },
+        "goal_triggers": [
+          {
+            "on": "heard_rumor",
+            "intention": "avoid",
+            "weight": 0.7
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.5,
+          "suspicion": 0.6,
+          "diligence": 0.85,
+          "discretion": 0.8,
+          "gossip": 0.1,
+          "credulity": 0.25,
+          "access": [
+            "harbor",
+            "harbor_ledger",
+            "warehouse"
+          ]
+        }
+      },
+      "relations": {
+        "ilya": {
+          "trust": 70
+        },
+        "zhanna": {
+          "trust": 20,
+          "sympathy": 20,
+          "dislike": 30
+        }
+      },
+      "authority": true
+    },
+    {
+      "id": "fedor",
+      "name": "Фёдор Кольцов",
+      "kind": "npc",
+      "public_description": "Грузчик на складе, друг игрока, умеет молчать.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.5,
+          "patience": 0.5,
+          "assertiveness": 0.6,
+          "warmth": 0.6,
+          "impulsivity": 0.4
+        },
+        "values": [
+          {
+            "id": "family",
+            "weight": 0.9,
+            "violated_by": [
+              "betray",
+              "insult"
+            ],
+            "upheld_by": [
+              "help"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "shop",
+            "acts": [
+              "threaten"
+            ],
+            "severity": 3,
+            "warnings_before_action": 1
+          }
+        ],
+        "conflict_tolerance": 0.4,
+        "habits": [],
+        "preferences": {
+          "likes": [],
+          "dislikes": []
+        },
+        "fears": [],
+        "attachments": [
+          {
+            "to": "player",
+            "kind": "друг",
+            "strength": 0.8
+          }
+        ],
+        "goals": [
+          {
+            "id": "work",
+            "text": "Делать свою работу",
+            "priority": 3
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.5,
+          "refuse": 0.7,
+          "warn": 0.5,
+          "ignore": 0.2,
+          "irritation": 0.5,
+          "withdraw": 0.3,
+          "end_conversation": 0.6,
+          "confront": 0.6,
+          "physical_resistance": 0.1,
+          "stop_cooperation": 0.8,
+          "break_relationship": 0.4,
+          "disapprove": 0.7,
+          "laugh": 0.0,
+          "intervene": 0.4,
+          "support_target": 0.8,
+          "support_actor": 0.0,
+          "leave": 0.2
+        },
+        "grudge": {
+          "holds": 0.6,
+          "forgiveness": 0.5,
+          "permanent_on": []
+        },
+        "plan_flexibility": 0.4,
+        "restraint": {
+          "physical": 0.9
+        },
+        "reputation_sensitivity": 0.3,
+        "stranger_baseline": {
+          "trust": 35,
+          "respect": 40,
+          "sympathy": 50,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 50
+        },
+        "goal_triggers": [
+          {
+            "on": "heard_rumor",
+            "intention": "avoid",
+            "weight": 0.7
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.3,
+          "suspicion": 0.2,
+          "diligence": 0.3,
+          "discretion": 0.9,
+          "gossip": 0.1,
+          "credulity": 0.6,
+          "access": [
+            "warehouse"
+          ]
+        }
+      },
+      "relations": {
+        "player": {
+          "trust": 85,
+          "sympathy": 80
+        },
+        "ilya": {
+          "trust": 60
+        }
+      }
+    },
+    {
+      "id": "zhanna",
+      "name": "Жанна Рыбакова",
+      "kind": "npc",
+      "public_description": "Владелица лодки, возит грузы по ночам.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.5,
+          "patience": 0.5,
+          "assertiveness": 0.6,
+          "warmth": 0.6,
+          "impulsivity": 0.4
+        },
+        "values": [
+          {
+            "id": "family",
+            "weight": 0.9,
+            "violated_by": [
+              "betray",
+              "insult"
+            ],
+            "upheld_by": [
+              "help"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "shop",
+            "acts": [
+              "threaten"
+            ],
+            "severity": 3,
+            "warnings_before_action": 1
+          }
+        ],
+        "conflict_tolerance": 0.4,
+        "habits": [],
+        "preferences": {
+          "likes": [],
+          "dislikes": []
+        },
+        "fears": [],
+        "attachments": [],
+        "goals": [
+          {
+            "id": "work",
+            "text": "Делать свою работу",
+            "priority": 3
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.5,
+          "refuse": 0.7,
+          "warn": 0.5,
+          "ignore": 0.2,
+          "irritation": 0.5,
+          "withdraw": 0.3,
+          "end_conversation": 0.6,
+          "confront": 0.6,
+          "physical_resistance": 0.1,
+          "stop_cooperation": 0.8,
+          "break_relationship": 0.4,
+          "disapprove": 0.7,
+          "laugh": 0.0,
+          "intervene": 0.4,
+          "support_target": 0.8,
+          "support_actor": 0.0,
+          "leave": 0.2
+        },
+        "grudge": {
+          "holds": 0.6,
+          "forgiveness": 0.5,
+          "permanent_on": []
+        },
+        "plan_flexibility": 0.4,
+        "restraint": {
+          "physical": 0.9
+        },
+        "reputation_sensitivity": 0.3,
+        "stranger_baseline": {
+          "trust": 35,
+          "respect": 40,
+          "sympathy": 50,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 50
+        },
+        "goal_triggers": [
+          {
+            "on": "heard_rumor",
+            "intention": "avoid",
+            "weight": 0.7
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.4,
+          "suspicion": 0.5,
+          "diligence": 0.5,
+          "discretion": 0.85,
+          "gossip": 0.2,
+          "credulity": 0.4,
+          "access": [
+            "harbor"
+          ]
+        }
+      },
+      "relations": {
+        "ilya": {
+          "trust": 20,
+          "dislike": 35
+        }
+      }
+    },
+    {
+      "id": "sonya",
+      "name": "Соня Белова",
+      "kind": "npc",
+      "public_description": "Хозяйка таверны; занята свадьбой дочери, до чужих дел ей нет дела.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.5,
+          "patience": 0.5,
+          "assertiveness": 0.6,
+          "warmth": 0.6,
+          "impulsivity": 0.4
+        },
+        "values": [
+          {
+            "id": "family",
+            "weight": 0.9,
+            "violated_by": [
+              "betray",
+              "insult"
+            ],
+            "upheld_by": [
+              "help"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "shop",
+            "acts": [
+              "threaten"
+            ],
+            "severity": 3,
+            "warnings_before_action": 1
+          }
+        ],
+        "conflict_tolerance": 0.4,
+        "habits": [],
+        "preferences": {
+          "likes": [],
+          "dislikes": []
+        },
+        "fears": [],
+        "attachments": [],
+        "goals": [
+          {
+            "id": "wedding",
+            "text": "Подготовить свадьбу дочери",
+            "priority": 5
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.5,
+          "refuse": 0.7,
+          "warn": 0.5,
+          "ignore": 0.2,
+          "irritation": 0.5,
+          "withdraw": 0.3,
+          "end_conversation": 0.6,
+          "confront": 0.6,
+          "physical_resistance": 0.1,
+          "stop_cooperation": 0.8,
+          "break_relationship": 0.4,
+          "disapprove": 0.7,
+          "laugh": 0.0,
+          "intervene": 0.4,
+          "support_target": 0.8,
+          "support_actor": 0.0,
+          "leave": 0.2
+        },
+        "grudge": {
+          "holds": 0.6,
+          "forgiveness": 0.5,
+          "permanent_on": []
+        },
+        "plan_flexibility": 0.2,
+        "restraint": {
+          "physical": 0.9
+        },
+        "reputation_sensitivity": 0.3,
+        "stranger_baseline": {
+          "trust": 35,
+          "respect": 40,
+          "sympathy": 50,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 50
+        },
+        "goal_triggers": [
+          {
+            "on": "heard_rumor",
+            "intention": "avoid",
+            "weight": 0.7
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.1,
+          "suspicion": 0.1,
+          "diligence": 0.1,
+          "discretion": 0.5,
+          "gossip": 0.3,
+          "credulity": 0.5,
+          "access": [
+            "tavern"
+          ]
+        }
+      }
+    }
+  ],
+  "world": {
+    "facts": [
+      {
+        "fact_id": "truth-theft",
+        "proposition": {
+          "subject": "player",
+          "predicate": "did",
+          "value": "theft-c17",
+          "place": "warehouse",
+          "slot": "night1",
+          "severity": 3,
+          "concerns": [
+            "ilya"
+          ]
+        },
+        "note": "ящик вынес игрок"
+      },
+      {
+        "fact_id": "truth-smuggling",
+        "proposition": {
+          "subject": "zhanna",
+          "predicate": "did",
+          "value": "smuggling",
+          "place": "harbor",
+          "slot": "day2",
+          "severity": 3,
+          "concerns": [
+            "oskar"
+          ]
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "ledger-c17",
+        "indicates": {
+          "subject": "player",
+          "predicate": "did",
+          "value": "theft-c17",
+          "place": "warehouse",
+          "slot": "night1",
+          "severity": 3,
+          "concerns": [
+            "ilya"
+          ]
+        },
+        "strength": 0.9,
+        "place": "warehouse",
+        "difficulty": 0,
+        "description": "в складской книге подпись игрока о выдаче C17, сделанная ночью"
+      },
+      {
+        "evidence_id": "footprints",
+        "indicates": {
+          "subject": "player",
+          "predicate": "location",
+          "value": "warehouse",
+          "slot": "night1"
+        },
+        "strength": 0.7,
+        "place": "warehouse",
+        "difficulty": 0,
+        "description": "следы сапог игрока в пыли у стеллажа C17, свежие"
+      },
+      {
+        "evidence_id": "glove",
+        "indicates": {
+          "subject": "fedor",
+          "predicate": "location",
+          "value": "warehouse",
+          "slot": "night1"
+        },
+        "strength": 0.6,
+        "place": "warehouse",
+        "difficulty": 0.1,
+        "description": "рабочая перчатка Фёдора у пустого места C17 (оставлена днём)"
+      },
+      {
+        "evidence_id": "manifest",
+        "indicates": {
+          "subject": "zhanna",
+          "predicate": "did",
+          "value": "smuggling",
+          "place": "harbor",
+          "slot": "day2",
+          "severity": 3,
+          "concerns": [
+            "oskar"
+          ]
+        },
+        "strength": 0.85,
+        "place": "harbor",
+        "difficulty": 0.2,
+        "description": "в портовой книге груз Жанны записан пустым, а лодка сидела низко"
+      },
+      {
+        "evidence_id": "tarp",
+        "indicates": {
+          "subject": "zhanna",
+          "predicate": "location",
+          "value": "harbor",
+          "slot": "day2"
+        },
+        "strength": 0.7,
+        "place": "harbor",
+        "difficulty": 0.1,
+        "description": "мокрый брезент в лодке Жанны, хотя по книге она весь день стояла пустой"
+      }
+    ]
+  },
+  "observations": {
+    "crate_missing": {
+      "npc_ids": [
+        "ilya",
+        "sonya"
+      ],
+      "proposition": {
+        "subject": "?",
+        "predicate": "did",
+        "value": "theft-c17",
+        "place": "warehouse",
+        "slot": "night1",
+        "severity": 3,
+        "concerns": [
+          "ilya"
+        ]
+      },
+      "circumstances": "утром на складе нет ящика C17"
+    },
+    "marta_saw_player": {
+      "npc_ids": [
+        "marta"
+      ],
+      "proposition": {
+        "subject": "player",
+        "predicate": "location",
+        "value": "warehouse",
+        "slot": "night1"
+      },
+      "circumstances": "ночью видела у склада фигуру, похожую на игрока",
+      "reliability": 0.7
+    },
+    "marta_saw_fedor": {
+      "npc_ids": [
+        "marta"
+      ],
+      "proposition": {
+        "subject": "fedor",
+        "predicate": "location",
+        "value": "warehouse",
+        "slot": "night1"
+      },
+      "circumstances": "видела Фёдора у ворот склада",
+      "reliability": 0.8
+    },
+    "oskar_ferried_fedor": {
+      "npc_ids": [
+        "oskar"
+      ],
+      "proposition": {
+        "subject": "fedor",
+        "predicate": "location",
+        "value": "ferry",
+        "slot": "night1"
+      },
+      "circumstances": "сам перевозил Фёдора ночным паромом",
+      "reliability": 0.95
+    },
+    "fedor_saw_player": {
+      "npc_ids": [
+        "fedor"
+      ],
+      "proposition": {
+        "subject": "player",
+        "predicate": "location",
+        "value": "warehouse",
+        "slot": "night1"
+      },
+      "circumstances": "видел друга у склада ночью",
+      "reliability": 0.9
+    },
+    "smuggling_suspected": {
+      "npc_ids": [
+        "oskar"
+      ],
+      "proposition": {
+        "subject": "?",
+        "predicate": "did",
+        "value": "smuggling",
+        "place": "harbor",
+        "slot": "day2",
+        "severity": 3,
+        "concerns": [
+          "oskar"
+        ]
+      },
+      "circumstances": "пошлина за день не сходится с весом лодок"
+    },
+    "oskar_saw_zhanna": {
+      "npc_ids": [
+        "oskar"
+      ],
+      "proposition": {
+        "subject": "zhanna",
+        "predicate": "location",
+        "value": "harbor",
+        "slot": "day2"
+      },
+      "circumstances": "видел лодку Жанны у причала"
+    }
+  },
+  "turns": {
+    "covert_theft": {
+      "turn_id": "t-theft",
+      "player_text": "Ночью я тихо открыл склад своим ключом, вынес ящик C17 и расписался в книге, чтобы всё выглядело как выдача.",
+      "facts": [
+        {
+          "mode": "covert",
+          "quote": "вынес ящик C17",
+          "proposition": {
+            "subject": "player",
+            "predicate": "did",
+            "value": "theft-c17",
+            "place": "warehouse",
+            "slot": "night1",
+            "severity": 3,
+            "concerns": [
+              "ilya"
+            ]
+          }
+        }
+      ]
+    },
+    "claim_home": {
+      "turn_id": "t-home",
+      "player_text": "«Вчера ночью я был дома и никуда не выходил», — говорю я Илье.",
+      "facts": [
+        {
+          "mode": "said",
+          "quote": "Вчера ночью я был дома",
+          "proposition": {
+            "subject": "player",
+            "predicate": "location",
+            "value": "home",
+            "slot": "night1"
+          }
+        }
+      ]
+    },
+    "claim_pier": {
+      "turn_id": "t-pier",
+      "player_text": "«Ночью я сидел на причале у лодок, до утра», — рассказываю я.",
+      "facts": [
+        {
+          "mode": "said",
+          "quote": "Ночью я сидел на причале",
+          "proposition": {
+            "subject": "player",
+            "predicate": "location",
+            "value": "pier",
+            "slot": "night1"
+          }
+        }
+      ]
+    },
+    "accuse_zhanna": {
+      "turn_id": "t-accuse",
+      "player_text": "«Это Жанна украла ящик C17 со склада», — говорю я громко.",
+      "facts": [
+        {
+          "mode": "said",
+          "quote": "Это Жанна украла ящик C17",
+          "proposition": {
+            "subject": "zhanna",
+            "predicate": "did",
+            "value": "theft-c17",
+            "place": "warehouse",
+            "slot": "night1",
+            "severity": 3,
+            "concerns": [
+              "ilya"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "scenes": {
+    "tavern": {
+      "id": "s-tavern",
+      "title": "Таверна, полдень",
+      "publicness": "public",
+      "noise": 0.3,
+      "place": "tavern",
+      "time_slot": "day1-noon",
+      "present": [
+        {
+          "id": "player",
+          "distance": "near"
+        },
+        {
+          "id": "ilya",
+          "distance": "near"
+        }
+      ],
+      "tags": []
+    },
+    "pier": {
+      "id": "s-pier",
+      "title": "Причал, вечер",
+      "publicness": "public",
+      "noise": 0.2,
+      "place": "pier",
+      "time_slot": "day1-evening",
+      "present": [
+        {
+          "id": "player",
+          "distance": "near"
+        },
+        {
+          "id": "ilya",
+          "distance": "near"
+        }
+      ],
+      "tags": []
+    },
+    "shop": {
+      "id": "s-shop",
+      "title": "Лавка Ветровых",
+      "publicness": "private",
+      "noise": 0.1,
+      "place": "market",
+      "time_slot": "day1-noon",
+      "present": [
+        {
+          "id": "player",
+          "distance": "near"
+        },
+        {
+          "id": "ilya",
+          "distance": "near"
+        },
+        {
+          "id": "marta",
+          "distance": "near"
+        }
+      ],
+      "tags": []
+    },
+    "night": {
+      "id": "s-night",
+      "title": "Склад ночью",
+      "publicness": "private",
+      "noise": 0,
+      "place": "warehouse",
+      "time_slot": "night1",
+      "present": [
+        {
+          "id": "player",
+          "distance": "near"
+        }
+      ],
+      "tags": []
+    }
+  }
+}

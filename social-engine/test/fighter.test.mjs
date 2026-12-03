@@ -89,7 +89,7 @@ test('самостоятельные последствия: жалоба дох
   const {ctx, u} = playFirstThree();
   const before = ctx.narrator('get_character', {universe_id: u, character_id: 'nina'});
   assert.equal(before.knowledge.length, 0, 'отсутствовавшая владелица ничего не знает');
-  const tick = ctx.narrator('advance_time', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), hours: 8});
+  const tick = ctx.owner('advance_time', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), hours: 8});
   const nina = ctx.narrator('get_character', {universe_id: u, character_id: 'nina'});
   assert.ok(nina.knowledge.length > 0 && nina.knowledge.every(k => k.kind === 'rumor'), 'узнала только из слухов/жалоб');
   assert.ok(tick.social_events.some(e => e.kind === 'complaint' && e.to === 'nina'));

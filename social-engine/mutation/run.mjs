@@ -26,11 +26,26 @@ export const MUTANTS = [
   ['Ревизия не проверяется', 'src/engine.js', 'if (input.expected_revision !== u.revision) {', 'if (false) {'],
   ['Свидетели оценивают одинаково (без ценностей)', 'src/social/appraise.js', 'if (v.violated_by.includes(act.kind)) vs -= v.weight;', ''],
   ['Строгий режим не требует вердикта контролёра', 'src/engine.js', 'if (missing.length) fail(', 'if (false) fail('],
-  ['Правило активируется без утверждения владельцем', 'src/rules/registry.js', "VALUES(?,?,?,?,?,?,?,?)')\n      .run(id, scope, 'pending_approval', priority, null, 1,", "VALUES(?,?,?,?,?,?,?,?)')\n      .run(id, scope, 'active', priority, 1, 1,"]
+  ['Правило активируется без утверждения владельцем', 'src/rules/registry.js', "VALUES(?,?,?,?,?,?,?,?)')\n      .run(id, scope, 'pending_approval', priority, null, 1,", "VALUES(?,?,?,?,?,?,?,?)')\n      .run(id, scope, 'active', priority, 1, 1,"],
+  // Раздел 14: познание и расследования NPC.
+  ['NPC получают доступ к объективной истине (оракул)', 'src/cognition/investigate.js', 'const mind = new Mind(state, {tick, rng});',
+    "const mind = new Mind(state, {tick, rng}); for (const f of state.world?.facts ?? []) for (const c of Object.values(state.characters)) mind.remember(c.id, {kind: 'observation', claim: f.proposition, source: 'self', reliability: 0.9});"],
+  ['Скрытое действие замечают присутствующие', 'src/engine.js', "source: 'turn:' + turnId}); continue; }", "source: 'turn:' + turnId}); }"],
+  ['Гипотеза подтверждается одной лишь высокой уверенностью', 'src/cognition/mind.js', 'if (h.credence >= threshold && sources.size >= 2 && firsthand)', 'if (h.credence >= 0.5)'],
+  ['Подтверждение без прямого наблюдения или улики', 'src/cognition/mind.js', 'sources.size >= 2 && firsthand)', 'sources.size >= 2)'],
+  ['Подтверждение без независимых источников', 'src/cognition/mind.js', 'sources.size >= 2 && firsthand)', 'firsthand)'],
+  ['Обыск находит улики в любом месте', 'src/cognition/investigate.js', '.filter(e => e.place === place)) {', '.filter(e => true)) {'],
+  ['Расследуют все, независимо от личности', 'src/cognition/investigate.js', 'const best = ranked.find(r => r.interest >= r.threshold &&', 'const best = ranked.find(r => true &&'],
+  ['Старые сведения не пересматриваются', 'src/cognition/mind.js', 'm.reliability = round(m.reliability * 0.5, 3);', ''],
+  ['Опровергающие сведения не учитываются', 'src/cognition/mind.js', "- con.reduce((s, [m, w]) => s + w * Math.log(1 + 6 * m.reliability), 0);", ';'],
+  ['Скрытые намерения видны рассказчику', 'src/engine.js', "i.status === 'active' && i.disclosure !== 'hidden'\n", "i.status === 'active'\n"],
+  ['Скрытая часть хода выдаётся всем', 'src/engine.js', "full === 'hidden' ? t.consequences : {...t.consequences, hidden: undefined}", 't.consequences'],
+  ['Отчёт о времени раскрывает деятельность NPC', 'src/engine.js', "if (!CAPS[principal.role].includes('read.hidden')) return", 'if (false) return'],
+  ['Расспрошенный выдаёт всё, даже покрывая близкого', 'src/cognition/investigate.js', 'if (willing < 0.3 || protects)', 'if (false)']
 ];
 
 function runTests(dir) {
-  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', ...['fighter', 'rules', 'security', 'social', 'mcp', 'gateway'].map(f => `test/${f}.test.mjs`)],
+  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', ...['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition'].map(f => `test/${f}.test.mjs`)],
     {cwd: dir, encoding: 'utf8', timeout: 300000});
   const pass = Number(r.stdout.match(/# pass (\d+)/)?.[1] ?? 0), fail = Number(r.stdout.match(/# fail (\d+)/)?.[1] ?? 0);
   return {ok: r.status === 0, pass, fail};

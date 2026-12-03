@@ -16,15 +16,19 @@ import {arr, bool, check, id, int, num, obj, oneOf, str} from './schema.js';
 import {EngineError, deepFreeze, detached, fail, hashOf, normalizeText, nowIso} from './util.js';
 import {characterSchema} from './model/character.js';
 import {CODE_CONDITIONS} from './rules/compile.js';
+import {Mind} from './cognition/mind.js';
+import {cognitionTick} from './cognition/investigate.js';
+import {contradicts, propositionSchema, render, sameFact} from './cognition/props.js';
+import {perceive} from './social/appraise.js';
 
 export const ROLES = ['owner', 'narrator', 'controller', 'player', 'server'];
 export const CAPS = deepFreeze({
-  owner: ['universe.create', 'universe.manage', 'character.manage', 'rules.manage', 'rules.read', 'turn.submit', 'turn.interpret',
+  owner: ['world.manage', 'read.hidden', 'universe.create', 'universe.manage', 'character.manage', 'rules.manage', 'rules.read', 'turn.submit', 'turn.interpret',
     'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.review', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify'],
   narrator: ['rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'scene.set', 'time.advance', 'read.full', 'read.public'],
-  controller: ['rules.read', 'turn.review', 'read.full', 'read.public', 'integrity.verify'],
+  controller: ['read.hidden', 'rules.read', 'turn.review', 'read.full', 'read.public', 'integrity.verify'],
   player: ['rules.read', 'turn.submit', 'turn.withdraw', 'read.public'],
-  server: ['rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify']
+  server: ['world.manage', 'rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify']
 });
 
 const op = {operation_id: id};
@@ -32,7 +36,9 @@ const uni = {universe_id: id};
 const rev = {expected_revision: int(0, 1e9)};
 const actSchema = obj({kind: oneOf(ACT_KINDS), target: id, quote: str(5000, 1), check_success: bool}, ['kind', 'target', 'quote']);
 const sceneSchema = obj({id, title: str(300), publicness: oneOf(['public', 'private']), noise: num(0, 1),
-  present: arr(obj({id, distance: oneOf(['near', 'far'])}, ['id', 'distance']), 100), tags: arr(str(60), 20)}, ['id', 'publicness', 'noise', 'present']);
+  present: arr(obj({id, distance: oneOf(['near', 'far']), concealed: bool}, ['id', 'distance']), 100), tags: arr(str(60), 20),
+  place: str(120, 1), time_slot: str(60, 1)}, ['id', 'publicness', 'noise', 'present']);
+const factSchema = obj({mode: oneOf(['said', 'visible', 'covert']), quote: str(5000, 1), proposition: propositionSchema}, ['mode', 'quote', 'proposition']);
 const conditionSchema = obj({kind: oneOf(CODE_CONDITIONS), phrase: str(200, 1), n: int(1, 1e6)}, ['kind']);
 const scopeSchema = {type: 'string', maxLength: 120, pattern: '^(global|universe:[A-Za-z0-9_.:-]+)$'};
 
@@ -49,7 +55,7 @@ export const TOOLS = [
     'Задать социальный контекст сцены: кто присутствует, публичность, шум. Новая id сцены — смена сцены; устойчивые последствия сохраняются.'],
   ['get_turn_context', 'read.public', obj({...uni}, ['universe_id']), false,
     'Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC.'],
-  ['submit_action', 'turn.submit', obj({...op, ...uni, ...rev, turn_id: id, actor_id: id, player_text: str(100000, 1), acts: arr(actSchema, 30, 1), extra_speech: arr(str(20000, 1), 50)},
+  ['submit_action', 'turn.submit', obj({...op, ...uni, ...rev, turn_id: id, actor_id: id, player_text: str(100000, 1), acts: arr(actSchema, 30), facts: arr(factSchema, 30), extra_speech: arr(str(20000, 1), 50)},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'actor_id', 'player_text', 'acts']), true,
     'Записать исходный текст действия дословно и его интерпретацию. Каждый акт ссылается на дословный фрагмент текста. В обычном режиме сервер сразу рассчитывает и запечатывает реакции NPC.'],
   ['review_interpretation', 'turn.review', obj({...op, ...uni, ...rev, turn_id: id, approved: bool, notes: str(2000)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'approved']), true,
@@ -70,9 +76,19 @@ export const TOOLS = [
     'Прошло время: NPC исполняют собственные намерения (слухи, жалобы, союзы, конфликты). Обиды сами не исчезают.'],
   ['get_character', 'read.public', obj({...uni, character_id: id}, ['universe_id', 'character_id']), false, 'Карточка персонажа в объёме, разрешённом роли.'],
   ['get_turn', 'read.public', obj({...uni, turn_id: id}, ['universe_id', 'turn_id']), false, 'Запись хода: стадии, проверки, итог.'],
-  ['get_history', 'read.full', obj({...uni, after: int(0, 1e9), limit: int(1, 500)}, ['universe_id']), false, 'Журнал событий вселенной.'],
+  ['get_history', 'read.hidden', obj({...uni, after: int(0, 1e9), limit: int(1, 500)}, ['universe_id']), false, 'Журнал событий вселенной.'],
   ['get_violations', 'read.full', obj({...uni}, ['universe_id']), false, 'Журнал нарушений правил повествованием.'],
   ['verify_integrity', 'integrity.verify', obj({...uni}, ['universe_id']), false, 'Проверить подписи журнала и пересчитать состояние из событий.'],
+  ['add_world_fact', 'world.manage', obj({...op, ...uni, ...rev, fact_id: id, proposition: propositionSchema, note: str(2000)}, ['operation_id', 'universe_id', 'expected_revision', 'fact_id', 'proposition']), true,
+    'Объективный скрытый факт мира (только владелец или доверенный сервер мира). NPC о нём не узнают без игрового источника.'],
+  ['add_evidence', 'world.manage', obj({...op, ...uni, ...rev, evidence_id: id, indicates: propositionSchema, strength: num(0.05, 0.98), place: str(120, 1), difficulty: num(0, 1), description: str(1000)},
+    ['operation_id', 'universe_id', 'expected_revision', 'evidence_id', 'indicates', 'strength', 'place', 'difficulty']), true,
+    'Улика в месте мира: что она указывает, насколько убедительна, как трудно найти. Неизменяема; может вводить в заблуждение.'],
+  ['world_observation', 'world.manage', obj({...op, ...uni, ...rev, npc_ids: arr(id, 50, 1), proposition: propositionSchema, circumstances: str(1000), reliability: num(0.05, 0.98)},
+    ['operation_id', 'universe_id', 'expected_revision', 'npc_ids', 'proposition']), true,
+    'Доверенный слой мира сообщает, что конкретные NPC что-то наблюдали (точка интеграции с World Engine).'],
+  ['get_cognition', 'read.hidden', obj({...uni, character_id: id}, ['universe_id']), false,
+    'Скрытые воспоминания, гипотезы и расследования NPC (только владелец и контролёр).'],
   ['get_active_rules', 'rules.read', obj({...uni}, ['universe_id']), false, 'Актуальный набор действующих правил вселенной с категориями проверки.'],
   ['list_rules', 'rules.read', obj({scope: scopeSchema, include_inactive: bool}), false, 'Реестр правил.'],
   ['get_rule', 'rules.read', obj({rule_id: id}, ['rule_id']), false, 'Оригинальный текст, версии и история правила.'],
@@ -212,6 +228,19 @@ export class SocialEngine {
       if (new Set(input.scene.present.map(p => p.id)).size !== input.scene.present.length) fail('INVALID_INPUT', 'Персонаж указан дважды.');
       const changed = input.scene.id !== state.scene.id;
       emit('scene_set', {scene: {title: '', tags: [], ...input.scene}});
+      // Присутствие в сцене — наблюдение: кто где был в какое время (если сцена указывает место и время).
+      const sc = state.scene;
+      if (sc.place && sc.time_slot) {
+        const mind = new Mind(state);
+        for (const obs of sc.present) {
+          for (const other of sc.present) {
+            if (other.id === obs.id || other.concealed) continue;
+            mind.remember(obs.id, {kind: 'observation', claim: {subject: other.id, predicate: 'location', value: sc.place, slot: sc.time_slot}, source: 'self',
+              reliability: obs.distance === 'far' ? 0.8 : 0.9, circumstances: `видел(а) в сцене «${sc.title || sc.id}»`});
+          }
+        }
+        emit('cognition_updated', {consequences: mind.consequences()});
+      }
       return {scene_id: input.scene.id, scene_changed: changed};
     });
   }
@@ -231,7 +260,8 @@ export class SocialEngine {
       },
       present, pending_turn: pending,
       recent_turns: s.turn_order.slice(-5).map(t => s.turns[t]).filter(t => t.status === 'committed').map(t => ({turn_id: t.turn_id, player_text: t.player_text, narration: t.final.narration})),
-      ...(full ? {active_intentions: s.intentions.filter(i => i.status === 'active')} : {}),
+      ...(full ? {active_intentions: s.intentions.filter(i => i.status === 'active' && i.disclosure !== 'hidden' && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about))),
+        encounter_briefs: this.encounterBriefs(s)} : {}),
       protocol: [
         '1. submit_action: исходный текст игрока дословно + акты с дословными цитатами.',
         '2. Сервер рассчитывает реакции NPC и запечатывает их; изменить их нельзя.',
@@ -256,7 +286,9 @@ export class SocialEngine {
       relations: Object.fromEntries([...subjects].map(x => [x, relation(s, cid, x)])),
       decisions: s.decisions.filter(d => d.npc === cid && d.status === 'active'),
       knowledge: s.knowledge[cid] ?? [],
-      intentions: s.intentions.filter(i => i.npc === cid && i.status === 'active'),
+      // Скрытые намерения не показываются; «при встрече» — только если адресат сейчас в сцене.
+      intentions: s.intentions.filter(i => i.npc === cid && i.status === 'active' && i.disclosure !== 'hidden'
+        && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about))),
       goals: s.goals[cid] ?? c.personality.goals.map(g => ({...g, status: 'active'})),
       boundary_history: s.history[cid] ? Object.fromEntries(Object.entries(s.history[cid]).map(([k, v]) => [k, v.boundary])) : {}
     };
@@ -265,7 +297,8 @@ export class SocialEngine {
     if (!t) return null;
     const base = {turn_id: t.turn_id, seq: t.seq, status: t.status, actor: t.actor, player_text: t.player_text, speech: t.speech, ruleset: t.ruleset};
     if (!full) return {...base, final: t.final && {narration: t.final.narration, source: t.final.source}};
-    return {...base, rules: t.rules, interpretations: t.interpretations, reviews: t.reviews, consequences: t.consequences, attempts: t.attempts, final: t.final,
+    const consequences = t.consequences && (full === 'hidden' ? t.consequences : {...t.consequences, hidden: undefined});
+    return {...base, rules: t.rules, interpretations: t.interpretations, reviews: t.reviews, consequences, attempts: t.attempts, final: t.final,
       checklist: t.consequences ? this.checklistFor(t) : []};
   }
   t_get_character(principal, input) {
@@ -278,7 +311,7 @@ export class SocialEngine {
     const s = this.store.universe(input.universe_id).state;
     const t = s.turns[input.turn_id];
     if (!t) fail('TURN_NOT_FOUND', 'Ход не найден.');
-    return this.turnView(t, CAPS[principal.role].includes('read.full'));
+    return this.turnView(t, CAPS[principal.role].includes('read.hidden') ? 'hidden' : CAPS[principal.role].includes('read.full'));
   }
   t_get_history(principal, input) {
     return {events: this.store.events(input.universe_id, {after: input.after ?? 0, limit: input.limit ?? 100})
@@ -316,10 +349,13 @@ export class SocialEngine {
       this.noPendingTurn(state);
       validateActs(state, input.actor_id, input.acts);
       this.checkQuotes(input.player_text, input.acts);
+      this.checkQuotes(input.player_text, input.facts ?? []);
+      for (const f of input.facts ?? []) if (f.mode === 'covert' && f.proposition.subject !== input.actor_id) fail('INVALID_INPUT', 'Скрытое действие можно записать только за действующего персонажа.');
+      if (!input.acts.length && !(input.facts ?? []).length) fail('INVALID_INPUT', 'Нужен хотя бы один акт или факт.');
       for (const extra of input.extra_speech ?? []) if (!normalizeText(input.player_text).includes(normalizeText(extra))) fail('QUOTE_NOT_IN_SOURCE', 'Дополнительная реплика не найдена в исходном тексте.');
       const speech = [...new Set([...extractSpeech(input.player_text), ...(input.extra_speech ?? [])])];
       const {ruleset, rules} = this.rules.active(input.universe_id); // загружается из базы для каждого хода
-      emit('turn_action_recorded', {turn_id: input.turn_id, actor: input.actor_id, player_text: input.player_text, speech,
+      emit('turn_action_recorded', {turn_id: input.turn_id, actor: input.actor_id, player_text: input.player_text, speech, facts: input.facts ?? [],
         submitted_by: {id: principal.id, role: principal.role}, ruleset, rules});
       const strict = state.mode === 'strict';
       emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, by: principal.id, needs_review: strict});
@@ -331,6 +367,26 @@ export class SocialEngine {
   resolve(state, emit, turnId) {
     const t = state.turns[turnId];
     const consequences = resolveTurn({state, turnId, actorId: t.actor, acts: t.acts, seed: this.store.seed(state.id)});
+    // Скрытая часть: что услышали и увидели присутствующие NPC, их сопоставления и гипотезы.
+    const mind = new Mind(state);
+    const worldFacts = [];
+    const actorPresence = state.scene.present.find(p => p.id === t.actor);
+    for (const f of t.facts) {
+      if (f.mode === 'covert') { worldFacts.push({id: `${turnId}:f${worldFacts.length + 1}`, proposition: f.proposition, source: 'turn:' + turnId}); continue; }
+      for (const pres of state.scene.present) {
+        if (pres.id === t.actor) continue;
+        if (f.mode === 'said') {
+          if (!perceive({state, presence: pres, acts: [{kind: 'small_talk'}]}).hears) continue;
+          mind.remember(pres.id, {kind: 'statement', claim: f.proposition, source: t.actor, reliability: relation(state, pres.id, t.actor).trust / 100,
+            circumstances: `слышал(а) в сцене «${state.scene.title || state.scene.id}»: «${f.quote.slice(0, 200)}»`});
+        } else if (!actorPresence?.concealed) {
+          mind.remember(pres.id, {kind: 'observation', claim: f.proposition, source: 'self', reliability: pres.distance === 'far' ? 0.75 : 0.9,
+            circumstances: `видел(а) в сцене «${state.scene.title || state.scene.id}»`});
+        }
+      }
+    }
+    consequences.hidden = mind.consequences({world_facts: worldFacts});
+    consequences.hash = hashOf({...consequences, hash: undefined});
     emit('turn_resolved', {turn_id: turnId, consequences});
   }
   sealedView(t) {
@@ -460,9 +516,88 @@ export class SocialEngine {
       this.noPendingTurn(state);
       const consequences = advanceTime({state, hours: input.hours, seed: this.store.seed(state.id)});
       emit('time_advanced', {hours: input.hours, consequences});
-      return {social_events: consequences.social_events, intentions_done: consequences.intentions_done,
-        decisions_created: consequences.decisions_created, knowledge_added: consequences.knowledge.length};
+      const cognition = cognitionTick({state, hours: input.hours, seed: this.store.seed(state.id), tick: state.clock.tick_seq});
+      emit('cognition_updated', {consequences: cognition});
+      const base = {hours: input.hours, social_hours: state.clock.social_hours};
+      // Отчёт о прошедшем времени не раскрывает скрытую деятельность NPC тем, кто её не должен видеть.
+      if (!CAPS[principal.role].includes('read.hidden')) return {...base, note: 'NPC жили своей жизнью; подробности скрыты до появления игрового основания.'};
+      return {...base, social_events: consequences.social_events, intentions_done: consequences.intentions_done,
+        decisions_created: [...consequences.decisions_created, ...cognition.decisions_created], knowledge_added: consequences.knowledge.length,
+        cognition_log: cognition.cognition.log};
     });
+  }
+
+  // ---------- Объективный слой мира и скрытое познание ----------
+  t_add_world_fact(principal, input) {
+    return this.mutate(principal, input, (state, emit) => {
+      this.noPendingTurn(state);
+      if ((state.world?.facts ?? []).some(f => f.id === input.fact_id)) fail('FACT_EXISTS', 'Факт с таким id уже есть; факты мира не переписываются.');
+      emit('world_fact_added', {kind: 'fact', item: {id: input.fact_id, proposition: input.proposition, note: input.note ?? '', source: principal.id, added_turn_seq: state.turn_seq}});
+      return {fact_id: input.fact_id};
+    });
+  }
+  t_add_evidence(principal, input) {
+    return this.mutate(principal, input, (state, emit) => {
+      this.noPendingTurn(state);
+      if ((state.world?.evidence ?? []).some(e => e.id === input.evidence_id)) fail('EVIDENCE_EXISTS', 'Улика с таким id уже есть; улики не переписываются.');
+      emit('world_fact_added', {kind: 'evidence', item: {id: input.evidence_id, indicates: input.indicates, strength: input.strength, place: input.place,
+        difficulty: input.difficulty, description: input.description ?? '', source: principal.id, added_turn_seq: state.turn_seq, added_tick: state.clock.tick_seq}});
+      return {evidence_id: input.evidence_id};
+    });
+  }
+  t_world_observation(principal, input) {
+    return this.mutate(principal, input, (state, emit) => {
+      this.noPendingTurn(state);
+      const mind = new Mind(state);
+      for (const n of input.npc_ids) {
+        const c = state.characters[n];
+        if (!c) fail('UNKNOWN_CHARACTER', `Персонаж ${n} не найден.`);
+        if (!isNpc(c) || c.status !== 'alive') fail('TARGET_NOT_ALIVE', `${c.name} не может наблюдать.`);
+        mind.remember(n, {kind: 'observation', claim: input.proposition, source: 'self', reliability: input.reliability ?? 0.9, circumstances: input.circumstances ?? 'наблюдение'});
+      }
+      emit('cognition_updated', {consequences: mind.consequences()});
+      return {observers: input.npc_ids.length};
+    });
+  }
+  accuracy(s, p) {
+    const facts = (s.world?.facts ?? []).map(f => f.proposition);
+    if (p.subject === '?') return facts.some(f => f.predicate === p.predicate && f.value === p.value && !f.negated) ? 'true' : 'unknown';
+    if (facts.some(f => sameFact(p, f))) return 'true';
+    if (facts.some(f => contradicts(p, f) || (p.predicate === 'did' && f.predicate === 'did' && f.value === p.value && f.subject !== p.subject && !f.negated && !p.negated))) return 'false';
+    if (p.negated && facts.some(f => sameFact({...p, negated: false}, f))) return 'false';
+    return 'unknown';
+  }
+  t_get_cognition(principal, input) {
+    const s = this.store.universe(input.universe_id).state;
+    const cg = s.cognition ?? {memories: [], hypotheses: [], investigations: [], log: []};
+    const by = x => !input.character_id || x.npc === input.character_id;
+    return {
+      memories: cg.memories.filter(by),
+      hypotheses: cg.hypotheses.filter(by).map(h => ({...h, matches_world: this.accuracy(s, h.proposition)})),
+      investigations: cg.investigations.filter(by),
+      log: cg.log.filter(l => !input.character_id || l.npc === input.character_id || l.asked === input.character_id || l.to === input.character_id),
+      ...(input.character_id ? {} : {world: s.world})
+    };
+  }
+  /** Что рассказчику можно знать о поведении NPC сейчас: только при совместном присутствии, без раскрытия содержания скрытых гипотез. */
+  encounterBriefs(s) {
+    const names = Object.fromEntries(Object.values(s.characters).map(c => [c.id, c.name]));
+    const out = [];
+    for (const p of s.scene.present) {
+      const npc = s.characters[p.id];
+      if (!isNpc(npc) || npc.status !== 'alive' || !npc.personality?.cognition) continue;
+      for (const o of s.scene.present) {
+        if (o.id === p.id) continue;
+        const ask = s.intentions.find(i => i.npc === p.id && i.about === o.id && i.status === 'active' && i.disclosure === 'on_encounter');
+        const hs = (s.cognition?.hypotheses ?? []).filter(h => h.npc === p.id && ((h.kind === 'culprit' && h.proposition.subject === o.id) || h.blames === o.id));
+        const confirmed = hs.find(h => h.status === 'confirmed');
+        const suspicious = hs.some(h => h.status === 'open' && h.credence >= 0.5);
+        if (ask) out.push({npc: p.id, about: o.id, behavior: `намерен(а) расспросить ${names[o.id]}: ${render(ask.topic ?? {subject: o.id, predicate: 'status', value: '?'}, names)}`});
+        else if (confirmed && npc.personality.cognition.discretion < 0.5) out.push({npc: p.id, about: o.id, behavior: `открыто холоден(на) с ${names[o.id]}: убеждён(а), что ${render(confirmed.proposition, names)}`});
+        else if (confirmed || suspicious) out.push({npc: p.id, about: o.id, behavior: `держится с ${names[o.id]} настороженнее обычного, причин не называет`});
+      }
+    }
+    return out;
   }
 
   // ---------- Правила ----------

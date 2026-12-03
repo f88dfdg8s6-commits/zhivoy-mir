@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {setup, scenario, loadScenario, setScene, playTurn, reactionOf, op, rev} from './helpers.mjs';
 
 const expectCode = (fn, code) => assert.throws(fn, e => { assert.equal(e.code, code, e.message); return true; });
-const tick = (ctx, u, hours = 6) => ctx.narrator('advance_time', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), hours});
+const tick = (ctx, u, hours = 6) => ctx.owner('advance_time', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), hours});
 const npc = (ctx, u, id) => ctx.narrator('get_character', {universe_id: u, character_id: id});
 
 test('нет единого шаблона: NPC без полной личности не принимается', () => {

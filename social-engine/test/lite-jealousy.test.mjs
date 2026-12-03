@@ -162,6 +162,26 @@ test('одно и то же сведение: ревность зависит о
   assert.equal(variant(st => { middling(st); st.social_log.push(...[1, 2, 3].map(i => ({id: 'old' + i, tick: 0, kind: 'npc_breakup', from: 'alla', to: 'x' + i}))); }), true, 'прежние расставания');
 });
 
+test('пересказанный слух — не наблюдение слушателя: его вес определяется доверием слушателя к рассказчику', () => {
+  const heard = trustInZoya => {
+    const {st, seed} = world({keep: ['alla', 'zoya']});
+    rel(st, 'alla', 'zoya', {trust: trustInZoya, sympathy: 60});
+    rel(st, 'zoya', 'alla', {trust: 60, sympathy: 60});
+    const m = new Mind(st);
+    m.remember('zoya', {kind: 'observation', claim: ROMANCE('gleb', 'lera'), source: 'self', reliability: 0.55, circumstances: 'видела в баре'});
+    applyCognition(st, m.patch());
+    const zoyaSaw = st.cognition.memories.find(x => x.npc === 'zoya').reliability;
+    const life = live(st, seed, 24 * 7);
+    assert.ok(life.social_events.some(e => e.kind === 'npc_rumor' && e.from === 'zoya' && e.to === 'alla'), 'Зоя рассказала Алле');
+    const got = st.cognition.memories.find(x => x.npc === 'alla' && x.claim.predicate === 'romance');
+    assert.equal(got.kind, 'statement'); assert.equal(got.source, 'zoya'); assert.equal(got.informant_basis, 'saw');
+    // Поправка на доверчивость слушателя — не больше ±0.1 (Cognition Engine).
+    assert.ok(got.reliability <= trustInZoya / 100 * zoyaSaw + 0.1 + 1e-9, `${got.reliability}`);
+    return got.reliability;
+  };
+  assert.ok(heard(15) < heard(90));
+});
+
 test('замеченный флирт вызывает ревность; основание — собственные сведения ревнующего', () => {
   const {st, seed} = world();
   rel(st, 'gleb', 'lera', {attraction: 90, sympathy: 85});

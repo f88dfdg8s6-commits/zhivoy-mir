@@ -411,6 +411,10 @@
           "title": "свидетели замечают флирт"
         },
         {
+          "file": "lite-jealousy.test.mjs",
+          "title": "пересказанный слух — не наблюдение слушателя"
+        },
+        {
           "file": "lite-life.test.mjs",
           "title": "отзывы других NPC"
         }

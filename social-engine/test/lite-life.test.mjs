@@ -51,6 +51,7 @@ test('NPC знакомятся, ссорятся и влюбляются меж�
   const r2 = advance(ctx2, u2, 24 * 21, 'owner');
   assert.ok(r2.life.events.length > 0);
   assert.deepEqual(state(ctx2, u2).bonds, st.bonds, 'жизнь NPC воспроизводима при том же ключе вселенной и тех же шагах');
+  for (const key of ['relations', 'social_log', 'intentions', 'decisions', 'cognition']) assert.deepEqual(state(ctx2, u2)[key], st[key], `воспроизводимо: ${key}`);
 });
 
 test('отношения NPC к игроку живут и без игрока, но влечение к нему само не возникает', () => {
@@ -275,4 +276,66 @@ test('ревность к игроку — по тем же правилам: и
   assert.ok(j && j.to === 'player' && j.about === 'lera' && !j.couple);
   assert.ok(sum(life, 'alla', 'player', 'irritation') > 0);
   assert.ok(!life.relation_deltas.some(d => d.npc === 'player'));
+});
+
+test('три недели без игрока: тоска, охлаждение, переосмысление ссор и собственная инициатива примирения (через движок)', () => {
+  const ctx = liteSetup();
+  const sc = liteScenario();
+  const ch = id => sc.characters.find(c => c.id === id);
+  // Перед отъездом игрок поссорился с Глебом (отходчив) и с Кириллом (злопамятен); Алла к нему неравнодушна.
+  ch('gleb').relations.player = {...ch('gleb').relations.player, resentment: 40, irritation: 35, sympathy: 55};
+  ch('kirill').relations.player = {...ch('kirill').relations.player, resentment: 45, irritation: 30};
+  const summary = [];
+  for (const id of ['trip-a', 'trip-b', 'trip-c', 'trip-d']) {
+    const u = importLite(ctx, sc, {id});
+    const st0 = structuredClone(state(ctx, u));
+    scene(ctx, u, sc.scenes.road);
+    const seen = [];
+    for (let day = 0; day < 21; day++) {
+      const r = advance(ctx, u, 24);
+      // Рассказчик показывает пришедшие сообщения; ответ игрока — дело игрока (здесь он в дороге и не отвечает).
+      for (const c of r.incoming_contacts) {
+        seen.push(c);
+        ctx.narrator('mark_contact', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), intention_id: c.intention_id, outcome: 'delivered'});
+      }
+    }
+    const st = state(ctx, u);
+    const was = (n) => relation(st0, n, 'player'), now = (n) => relation(st, n, 'player');
+    assert.ok(now('alla').attraction < was('alla').attraction, `${id}: интерес Аллы остывает без встреч`);
+    assert.ok(now('gleb').resentment < was('gleb').resentment, `${id}: Глеб переосмыслил ссору`);
+    assert.ok(now('kirill').resentment >= was('kirill').resentment, `${id}: Кирилл не прощает сам собой`);
+    for (const n of Object.keys(st.characters).filter(x => x !== 'player')) assert.ok(now(n).attraction <= was(n).attraction, `${id}: ${n} — влечение к игроку выросло само`);
+    assert.deepEqual(st.relations.player ?? null, st0.relations.player ?? null, 'чувства игрока не тронуты');
+    assert.ok(!st.bonds.some(b => [b.a, b.b].includes('player')));
+    assert.ok(seen.length > 0, `${id}: кто-то сам выходит на связь`);
+    for (const c of seen) assert.ok(c.hint && !('basis' in c), 'рассказчику — что делает NPC, без причин');
+    summary.push({id, glebReconciles: seen.some(c => c.from === 'gleb' && c.mode === 'reconcile'), modes: [...new Set(seen.map(c => c.mode))].sort()});
+  }
+  // Инициатива примирения возможна, но не обязательна: исход — вероятность из характера и обстоятельств.
+  assert.ok(summary.some(s => s.glebReconciles), JSON.stringify(summary));
+  assert.ok(summary.every(s => !s.modes.includes('small_talk')), 'незнакомцы не пишут отсутствующему игроку');
+});
+
+test('нет гарантированных исходов: ни любви, ни примирения, ни прощения', () => {
+  // Отходчивая Алла после ссоры: в одних прогонах сама мирится, в других — нет; обида не обнуляется сама.
+  const {st, seed} = isolated(['alla']);
+  setRel(st, 'alla', 'player', {resentment: 45, irritation: 40, sympathy: 50});
+  tuneP(st, 'alla', 'temperament', {assertiveness: 0.9});
+  const runs = Array.from({length: 24}, (_, k) => socialLife({state: st, hours: 24 * 14, seed: seed + ':g' + k}));
+  const reconciles = runs.filter(l => l.intentions.some(i => i.mode === 'reconcile')).length;
+  assert.ok(reconciles > 0 && reconciles < runs.length, `примирение в ${reconciles} из ${runs.length}`);
+  assert.ok(runs.every(l => 45 + sum(l, 'alla', 'player', 'resentment') > 0), 'полного прощения «со временем» нет');
+  // Взаимная симпатия между NPC не обязательно ведёт к паре; признание может быть отвергнуто.
+  const {st: s2, seed: seed2} = isolated(['gleb', 'lera']);
+  setRel(s2, 'gleb', 'lera', {sympathy: 80, attraction: 70, trust: 70});
+  setRel(s2, 'lera', 'gleb', {sympathy: 80, attraction: 50, trust: 70});
+  const pairs = Array.from({length: 12}, (_, k) => socialLife({state: s2, hours: 24 * 7, seed: seed2 + ':c' + k}));
+  assert.ok(pairs.some(l => l.social_events.some(e => e.kind === 'npc_rejected')), 'отказ возможен');
+  assert.ok(pairs.some(l => !l.bonds.some(b => b.status === 'active')), 'пара не гарантирована');
+  // Признание игроку — только попытка: ни пары, ни изменения чувств игрока.
+  const {st: s3, seed: seed3} = isolated(['lera']);
+  setRel(s3, 'lera', 'player', {sympathy: 80, attraction: 80, trust: 70});
+  const conf = Array.from({length: 12}, (_, k) => socialLife({state: s3, hours: 24 * 7, seed: seed3 + ':p' + k}));
+  assert.ok(conf.some(l => l.intentions.some(i => i.mode === 'confess')));
+  for (const l of conf) { assert.ok(!l.bonds.length); assert.ok(!l.relation_deltas.some(d => d.npc === 'player')); }
 });

@@ -114,6 +114,32 @@ test('ложный правдоподобный слух вызывает оши
   assert.ok(st.cognition.hypotheses.some(h => h.npc === 'alla' && h.proposition?.predicate === 'romance'));
 });
 
+test('слову партнёра NPC может поверить больше, чем слуху, — без свидетелей и улик, по накопленному доверию', () => {
+  const setup = trustInGleb => {
+    const {st, seed} = world();
+    rel(st, 'gleb', 'lera', {attraction: 0});
+    tune(st, 'gleb', 'social', {romance_openness: 0});
+    tune(st, 'alla', 'temperament', {assertiveness: 0.2});
+    rel(st, 'alla', 'gleb', {trust: trustInGleb, attraction: 70, sympathy: 70});
+    rel(st, 'alla', 'zoya', {trust: 80});
+    hear(st, 'alla', 'zoya', ROMANCE('gleb', 'lera'));
+    const l1 = live(st, seed, 8);
+    hear(st, 'alla', 'gleb', ROMANCE('gleb', 'lera', true)); // «ничего нет» — только слова партнёра
+    const l2 = live(st, seed, 8);
+    return {st, l1, l2};
+  };
+  // Доверие к Глебу накоплено: слух Зои вызвал ревность, но слова Глеба её снимают — хотя Зоя для Аллы надёжный источник.
+  const trusted = setup(60);
+  assert.equal(jealous(trusted.l1).length, 1);
+  const eased = trusted.l2.social_events.find(e => e.kind === 'npc_jealousy_eased' && e.from === 'alla');
+  assert.ok(eased, 'поверила партнёру');
+  assert.ok(!trusted.st.cognition.memories.some(m => m.npc === 'alla' && (m.kind === 'observation' || m.kind === 'evidence')), 'ни свидетелей, ни улик');
+  // Доверие подорвано: те же слова партнёра не перевешивают слух.
+  const distrusted = setup(25);
+  assert.equal(jealous(distrusted.l1).length, 1);
+  assert.ok(!distrusted.l2.social_events.some(e => e.kind === 'npc_jealousy_eased'), 'отрицанию не верит');
+});
+
 test('одно и то же сведение: ревность зависит от личности, доверия к партнёру, источника и прежнего опыта', () => {
   const variant = (adjust) => {
     const {st, seed} = world();
@@ -212,4 +238,22 @@ test('союз NPC против общего недруга — только е�
   };
   assert.deepEqual(run([['vera', 'avoid'], ['stas', 'avoid']]), [], 'оба молча избегают — друг о друге не знают');
   assert.equal(run([['vera', 'warn_others'], ['stas', 'avoid']]).length, 1, 'Вера предупреждает окружающих — Стас узнаёт');
+});
+
+test('рассказчик видит чувства NPC только к присутствующим в сцене; владелец — все', () => {
+  const ctx = liteSetup();
+  const sc = liteScenario();
+  const u = importLite(ctx, sc);
+  scene(ctx, u, sc.scenes.road);
+  advance(ctx, u, 24 * 7); // неделя жизни: у NPC накопились отношения ко многим
+  scene(ctx, u, sc.scenes.evening); // игрок, Глеб, Лера, Тимур; Аллы нет
+  const card = ctx.narrator('get_character', {universe_id: u, character_id: 'gleb'});
+  assert.deepEqual(Object.keys(card.relations).sort(), ['lera', 'player', 'timur']);
+  assert.ok(!('alla' in card.relations), 'чувство Глеба к отсутствующей Алле скрыто');
+  const absent = ctx.narrator('get_character', {universe_id: u, character_id: 'alla'});
+  assert.deepEqual(absent.relations, {}, 'отсутствующий NPC: чувства ни к кому не выдаются');
+  const owner = ctx.owner('get_character', {universe_id: u, character_id: 'gleb'});
+  assert.ok(Object.keys(owner.relations).some(k => !sc.scenes.evening.present.some(q => q.id === k)), 'владелец видит и отношения к отсутствующим');
+  const tc = ctx.narrator('get_turn_context', {universe_id: u});
+  for (const p of tc.present.filter(x => x.relations)) for (const k of Object.keys(p.relations)) assert.ok(sc.scenes.evening.present.some(q => q.id === k), `${p.id}→${k}`);
 });

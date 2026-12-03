@@ -290,7 +290,7 @@ export class SocialEngine {
     const s = u.state;
     const full = CAPS[principal.role].includes('read.full');
     const {ruleset, rules} = this.rules.active(input.universe_id);
-    const present = s.scene.present.map(p => ({...p, ...(full ? this.npcFull(s, p.id) : this.publicView(s, p.id))}));
+    const present = s.scene.present.map(p => ({...p, ...(full ? this.npcFull(s, p.id, this.sceneOnly(s, principal)) : this.publicView(s, p.id))}));
     const pending = s.pending_turn ? this.turnView(s.turns[s.pending_turn], full) : null;
     return {
       universe_id: s.id, mode: s.mode, revision: u.revision, turn_seq: s.turn_seq, scene: s.scene, clock: s.clock,
@@ -317,11 +317,14 @@ export class SocialEngine {
     if (!c) fail('UNKNOWN_CHARACTER', 'Персонаж не найден.');
     return {id: c.id, name: c.name, kind: c.kind, status: c.status, public_description: c.public_description};
   }
-  npcFull(s, cid) {
+  /** Lite: рассказчик видит чувства NPC только там, где их можно сейчас изобразить, — к присутствующим, если сам NPC в сцене. */
+  sceneOnly(s, principal) { return this.isLite(s) && !CAPS[principal.role].includes('read.hidden'); }
+  npcFull(s, cid, sceneOnly = false) {
     const c = s.characters[cid];
     if (!c) fail('UNKNOWN_CHARACTER', 'Персонаж не найден.');
     if (!isNpc(c)) return this.publicView(s, cid);
-    const subjects = new Set([...Object.keys(s.relations[cid] ?? {}), ...s.scene.present.map(p => p.id)].filter(x => x !== cid));
+    const here = s.scene.present.map(p => p.id);
+    const subjects = new Set((sceneOnly ? (here.includes(cid) ? here : []) : [...Object.keys(s.relations[cid] ?? {}), ...here]).filter(x => x !== cid));
     return {
       id: c.id, name: c.name, kind: c.kind, status: c.status, public_description: c.public_description, personality: c.personality,
       relations: Object.fromEntries([...subjects].map(x => [x, relation(s, cid, x)])),
@@ -346,7 +349,7 @@ export class SocialEngine {
   }
   t_get_character(principal, input) {
     const s = this.store.universe(input.universe_id).state;
-    if (CAPS[principal.role].includes('read.full')) return this.npcFull(s, input.character_id);
+    if (CAPS[principal.role].includes('read.full')) return this.npcFull(s, input.character_id, this.sceneOnly(s, principal));
     if (principal.role === 'player' && principal.character_id === input.character_id) return {...this.publicView(s, input.character_id), own: true};
     return this.publicView(s, input.character_id);
   }

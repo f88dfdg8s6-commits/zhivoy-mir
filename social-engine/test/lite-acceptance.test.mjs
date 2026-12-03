@@ -140,6 +140,7 @@ test('приёмка: 10 NPC через MCP по HTTP — тайный пост�
   // 7. Долгая поездка игрока: три недели NPC живут своей жизнью.
   await scene('road');
   const before = (await owner.call('get_turn_context', {universe_id: u})).game_time;
+  const relBeforeTrip = (s => Object.fromEntries(Object.keys(s.characters).filter(n => n !== 'player').map(n => [n, s.relations[n]?.player ?? null])))(structuredClone(ctx.engine.store.universe(u).state));
   const trip = await advance(24 * 21);
   assert.equal(trip.game_time.date, '22 декабря 2026');
   assert.notEqual(trip.game_time.date, before.date);
@@ -148,9 +149,23 @@ test('приёмка: 10 NPC через MCP по HTTP — тайный пост�
   assert.ok(st.social_log.some(e => e.kind === 'npc_couple'), 'за время отсутствия сложилась пара');
   assert.ok(st.social_log.filter(e => e.kind.startsWith('npc_')).length >= 20);
   assert.ok(trip.incoming_contacts.length >= 1, 'кто-то из знакомых пишет или зовёт игрока');
+  // Отсутствие игрока не замораживает отношения к нему, но влечение к нему само не растёт.
+  const toPlayer = s => Object.fromEntries(Object.keys(s.characters).filter(n => n !== 'player').map(n => [n, s.relations[n]?.player ?? null]));
+  assert.notDeepEqual(toPlayer(st), relBeforeTrip, 'отношения к игроку жили во время поездки');
+  for (const [n, r] of Object.entries(toPlayer(st))) assert.ok((r?.attraction ?? 0) <= (relBeforeTrip[n]?.attraction ?? 0), n);
+  // Рассказчик по MCP не получает скрытых чувств, сведений и подозрений, родившихся в поездке.
+  const afterTrip = [trip, await gm.call('get_turn_context', {universe_id: u}), await gm.call('get_game_brief', {universe_id: u}),
+    ...await Promise.all(['vera', 'gleb', 'alla', 'kirill'].map(n => gm.call('get_character', {universe_id: u, character_id: n})))];
+  for (const view of afterTrip) {
+    const s = JSON.stringify(view);
+    for (const secret of ['"predicate":"romance"', 'npc_jealousy', 'npc_flirt', 'npc_rumor', 'npc_reflection', 'npc_opinion', '"belief":', 'basis', 'hypothes', 'credence', 'cash-theft'])
+      assert.ok(!s.includes(secret), `рассказчику после поездки видно «${secret}»`);
+  }
+  // Чувства NPC к другим (в том числе к игроку) рассказчик видит, только если NPC в сцене и тот, к кому чувство, тоже здесь.
+  for (const card of afterTrip.slice(3)) assert.deepEqual(card.relations, {}, `${card.id}: в дороге игрока чувства NPC к отсутствующим скрыты`);
 
   // 8. Отношения, знания, решения и расследования переживают перезапуск сервера.
-  const snapshot = async () => ({cog: await cognition(), st: (({relations, decisions, intentions, bonds, canon, clock, knowledge}) => ({relations, decisions, intentions, bonds, canon, clock, knowledge}))(ctx.engine.store.universe(u).state)});
+  const snapshot = async () => ({cog: await cognition(), st: (({relations, decisions, intentions, bonds, canon, clock, knowledge, social_log}) => ({relations, decisions, intentions, bonds, canon, clock, knowledge, social_log}))(ctx.engine.store.universe(u).state)});
   const was = await snapshot();
   await srv.close();
   ctx.engine.close();

@@ -1,0 +1,103 @@
+// Редьюсер событий вселенной. Состояние — это свёртка журнала событий, поэтому
+// его можно пересчитать с нуля и сверить с сохранённым снимком (verify_integrity).
+// Здесь нет обращений ко времени, случайности или сети: только данные событий.
+import {emptyUniverse} from './social/state.js';
+import {applyConsequences} from './social/resolve.js';
+
+export function reduce(state, {type, payload: p}) {
+  switch (type) {
+    case 'universe_created':
+      return emptyUniverse(p);
+    case 'character_upserted': {
+      const prev = state.characters[p.character.id];
+      state.characters[p.character.id] = {...p.character, status: p.character.status ?? prev?.status ?? 'alive'};
+      return state;
+    }
+    case 'character_status_set': {
+      state.characters[p.character_id].status = p.status;
+      if (p.status === 'dead') {
+        for (const i of state.intentions) if (i.npc === p.character_id && i.status === 'active') Object.assign(i, {status: 'abandoned', outcome: 'персонаж погиб'});
+      }
+      return state;
+    }
+    case 'scene_set': {
+      if (p.scene.id !== state.scene.id) {
+        state.clock.scene_seq += 1;
+        for (const d of state.decisions) if (d.status === 'active' && d.scope === 'scene') Object.assign(d, {status: 'expired', expired_reason: 'сцена сменилась'});
+      }
+      state.scene = p.scene;
+      return state;
+    }
+    case 'turn_action_recorded':
+      state.turns[p.turn_id] = {turn_id: p.turn_id, seq: state.turn_seq, status: 'recorded', actor: p.actor, player_text: p.player_text,
+        speech: p.speech, submitted_by: p.submitted_by, ruleset: p.ruleset, rules: p.rules, scene_id: state.scene.id,
+        interpretations: [], reviews: [], attempts: [], consequences: null, final: null};
+      state.turn_order.push(p.turn_id);
+      state.pending_turn = p.turn_id;
+      return state;
+    case 'turn_interpreted': {
+      const t = state.turns[p.turn_id];
+      t.interpretations.push({acts: p.acts, by: p.by});
+      t.acts = p.acts;
+      t.status = p.needs_review ? 'awaiting_review' : 'interpreted';
+      return state;
+    }
+    case 'interpretation_reviewed': {
+      const t = state.turns[p.turn_id];
+      t.reviews.push({approved: p.approved, notes: p.notes, by: p.by});
+      t.status = p.approved ? 'interpretation_approved' : 'interpretation_rejected';
+      return state;
+    }
+    case 'turn_resolved': {
+      const t = state.turns[p.turn_id];
+      t.consequences = p.consequences;
+      t.status = 'resolved';
+      return state;
+    }
+    case 'narration_checked': {
+      const t = state.turns[p.turn_id];
+      t.attempts.push({attempt: p.attempt, narration: p.narration, reaction_spans: p.reaction_spans, result: p.result, by: p.by, source: p.source, verdicts: []});
+      for (const v of p.result.violations) {
+        state.violations.push({id: `v${++state.counters.violation}`, turn_id: p.turn_id, attempt: p.attempt, ...v, attributed_to: 'narration', result: 'rejected'});
+      }
+      if (p.result.passed) {
+        const earlier = state.violations.filter(v => v.turn_id === p.turn_id && v.attempt < p.attempt && v.result === 'rejected');
+        for (const v of earlier) state.violations.push({id: `v${++state.counters.violation}`, turn_id: p.turn_id, attempt: p.attempt,
+          rule_id: v.rule_id, invariant: v.invariant, rule_version: v.rule_version, fragment: '', reason: `исправлено в попытке ${p.attempt} (исходное нарушение ${v.id})`, attributed_to: 'narration', result: 'corrected'});
+      }
+      return state;
+    }
+    case 'controller_verdict': {
+      const t = state.turns[p.turn_id];
+      const a = t.attempts.find(x => x.attempt === p.attempt);
+      a.verdicts.push({by: p.by, verdicts: p.verdicts});
+      for (const v of p.verdicts.filter(x => !x.pass)) {
+        state.violations.push({id: `v${++state.counters.violation}`, turn_id: p.turn_id, attempt: p.attempt, rule_id: v.rule_id ?? null,
+          check_id: v.id, checked_by: 'llm_controller', fragment: v.fragment ?? '', reason: v.reason ?? 'контролёр отклонил', attributed_to: 'narration', result: 'rejected'});
+      }
+      if (p.verdicts.some(x => !x.pass)) a.result = {...a.result, passed: false, controller_rejected: true};
+      return state;
+    }
+    case 'turn_committed': {
+      const t = state.turns[p.turn_id];
+      applyConsequences(state, t.consequences);
+      t.status = 'committed';
+      t.final = {attempt: p.attempt, source: p.source, narration: p.narration, unverified: p.unverified};
+      state.turn_seq += 1;
+      state.pending_turn = null;
+      return state;
+    }
+    case 'turn_withdrawn': {
+      state.turns[p.turn_id].status = 'withdrawn';
+      state.pending_turn = null;
+      return state;
+    }
+    case 'time_advanced':
+      applyConsequences(state, p.consequences);
+      state.clock.social_hours += p.hours;
+      state.clock.tick_seq += 1;
+      return state;
+    default:
+      throw new Error('Неизвестный тип события ' + type);
+  }
+}

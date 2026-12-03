@@ -1,0 +1,345 @@
+// Расчёт социальной реакции одного NPC. Чистые функции: вход — состояние, личность,
+// воспринятые акты и секретный генератор; выход — предложенные последствия.
+// Решение принимается ДО художественного повествования и затем запечатывается.
+import {ACTS, PHYSICAL, REACTION_AS_ACT, REACTION_LABELS} from '../model/acts.js';
+import {activeDecisions, addDelta, attachment, pairHistory, relation} from './state.js';
+import {clamp, round} from '../util.js';
+
+const HUMILIATING = new Set(['mock', 'insult', 'provoke', 'touch_unwanted', 'spit', 'strike', 'shove', 'tease']);
+const SOCIAL_BLOCKING = new Set(['no_contact', 'relationship_ended', 'conversation_ended']);
+
+function pick(candidates, tendencies, rng, impulsivity) {
+  let best = null;
+  for (const [kind, fit] of Object.entries(candidates)) {
+    if (!(fit > 0)) continue;
+    const noise = (rng() - 0.5) * (0.15 + 0.25 * impulsivity);
+    const score = fit * (0.2 + (tendencies[kind] ?? 0)) + noise;
+    if (!best || score > best.score) best = {kind, score: round(score, 4), fit: round(fit, 3)};
+  }
+  return best;
+}
+
+function decisionReopen(p, permanent) {
+  return {
+    permanent,
+    min_amends_scenes: 1 + Math.round(4 * p.grudge.holds),
+    max_resentment: round(15 + 35 * p.grudge.forgiveness),
+    min_trust: round(10 + 30 * (1 - p.grudge.forgiveness))
+  };
+}
+
+/** Пересмотр устойчивых решений: только по основаниям из личности, не по подарку или броску убеждения. */
+export function reconsider({state, npc, actorId, rel, rng, turnSeq, sceneSeq, newRepairs}) {
+  const p = npc.personality;
+  const revoked = [], kept = [];
+  const repairs = [...pairHistory(state, npc.id, actorId).repairs, ...newRepairs];
+  for (const d of activeDecisions(state, npc.id, actorId)) {
+    if (d.kind === 'conversation_ended') { kept.push({id: d.id, why: 'разговор в этой сцене уже прекращён'}); continue; }
+    if (d.reopen.permanent) { kept.push({id: d.id, why: 'решение окончательное для этой личности'}); continue; }
+    const amendScenes = new Set(repairs.filter(r => r.kind === 'make_amends' && r.turn_seq > d.created_turn_seq).map(r => r.scene_seq)).size;
+    const unmet = [];
+    if (amendScenes < d.reopen.min_amends_scenes) unmet.push(`нужны реальные возмещения в ${d.reopen.min_amends_scenes} разных сценах (есть ${amendScenes})`);
+    if (rel.resentment > d.reopen.max_resentment) unmet.push(`обида ${rel.resentment} выше порога ${d.reopen.max_resentment}`);
+    if (rel.trust < d.reopen.min_trust) unmet.push(`доверие ${rel.trust} ниже порога ${d.reopen.min_trust}`);
+    if (unmet.length) { kept.push({id: d.id, why: unmet.join('; ')}); continue; }
+    const roll = rng();
+    if (roll < p.grudge.forgiveness) revoked.push({id: d.id, why: 'основания выполнены, личность допускает пересмотр', turn_seq: turnSeq, scene_seq: sceneSeq});
+    else kept.push({id: d.id, why: 'основания выполнены, но персонаж не готов изменить решение'});
+  }
+  return {revoked, kept};
+}
+
+export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audience}) {
+  const p = npc.personality, T = p.temperament;
+  const rel = relation(state, npc.id, actorId);
+  const hist = pairHistory(state, npc.id, actorId);
+  const priorDecisions = activeDecisions(state, npc.id, actorId);
+  const blocked = priorDecisions.some(d => SOCIAL_BLOCKING.has(d.kind));
+  const noCoop = priorDecisions.some(d => d.kind === 'no_cooperation' || d.kind === 'relationship_ended');
+  const isPublic = state.scene.publicness === 'public' && audience > 0;
+  const reasons = [], deltas = {}, triggers = new Set(), boundaryUpdates = [], repairs = [];
+  let pressure = 0, positive = 0, physical = false, fearHit = 0, permanentHit = false, selfDefense = false, request = false;
+  const violated = [];
+  const seenBoundaries = new Set();
+  const actPressures = [];
+  let publicFactor = 1;
+  const before = {...rel};
+
+  for (const act of acts) {
+    const def = ACTS[act.kind];
+    if (def.repair) repairs.push({kind: act.kind, turn_seq: turnSeq, scene_seq: state.clock.scene_seq, check_success: act.check_success === true});
+    if (def.needsConsent) request = true;
+    if (def.positive) positive += 1;
+    if (def.physical) physical = true;
+    if (act.kind === 'strike' || act.kind === 'shove') { selfDefense = true; triggers.add('attacked'); }
+    if (act.kind === 'threaten') triggers.add('threatened');
+    if (['betray', 'break_promise', 'reveal_secret', 'lie_exposed'].includes(act.kind)) triggers.add('betrayed');
+    if (act.kind === 'help' || act.kind === 'defend') triggers.add('helped');
+    if (act.kind === 'apology') triggers.add('apologized_to');
+    let sev = def.severity;
+    if (['tease', 'joke', 'flirt', 'mock'].includes(act.kind)) {
+      sev *= clamp(1 + (rel.resentment + rel.dislike * 0.5 - rel.sympathy * 0.5 - rel.trust * 0.3 - rel.attraction * 0.3) / 100, 0.3, 2);
+    }
+    let priorMax = 0;
+    for (const b of p.boundaries) {
+      if (!b.acts.includes(act.kind) || seenBoundaries.has(b.id)) continue;
+      seenBoundaries.add(b.id);
+      const bh = hist.boundary[b.id] ?? {violations: 0, warnings: 0};
+      sev += b.severity * (1 + 0.6 * bh.violations);
+      if (bh.warnings > 0) {
+        sev += 1.5 * bh.warnings;
+        reasons.push(`граница «${b.id}» уже была обозначена ${bh.warnings} раз(а), нарушение повторяется`);
+      } else reasons.push(`нарушена личная граница «${b.id}»`);
+      priorMax = Math.max(priorMax, bh.violations);
+      violated.push({boundary: b, prior: bh});
+      triggers.add('boundary_violated');
+    }
+    for (const v of p.values) {
+      if (v.violated_by.includes(act.kind)) { sev += 2 * v.weight; reasons.push(`действие противоречит ценности «${v.id}»`); }
+      if (v.upheld_by.includes(act.kind)) positive += v.weight;
+    }
+    for (const f of p.fears) if (f.triggers.includes(act.kind)) fearHit = Math.max(fearHit, f.weight);
+    if (isPublic && def.severity >= 1 && HUMILIATING.has(act.kind)) {
+      publicFactor = 1 + p.reputation_sensitivity * 0.8;
+      triggers.add('humiliated_publicly');
+      if (p.reputation_sensitivity >= 0.5) reasons.push('это происходит публично, при свидетелях');
+    }
+    if (p.grudge.permanent_on.includes(act.kind)) permanentHit = true;
+    actPressures.push(sev);
+
+    // Изменение измерений отношения: направление из акта, сила из личности и истории.
+    const repeat = 1 + 0.5 * priorMax;
+    for (const [dim, base] of Object.entries(def.effects)) {
+      let k = base;
+      if (base < 0 || ['irritation', 'resentment', 'dislike', 'fear'].includes(dim)) k *= repeat;
+      if (dim === 'resentment') k *= 0.5 + p.grudge.holds;
+      if (dim === 'irritation') k *= 0.5 + T.volatility;
+      if (dim === 'fear') k *= 1.2 - T.assertiveness;
+      if (dim === 'sympathy' && base > 0) k *= clamp(1 - rel.resentment / 100, 0.1, 1);
+      if (dim === 'trust' && base < 0) k *= 1 + rel.trust / 100; // чем выше доверие, тем глубже падение
+      if (isPublic && base < 0 && dim === 'respect') k *= 1 + p.reputation_sensitivity * 0.5;
+      addDelta(deltas, npc.id, actorId, dim, k);
+    }
+    if (fearHit) addDelta(deltas, npc.id, actorId, 'fear', 8 * fearHit);
+    if (violated.length && act.kind !== 'tease') addDelta(deltas, npc.id, actorId, 'safety', -3 * (1 + priorMax));
+  }
+
+  // Восстановительные акты: их эффект зависит от личности и истории, но не отменяет решений сам по себе.
+  for (const r of repairs) {
+    const holdsK = 1 - p.grudge.holds;
+    if (r.kind === 'apology') {
+      addDelta(deltas, npc.id, actorId, 'irritation', -10 * T.warmth * p.grudge.forgiveness);
+      addDelta(deltas, npc.id, actorId, 'resentment', -6 * p.grudge.forgiveness * holdsK);
+      reasons.push('извинение принято к сведению; доверие от слов не восстанавливается');
+    } else if (r.kind === 'gift') {
+      if (rel.resentment >= 40 || p.preferences.dislikes.includes('gifts_as_bribes')) {
+        addDelta(deltas, npc.id, actorId, 'irritation', 4);
+        reasons.push('подарок воспринят как попытка откупиться');
+      } else addDelta(deltas, npc.id, actorId, 'sympathy', 3);
+    } else if (r.kind === 'make_amends') {
+      addDelta(deltas, npc.id, actorId, 'resentment', -12 * p.grudge.forgiveness);
+      addDelta(deltas, npc.id, actorId, 'trust', 3);
+      reasons.push('конкретное возмещение учтено');
+    } else if (r.kind === 'persuade') {
+      addDelta(deltas, npc.id, actorId, 'cooperation', r.check_success ? 3 : 0);
+      if (r.check_success) reasons.push('успешный бросок убеждения влияет только на тон, не на принятые решения');
+    }
+  }
+
+  // Давление хода: самый тяжёлый акт полностью, остальные частично; публичность — один раз.
+  actPressures.sort((a, b) => b - a);
+  pressure = actPressures.length ? (actPressures[0] + 0.3 * actPressures.slice(1).reduce((x, y) => x + y, 0)) * publicFactor : 0;
+  const accumulated = rel.irritation / 20 + rel.resentment / 25 + rel.dislike / 40;
+  const tolerance = 3 * Math.max(0.5, 1 + 4 * p.conflict_tolerance + 3 * T.patience - 2 * T.volatility);
+  const ratio = (pressure + (pressure > 0 ? accumulated : 0)) / tolerance;
+  const warningsGiven = violated.reduce((m, v) => Math.max(m, v.prior.warnings), 0);
+  // Действовать можно, когда по какой-либо границе исчерпан индивидуальный запас предупреждений
+  // либо давление чрезмерно для этой личности (импульсивные срываются раньше).
+  const canAct = violated.length
+    ? violated.some(v => v.prior.warnings >= v.boundary.warnings_before_action) || ratio >= 3.2 - T.impulsivity
+    : ratio >= 1.2 || blocked && pressure > 0;
+  const resentmentAfter = rel.resentment + (Object.values(deltas)[0]?.delta.resentment ?? 0);
+  const bond = before.sympathy >= 60 || before.attraction >= 50 || attachment(npc, actorId) >= 0.5;
+  const hostile = pressure > 0;
+
+  const fit = {};
+  if (blocked && !hostile) {
+    // Решение уже принято: вежливость, подарок или убеждение не возвращают разговор.
+    fit.refuse = 1; fit.ignore = 0.6 + 0.4 * (1 - T.warmth); fit.withdraw = 0.5; fit.end_conversation = 0.5;
+    reasons.push('ранее принятое решение о прекращении общения остаётся в силе');
+  } else if (!hostile) {
+    if (request && noCoop) { fit.refuse = 1; reasons.push('сотрудничество прекращено ранее'); }
+    else if (request && rel.cooperation < 30) { fit.refuse = 0.9; fit.comply = 0.3; reasons.push('недостаточная готовность сотрудничать'); }
+    else { fit.comply = 1; fit.ignore = rel.dislike > 40 ? 0.6 : 0.1; }
+    if (repairs.length && (rel.resentment >= 30 || rel.irritation >= 40)) { fit.refuse = Math.max(fit.refuse ?? 0, 0.6 + 0.4 * p.grudge.holds); fit.comply = (fit.comply ?? 0) * p.grudge.forgiveness; }
+  } else {
+    fit.ignore = ratio < 0.6 ? 0.8 : ratio < 1 ? 0.3 * T.patience : 0;
+    fit.irritation = ratio >= 0.4 && ratio < 2 ? 0.6 : ratio > 0 ? 0.15 : 0;
+    fit.refuse = violated.length && warningsGiven === 0 ? 1 : ratio >= 0.3 && ratio < 1.5 ? 0.4 : 0;
+    fit.warn = violated.length && warningsGiven >= 1 && !canAct ? 1.1 : violated.length && warningsGiven === 0 ? 0.35 : 0;
+    if (canAct) {
+      fit.withdraw = 0.7 * (1 - 0.5 * T.assertiveness) + 0.3 * fearHit;
+      fit.end_conversation = 0.8;
+      fit.confront = 0.6 + 0.4 * T.assertiveness;
+      fit.physical_resistance = physical ? 1.2 * (1 - p.restraint.physical) : ratio > 2.5 && triggers.has('threatened') ? 0.4 * (1 - p.restraint.physical) : 0;
+      if (selfDefense) fit.physical_resistance = Math.max(fit.physical_resistance, 0.9 * (1 - 0.6 * p.restraint.physical));
+      fit.stop_cooperation = before.cooperation > 20 && resentmentAfter >= 35 ? 0.7 : 0;
+      fit.break_relationship = bond && resentmentAfter >= 50 ? 0.8 : bond && (permanentHit || triggers.has('betrayed')) ? 0.9 : 0;
+      fit.ignore = 0; fit.refuse = 0.2;
+    } else if (ratio >= 1) {
+      fit.confront = 0.3 * T.assertiveness;
+    }
+    if (triggers.has('betrayed')) fit.stop_cooperation = Math.max(fit.stop_cooperation ?? 0, 0.8);
+  }
+  const chosen = pick(fit, p.reaction_tendencies, rng, T.impulsivity) ?? {kind: 'ignore', score: 0, fit: 0};
+  const reaction = chosen.kind;
+
+  // Учёт границ: если NPC явно отказал/предупредил/ответил, следующее нарушение — это игнорирование отказа.
+  const explicit = ['refuse', 'warn', 'confront', 'end_conversation', 'withdraw', 'physical_resistance', 'irritation', 'stop_cooperation', 'break_relationship'].includes(reaction);
+  for (const v of violated) {
+    boundaryUpdates.push({npc: npc.id, subject: actorId, boundary: v.boundary.id, violations: 1, warnings: explicit ? 1 : 0});
+  }
+
+  // Устойчивые решения.
+  const decisions = [];
+  const totalViolations = Object.values(hist.boundary).reduce((s, b) => s + b.violations, 0) + violated.length;
+  const permanent = permanentHit || p.grudge.holds >= 0.85;
+  const mk = (kind, scope) => ({kind, npc: npc.id, subject: actorId, scope, reopen: decisionReopen(p, scope === 'scene' ? false : permanent)});
+  const hasDurable = kind => priorDecisions.some(d => d.kind === kind);
+  if (['end_conversation', 'withdraw', 'physical_resistance', 'break_relationship'].includes(reaction) && !hasDurable('conversation_ended')) {
+    decisions.push(mk('conversation_ended', 'scene'));
+  }
+  if ((reaction === 'end_conversation' || reaction === 'withdraw' || reaction === 'physical_resistance')
+    && p.grudge.holds >= 0.5 && (totalViolations >= 2 || resentmentAfter >= 40) && !hasDurable('no_contact')) decisions.push(mk('no_contact', 'durable'));
+  if (reaction === 'stop_cooperation' && !hasDurable('no_cooperation')) decisions.push(mk('no_cooperation', 'durable'));
+  if (reaction === 'break_relationship' && !hasDurable('relationship_ended')) {
+    decisions.push(mk('relationship_ended', 'durable'));
+    if (!hasDurable('no_cooperation') && before.cooperation > 20) decisions.push(mk('no_cooperation', 'durable'));
+  }
+
+  const intentions = goalIntentions({npc, triggers, about: actorId, rng});
+  return {
+    npc: npc.id, role: 'target', subject: actorId, reaction, label: REACTION_LABELS[reaction],
+    score: chosen.score, ratio: round(ratio, 3), tolerance: round(tolerance, 3), can_act: canAct,
+    reasons: [...new Set(reasons)], deltas: Object.values(deltas), boundary_updates: boundaryUpdates,
+    decisions, repairs, triggers: [...triggers], intentions
+  };
+}
+
+export function goalIntentions({npc, triggers, about, rng}) {
+  const out = [];
+  for (const g of npc.personality.goal_triggers) {
+    if (!triggers.has(g.on)) continue;
+    const roll = rng();
+    if (g.weight >= 0.5 || roll < g.weight) {
+      out.push({npc: npc.id, kind: g.intention, about, priority: 1 + Math.round(4 * g.weight), origin: g.on});
+    }
+  }
+  const unique = new Map(out.map(i => [i.kind + ':' + i.about, i]));
+  return [...unique.values()];
+}
+
+export function perceive({state, witness, presence, acts}) {
+  const hears = presence.distance === 'near' || state.scene.noise < 0.5;
+  const perceived = acts.filter(a => PHYSICAL.has(a.kind) || hears);
+  return {hears, perceived, missed: acts.filter(a => !perceived.includes(a))};
+}
+
+export function appraiseWitness({state, npc, presence, actorId, acts, targetResults, rng}) {
+  const p = npc.personality, T = p.temperament;
+  const {hears, perceived, missed} = perceive({state, witness: npc, presence, acts});
+  const deltas = {}, triggers = new Set(), reasons = [];
+  const likesConflict = p.preferences.likes.some(x => ['conflict', 'drama', 'scandal'].includes(x));
+  const actorAttach = attachment(npc, actorId);
+  let worst = 0, valueScore = 0, fearHit = 0, maxAttach = 0;
+  for (const act of perceived) {
+    const def = ACTS[act.kind];
+    worst = Math.max(worst, def.severity);
+    const a = attachment(npc, act.target);
+    maxAttach = Math.max(maxAttach, a);
+    let vs = 0;
+    for (const v of p.values) { if (v.violated_by.includes(act.kind)) vs -= v.weight; if (v.upheld_by.includes(act.kind)) vs += v.weight; }
+    valueScore += vs;
+    for (const f of p.fears) if (f.triggers.includes(act.kind)) fearHit = Math.max(fearHit, f.weight);
+    const harm = def.severity / 3;
+    if (vs < 0) {
+      addDelta(deltas, npc.id, actorId, 'respect', -6 * -vs * harm);
+      addDelta(deltas, npc.id, actorId, 'sympathy', -4 * -vs * harm);
+      addDelta(deltas, npc.id, actorId, 'dislike', 5 * -vs * harm);
+      addDelta(deltas, npc.id, actorId, 'trust', -3 * -vs * harm);
+      reasons.push(`по своим ценностям осуждает «${act.kind}»`);
+    } else if (vs > 0) {
+      addDelta(deltas, npc.id, actorId, 'respect', 4 * vs);
+      addDelta(deltas, npc.id, actorId, 'sympathy', 3 * vs);
+    }
+    if (a > 0 && def.severity >= 2) {
+      addDelta(deltas, npc.id, actorId, 'resentment', 10 * a * harm);
+      addDelta(deltas, npc.id, actorId, 'dislike', 6 * a * harm);
+      triggers.add('witnessed_harm_to_attached');
+      reasons.push(`пострадавший ему небезразличен`);
+    }
+    if (likesConflict && def.severity >= 1 && def.severity <= 3) {
+      addDelta(deltas, npc.id, actorId, 'sympathy', 2);
+      reasons.push('любит скандалы');
+    }
+    if (def.physical && def.severity >= 3) triggers.add('witnessed_violence');
+    if (HUMILIATING.has(act.kind) && def.severity >= 2) triggers.add('witnessed_humiliation');
+  }
+  if (fearHit) { addDelta(deltas, npc.id, actorId, 'safety', -10 * fearHit); addDelta(deltas, npc.id, actorId, 'fear', 6 * fearHit); }
+
+  // Оценка ответа адресата — тоже через собственные ценности свидетеля.
+  const seenReactions = [];
+  for (const tr of targetResults) {
+    const asAct = REACTION_AS_ACT[tr.reaction];
+    if (!asAct || (!hears && !PHYSICAL.has(asAct))) continue;
+    seenReactions.push(tr);
+    let vs = 0;
+    for (const v of p.values) { if (v.violated_by.includes(asAct)) vs -= v.weight; if (v.upheld_by.includes(asAct)) vs += v.weight; }
+    if (vs < 0) { addDelta(deltas, npc.id, tr.npc, 'respect', -5 * -vs); reasons.push(`не одобряет ответ ${tr.npc}`); }
+    if (vs > 0) addDelta(deltas, npc.id, tr.npc, 'respect', 4 * vs);
+    if (PHYSICAL.has(asAct)) {
+      triggers.add('witnessed_violence');
+      for (const f of p.fears) if (f.triggers.includes(asAct)) fearHit = Math.max(fearHit, f.weight);
+    }
+  }
+
+  const fit = {};
+  if (perceived.length || seenReactions.length) {
+    const neg = Math.max(0, -valueScore);
+    fit.ignore = worst <= 1 ? 0.8 : 0.3 * (1 - Math.min(1, neg));
+    fit.disapprove = valueScore < 0 ? 0.7 + 0.3 * Math.min(1, neg) : 0;
+    fit.laugh = likesConflict && worst <= 3 ? 0.9 : 0;
+    fit.intervene = (maxAttach > 0.4 || valueScore < -0.5) && worst >= 2 ? (0.5 + 0.5 * maxAttach) * (0.4 + 0.6 * T.assertiveness) : 0;
+    fit.support_target = maxAttach > 0.2 || valueScore < 0 ? 0.5 + 0.4 * maxAttach : 0;
+    fit.support_actor = actorAttach > 0.3 || (valueScore > 0 && likesConflict) ? 0.6 : 0;
+    fit.leave = fearHit > 0 ? 0.6 + 0.4 * fearHit : 0;
+  } else fit.ignore = 1;
+  const chosen = pick(fit, p.reaction_tendencies, rng, T.impulsivity) ?? {kind: 'ignore', score: 0, fit: 0};
+
+  // Знания: увиденное — наблюдение; неуслышанное — предположение, которое может быть ошибочным.
+  const knowledge = [];
+  if (perceived.length) {
+    knowledge.push({npc: npc.id, kind: 'observation', about: actorId, acts: perceived.map(a => a.kind),
+      targets: [...new Set(perceived.map(a => a.target))], content: perceived.map(a => `${a.kind} → ${a.target}: «${a.quote}»`).join('; '),
+      source: 'witness', confidence: 0.95, accurate: true, severity: worst});
+  }
+  if (missed.length) {
+    const target = missed[0].target;
+    const favorsActor = relation(state, npc.id, actorId).sympathy > relation(state, npc.id, target).sympathy;
+    knowledge.push(favorsActor
+      ? {npc: npc.id, kind: 'false_belief', about: target, acts: ['provoke'], targets: [actorId],
+        content: `не расслышал слов; решил, что ${target} первым начал ссору`, source: 'inference', confidence: 0.5, accurate: false, severity: 2}
+      : {npc: npc.id, kind: 'assumption', about: actorId, acts: ['provoke'], targets: [target],
+        content: `не расслышал слов; предполагает, что ${actorId} задирал ${target}`, source: 'inference', confidence: 0.5, accurate: true, severity: 2});
+  }
+  for (const tr of seenReactions) {
+    knowledge.push({npc: npc.id, kind: 'observation', about: tr.npc, acts: [REACTION_AS_ACT[tr.reaction]], targets: [actorId],
+      content: `${tr.npc} ${tr.label}`, source: 'witness', confidence: 0.95, accurate: true, severity: 1});
+  }
+  const intentions = goalIntentions({npc, triggers, about: actorId, rng});
+  return {
+    npc: npc.id, role: 'witness', subject: actorId, reaction: chosen.kind, label: REACTION_LABELS[chosen.kind],
+    score: chosen.score, perceived: perceived.map(a => a.kind), heard: hears,
+    reasons: [...new Set(reasons)], deltas: Object.values(deltas), knowledge, triggers: [...triggers], intentions
+  };
+}

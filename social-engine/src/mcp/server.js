@@ -1,0 +1,108 @@
+// Самостоятельный MCP-сервер Social Engine (JSON-RPC 2.0): HTTP (POST /mcp) и stdio.
+// Роль определяется только токеном. Список инструментов зависит от роли: рассказчик
+// не видит инструментов управления правилами и не может ими воспользоваться.
+import {createServer} from 'node:http';
+import {createInterface} from 'node:readline';
+import {CAPS, TOOLS} from '../engine.js';
+import {EngineError} from '../util.js';
+
+export const SERVER_INFO = {name: 'social-engine', version: '0.1.0'};
+export const INSTRUCTIONS = [
+  'Social Engine рассчитывает социальные реакции NPC до повествования и хранит их на сервере.',
+  'Ход: get_turn_context → submit_action (дословный текст игрока + акты с дословными цитатами) → submit_narration (каждая запечатанная реакция изображена; reaction_spans) с commit=true.',
+  'Запечатанные реакции изменить нельзя. При отказе проверки исправьте текст или вызовите commit_turn с fallback=true.',
+  'Ограничение: сервер контролирует только сохранение состояния. Он не может помешать клиенту (например, обычному ChatGPT) показать пользователю текст, не прошедший проверку. Гарантированная публикация только проверенного текста возможна лишь через внешний строгий шлюз.'
+].join('\n');
+function toolsFor(principal) {
+  return TOOLS.filter(t => CAPS[principal.role]?.includes(t.cap)).map(t => ({
+    name: t.name, description: t.description, inputSchema: t.schema,
+    annotations: {readOnlyHint: !t.write, idempotentHint: true, destructiveHint: false, openWorldHint: false}
+  }));
+}
+
+export function handleRpc(engine, principal, msg) {
+  const reply = result => ({jsonrpc: '2.0', id: msg.id, result});
+  const error = (code, message, data) => ({jsonrpc: '2.0', id: msg.id ?? null, error: {code, message, ...(data ? {data} : {})}});
+  if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return error(-32600, 'Invalid Request');
+  if (msg.id === undefined) return null; // уведомление
+  switch (msg.method) {
+    case 'initialize':
+      return reply({protocolVersion: msg.params?.protocolVersion ?? '2025-06-18', capabilities: {tools: {listChanged: false}},
+        serverInfo: SERVER_INFO, instructions: INSTRUCTIONS});
+    case 'ping':
+      return reply({});
+    case 'tools/list':
+      return reply({tools: toolsFor(principal)});
+    case 'tools/call': {
+      const name = msg.params?.name;
+      const args = msg.params?.arguments ?? {};
+      try {
+        const result = engine.call(principal, name, args);
+        return reply({content: [{type: 'text', text: JSON.stringify(result)}], structuredContent: result, isError: false});
+      } catch (e) {
+        const err = e instanceof EngineError ? e.toJSON()
+          : {code: 'INTERNAL', message: 'Внутренняя техническая ошибка.', technical: true, retryable: true, counts_against_player: false};
+        return reply({content: [{type: 'text', text: JSON.stringify({error: err})}], structuredContent: {error: err}, isError: true});
+      }
+    }
+    default:
+      return error(-32601, 'Method not found');
+  }
+}
+
+function readBody(req, limit = 2_000_000) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', c => { size += c.length; if (size > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+export function createHttpServer(engine, {gateway} = {}) {
+  return createServer(async (req, res) => {
+    const send = (status, body) => {
+      res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
+      res.end(JSON.stringify(body));
+    };
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      if (req.method === 'GET' && url.pathname === '/health') return send(200, {ok: true, ...SERVER_INFO});
+      const pathToken = url.pathname.match(/^\/mcp\/t\/([A-Za-z0-9_-]{20,})$/)?.[1];
+      const bearer = (req.headers.authorization ?? '').match(/^Bearer\s+(\S+)$/i)?.[1];
+      const token = bearer ?? pathToken;
+      if (req.method !== 'POST') return send(405, {error: 'method not allowed'});
+      let principal;
+      try { principal = engine.authenticate(token); } catch { return send(401, {error: 'unauthenticated'}); }
+      let body;
+      try { body = JSON.parse(await readBody(req)); } catch { return send(400, {jsonrpc: '2.0', id: null, error: {code: -32700, message: 'Parse error'}}); }
+      if (url.pathname === '/mcp' || pathToken) {
+        if (Array.isArray(body)) return send(200, body.map(m => handleRpc(engine, principal, m)).filter(Boolean));
+        const out = handleRpc(engine, principal, body);
+        if (!out) { res.writeHead(202); return res.end(); }
+        return send(200, out);
+      }
+      if (url.pathname === '/gateway/turn' && gateway) {
+        if (principal.role !== 'player') return send(403, {error: 'только игрок отправляет ход через шлюз'});
+        const result = await gateway.playerTurn({principal, ...body});
+        return send(200, result);
+      }
+      return send(404, {error: 'not found'});
+    } catch (e) {
+      return send(500, {error: {code: 'INTERNAL', technical: true, counts_against_player: false, message: 'Внутренняя техническая ошибка.'}});
+    }
+  });
+}
+
+export function runStdio(engine, token, {input = process.stdin, output = process.stdout} = {}) {
+  const principal = engine.authenticate(token);
+  const rl = createInterface({input});
+  rl.on('line', line => {
+    if (!line.trim()) return;
+    let msg;
+    try { msg = JSON.parse(line); } catch { output.write(JSON.stringify({jsonrpc: '2.0', id: null, error: {code: -32700, message: 'Parse error'}}) + '\n'); return; }
+    const out = handleRpc(engine, principal, msg);
+    if (out) output.write(JSON.stringify(out) + '\n');
+  });
+  return rl;
+}

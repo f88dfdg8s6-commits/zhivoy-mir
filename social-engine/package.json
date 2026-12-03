@@ -1,0 +1,16 @@
+{
+  "name": "social-engine",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Самостоятельный движок социального поведения NPC с MCP-интерфейсом и Rule Engine",
+  "type": "module",
+  "engines": {"node": ">=22.13"},
+  "bin": {"social-engine": "bin/social-engine.js"},
+  "scripts": {
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
+    "mutation": "node --disable-warning=ExperimentalWarning mutation/run.mjs",
+    "demo:persistence": "node --disable-warning=ExperimentalWarning demo/persistence.mjs",
+    "serve": "node --disable-warning=ExperimentalWarning bin/social-engine.js serve",
+    "cli": "node --disable-warning=ExperimentalWarning bin/social-engine.js"
+  }
+}

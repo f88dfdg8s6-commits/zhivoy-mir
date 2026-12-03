@@ -1,0 +1,50 @@
+{
+  "title": "Маяк: любовь без доверия",
+  "description": "Независимый сценарий: сильное влечение не означает доверия; прощение возможно только при реальных возмещениях и не восстанавливает доверие полностью.",
+  "universe": {"universe_id": "lighthouse", "title": "Маяк", "mode": "standard"},
+  "characters": [
+    {"id": "player", "name": "Игрок", "kind": "player"},
+    {"id": "lena", "name": "Лена Морозова", "kind": "npc", "public_description": "Смотритель маяка.",
+      "relations": {"player": {"trust": 60, "sympathy": 80, "attraction": 85, "respect": 60, "cooperation": 70}},
+      "personality": {
+        "temperament": {"volatility": 0.45, "patience": 0.5, "assertiveness": 0.6, "warmth": 0.8, "impulsivity": 0.3},
+        "values": [{"id": "honesty", "weight": 1.0, "violated_by": ["lie_exposed", "betray", "break_promise"], "upheld_by": ["keep_promise", "make_amends"]}],
+        "beliefs": [{"id": "second_chance", "text": "Каждый заслуживает второго шанса, но не третьего."}],
+        "boundaries": [{"id": "truth", "text": "Не лгать ей", "acts": ["lie_exposed", "betray"], "severity": 4, "warnings_before_action": 0}],
+        "conflict_tolerance": 0.4, "habits": ["записывает погоду"], "preferences": {"likes": ["честность"], "dislikes": []}, "fears": [{"id": "abandonment", "triggers": ["betray"], "weight": 0.5}],
+        "attachments": [{"to": "player", "kind": "любимый человек", "strength": 0.8}, {"to": "pavel", "kind": "брат", "strength": 0.9}],
+        "goals": [{"id": "together", "text": "Перезимовать вместе", "priority": 4}],
+        "reaction_tendencies": {"comply": 0.7, "refuse": 0.6, "warn": 0.4, "ignore": 0.1, "irritation": 0.4, "withdraw": 0.5, "end_conversation": 0.5,
+          "confront": 0.6, "physical_resistance": 0.0, "stop_cooperation": 0.3, "break_relationship": 0.9, "disapprove": 0.5, "laugh": 0.0,
+          "intervene": 0.3, "support_target": 0.5, "support_actor": 0.0, "leave": 0.3},
+        "grudge": {"holds": 0.3, "forgiveness": 0.8, "permanent_on": []}, "plan_flexibility": 0.6,
+        "restraint": {"physical": 0.95}, "reputation_sensitivity": 0.3,
+        "stranger_baseline": {"trust": 35, "respect": 40, "sympathy": 50, "attraction": 0, "fear": 0, "irritation": 0, "resentment": 0, "dislike": 0, "safety": 70, "cooperation": 50},
+        "goal_triggers": [{"on": "betrayed", "intention": "seek_support", "weight": 0.8}]
+      }},
+    {"id": "pavel", "name": "Павел Морозов", "kind": "npc", "public_description": "Брат Лены, рыбак.",
+      "personality": {
+        "temperament": {"volatility": 0.5, "patience": 0.4, "assertiveness": 0.7, "warmth": 0.5, "impulsivity": 0.4},
+        "values": [{"id": "protect_family", "weight": 0.9, "violated_by": ["betray", "lie_exposed"], "upheld_by": ["help"]}],
+        "beliefs": [], "boundaries": [{"id": "sister", "acts": ["insult", "threaten"], "severity": 3, "warnings_before_action": 1}],
+        "conflict_tolerance": 0.4, "habits": [], "preferences": {"likes": [], "dislikes": []}, "fears": [],
+        "attachments": [{"to": "lena", "kind": "сестра", "strength": 0.95}],
+        "goals": [{"id": "boat", "text": "Починить лодку", "priority": 2}],
+        "reaction_tendencies": {"comply": 0.5, "refuse": 0.6, "warn": 0.6, "ignore": 0.2, "irritation": 0.5, "withdraw": 0.2, "end_conversation": 0.5,
+          "confront": 0.7, "physical_resistance": 0.3, "stop_cooperation": 0.6, "break_relationship": 0.3, "disapprove": 0.7, "laugh": 0.0,
+          "intervene": 0.6, "support_target": 0.8, "support_actor": 0.0, "leave": 0.1},
+        "grudge": {"holds": 0.7, "forgiveness": 0.3, "permanent_on": []}, "plan_flexibility": 0.5,
+        "restraint": {"physical": 0.6}, "reputation_sensitivity": 0.4,
+        "stranger_baseline": {"trust": 30, "respect": 40, "sympathy": 40, "attraction": 0, "fear": 0, "irritation": 0, "resentment": 0, "dislike": 0, "safety": 70, "cooperation": 40},
+        "goal_triggers": [{"on": "heard_rumor", "intention": "confront_later", "weight": 0.8}]
+      }}
+  ],
+  "scenes": {
+    "kitchen": {"id": "lh-kitchen-1", "title": "Кухня маяка", "publicness": "private", "noise": 0.0, "present": [{"id": "player", "distance": "near"}, {"id": "lena", "distance": "near"}]}
+  },
+  "steps": [
+    {"name": "Раскрытая ложь", "turn_id": "l1",
+      "player_text": "Она находит письмо, и я признаю: «Да, я всё лето писал другой и врал тебе».",
+      "acts": [{"kind": "lie_exposed", "target": "lena", "quote": "я всё лето писал другой и врал тебе"}]}
+  ]
+}

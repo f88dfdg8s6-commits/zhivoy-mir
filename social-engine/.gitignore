@@ -1,0 +1,6 @@
+data/
+*.db
+*.db-wal
+*.db-shm
+social-engine.key
+node_modules/

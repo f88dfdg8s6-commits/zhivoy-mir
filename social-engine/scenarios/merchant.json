@@ -1,0 +1,87 @@
+{
+  "title": "Солёный причал: предательство торгового партнёра",
+  "description": "Независимый сценарий без физического конфликта: обман в сделке, слухи, жалоба смотрителю порта, вражда NPC между собой.",
+  "universe": {"universe_id": "salt-pier", "title": "Солёный причал", "mode": "standard"},
+  "characters": [
+    {"id": "player", "name": "Игрок", "kind": "player"},
+    {"id": "ilya", "name": "Илья Ветров", "kind": "npc", "public_description": "Осторожный торговец солью.",
+      "relations": {"player": {"trust": 70, "cooperation": 80, "sympathy": 60, "respect": 55}, "zhanna": {"resentment": 60, "dislike": 50, "trust": 5}},
+      "personality": {
+        "temperament": {"volatility": 0.3, "patience": 0.7, "assertiveness": 0.55, "warmth": 0.5, "impulsivity": 0.2},
+        "values": [{"id": "word", "weight": 1.0, "text": "Слово купца дороже товара", "violated_by": ["betray", "break_promise", "lie_exposed"], "upheld_by": ["keep_promise", "make_amends"]}],
+        "beliefs": [{"id": "trust_once", "text": "Обманувший однажды обманет снова."}],
+        "boundaries": [{"id": "deals", "text": "Не нарушать сделки", "acts": ["betray", "break_promise"], "severity": 4, "warnings_before_action": 0}],
+        "conflict_tolerance": 0.5, "habits": ["ведёт учётную книгу"],
+        "preferences": {"likes": ["порядок"], "dislikes": ["gifts_as_bribes"]},
+        "fears": [{"id": "ruin", "triggers": ["betray"], "weight": 0.6}],
+        "attachments": [{"to": "marta", "kind": "жена", "strength": 0.9}, {"to": "oskar", "kind": "старый знакомый", "strength": 0.4}],
+        "goals": [{"id": "season", "text": "Закрыть сезон без убытков", "priority": 4}],
+        "reaction_tendencies": {"comply": 0.6, "refuse": 0.7, "warn": 0.5, "ignore": 0.2, "irritation": 0.3, "withdraw": 0.4, "end_conversation": 0.6,
+          "confront": 0.5, "physical_resistance": 0.05, "stop_cooperation": 0.95, "break_relationship": 0.5, "disapprove": 0.6, "laugh": 0.1,
+          "intervene": 0.3, "support_target": 0.4, "support_actor": 0.0, "leave": 0.2},
+        "grudge": {"holds": 0.75, "forgiveness": 0.3, "permanent_on": []}, "plan_flexibility": 0.6,
+        "restraint": {"physical": 0.95}, "reputation_sensitivity": 0.4,
+        "stranger_baseline": {"trust": 30, "respect": 40, "sympathy": 40, "attraction": 0, "fear": 0, "irritation": 0, "resentment": 0, "dislike": 0, "safety": 70, "cooperation": 40},
+        "goal_triggers": [{"on": "betrayed", "intention": "warn_others", "weight": 0.9}, {"on": "betrayed", "intention": "complain_to_authority", "weight": 0.7}]
+      }},
+    {"id": "marta", "name": "Марта Ветрова", "kind": "npc", "public_description": "Жена Ильи, ведёт лавку.",
+      "relations": {"ilya": {"trust": 90, "sympathy": 85, "attraction": 70}},
+      "personality": {
+        "temperament": {"volatility": 0.5, "patience": 0.5, "assertiveness": 0.6, "warmth": 0.6, "impulsivity": 0.4},
+        "values": [{"id": "family", "weight": 0.9, "violated_by": ["betray", "insult"], "upheld_by": ["help"]}],
+        "beliefs": [], "boundaries": [{"id": "shop", "acts": ["threaten"], "severity": 3, "warnings_before_action": 1}],
+        "conflict_tolerance": 0.4, "habits": [], "preferences": {"likes": [], "dislikes": []}, "fears": [],
+        "attachments": [{"to": "ilya", "kind": "муж", "strength": 0.9}],
+        "goals": [{"id": "shop", "text": "Держать лавку", "priority": 3}],
+        "reaction_tendencies": {"comply": 0.5, "refuse": 0.7, "warn": 0.5, "ignore": 0.2, "irritation": 0.5, "withdraw": 0.3, "end_conversation": 0.6,
+          "confront": 0.6, "physical_resistance": 0.1, "stop_cooperation": 0.8, "break_relationship": 0.4, "disapprove": 0.7, "laugh": 0.0,
+          "intervene": 0.4, "support_target": 0.8, "support_actor": 0.0, "leave": 0.2},
+        "grudge": {"holds": 0.6, "forgiveness": 0.5, "permanent_on": []}, "plan_flexibility": 0.4,
+        "restraint": {"physical": 0.9}, "reputation_sensitivity": 0.3,
+        "stranger_baseline": {"trust": 35, "respect": 40, "sympathy": 50, "attraction": 0, "fear": 0, "irritation": 0, "resentment": 0, "dislike": 0, "safety": 70, "cooperation": 50},
+        "goal_triggers": [{"on": "heard_rumor", "intention": "avoid", "weight": 0.7}]
+      }},
+    {"id": "oskar", "name": "Оскар Брант", "kind": "npc", "authority": true, "public_description": "Смотритель порта.",
+      "relations": {"ilya": {"trust": 65}},
+      "personality": {
+        "temperament": {"volatility": 0.1, "patience": 0.8, "assertiveness": 0.7, "warmth": 0.3, "impulsivity": 0.05},
+        "values": [{"id": "port_order", "weight": 0.8, "violated_by": ["betray", "lie_exposed", "strike"], "upheld_by": ["keep_promise"]}],
+        "beliefs": [{"id": "evidence", "text": "Решает по свидетельствам."}],
+        "boundaries": [{"id": "bribe", "acts": ["gift"], "severity": 2, "warnings_before_action": 0}],
+        "conflict_tolerance": 0.6, "habits": ["обходит причал на рассвете"], "preferences": {"likes": ["тишина"], "dislikes": ["gifts_as_bribes"]}, "fears": [],
+        "attachments": [], "goals": [{"id": "order", "text": "Порядок в порту", "priority": 4}],
+        "reaction_tendencies": {"comply": 0.5, "refuse": 0.7, "warn": 0.6, "ignore": 0.3, "irritation": 0.1, "withdraw": 0.1, "end_conversation": 0.5,
+          "confront": 0.4, "physical_resistance": 0.0, "stop_cooperation": 0.8, "break_relationship": 0.1, "disapprove": 0.7, "laugh": 0.0,
+          "intervene": 0.5, "support_target": 0.5, "support_actor": 0.0, "leave": 0.1},
+        "grudge": {"holds": 0.5, "forgiveness": 0.5, "permanent_on": []}, "plan_flexibility": 0.3,
+        "restraint": {"physical": 0.99}, "reputation_sensitivity": 0.5,
+        "stranger_baseline": {"trust": 40, "respect": 40, "sympathy": 40, "attraction": 0, "fear": 0, "irritation": 0, "resentment": 0, "dislike": 0, "safety": 80, "cooperation": 50},
+        "goal_triggers": []
+      }},
+    {"id": "zhanna", "name": "Жанна Корн", "kind": "npc", "public_description": "Соперница Ильи по торговле.",
+      "relations": {"ilya": {"resentment": 55, "dislike": 50, "trust": 5}},
+      "personality": {
+        "temperament": {"volatility": 0.6, "patience": 0.3, "assertiveness": 0.85, "warmth": 0.3, "impulsivity": 0.5},
+        "values": [{"id": "profit", "weight": 0.7, "violated_by": [], "upheld_by": ["betray"]}],
+        "beliefs": [{"id": "everyone_lies", "text": "Все торговцы врут."}],
+        "boundaries": [{"id": "goods", "acts": ["threaten", "insult"], "severity": 3, "warnings_before_action": 0}],
+        "conflict_tolerance": 0.3, "habits": [], "preferences": {"likes": ["drama"], "dislikes": []}, "fears": [],
+        "attachments": [], "goals": [{"id": "monopoly", "text": "Вытеснить Илью с рынка", "priority": 4}],
+        "reaction_tendencies": {"comply": 0.5, "refuse": 0.5, "warn": 0.4, "ignore": 0.3, "irritation": 0.6, "withdraw": 0.1, "end_conversation": 0.3,
+          "confront": 0.8, "physical_resistance": 0.2, "stop_cooperation": 0.4, "break_relationship": 0.2, "disapprove": 0.2, "laugh": 0.6,
+          "intervene": 0.2, "support_target": 0.1, "support_actor": 0.6, "leave": 0.1},
+        "grudge": {"holds": 0.8, "forgiveness": 0.2, "permanent_on": []}, "plan_flexibility": 0.8,
+        "restraint": {"physical": 0.6}, "reputation_sensitivity": 0.4,
+        "stranger_baseline": {"trust": 25, "respect": 35, "sympathy": 35, "attraction": 0, "fear": 0, "irritation": 0, "resentment": 0, "dislike": 0, "safety": 70, "cooperation": 40},
+        "goal_triggers": []
+      }}
+  ],
+  "scenes": {
+    "office": {"id": "pier-office", "title": "Контора Ильи", "publicness": "private", "noise": 0.1, "present": [{"id": "player", "distance": "near"}, {"id": "ilya", "distance": "near"}]}
+  },
+  "steps": [
+    {"name": "Предательство в сделке", "turn_id": "m1",
+      "player_text": "Кладу на стол поддельные накладные: «Груз ушёл Жанне, она заплатила больше. Твоя доля — ноль».",
+      "acts": [{"kind": "betray", "target": "ilya", "quote": "Груз ушёл Жанне, она заплатила больше"}]}
+  ]
+}

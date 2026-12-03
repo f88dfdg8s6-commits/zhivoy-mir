@@ -92,7 +92,7 @@ export class Store {
     const row = this.db.prepare('SELECT universes FROM principals WHERE id=?').get(principalId);
     if (!row) return;
     const list = JSON.parse(row.universes);
-    if (list === '*' || list.includes(universeId)) return;
+    if (!Array.isArray(list) || list.includes(universeId)) return; // «*» и «sandbox» уже покрывают новую вселенную
     this.db.prepare('UPDATE principals SET universes=? WHERE id=?').run(JSON.stringify([...list, universeId]), principalId);
   }
   revokePrincipal(id) { this.db.prepare('UPDATE principals SET revoked=1 WHERE id=?').run(id); }

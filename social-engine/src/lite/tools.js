@@ -1,0 +1,243 @@
+// Инструменты конституции и режима «Живой мир Lite». Подключаются к фасаду SocialEngine (src/engine.js).
+// Физический мир не моделируется: поездки и обстановку описывает рассказчик, время — advance_time,
+// доступность мест, присутствие свидетелей и улики задаёт доверенный слой мира (сцена и инструменты владельца).
+import {arr, bool, id, int, obj, oneOf, str} from '../schema.js';
+import {fail, hashOf, normalizeText} from '../util.js';
+import {characterSchema, validateCharacter} from '../model/character.js';
+import {LEVELS, enforcementRegistry} from '../constitution/store.js';
+import {stampFor} from './presentation.js';
+import {gameTime, parseStart} from './calendar.js';
+
+const op = {operation_id: id};
+const uni = {universe_id: id};
+const rev = {expected_revision: int(0, 1e9)};
+const canonEntry = obj({id, text: str(2000, 1), kind: oneOf(['fact', 'assumption', 'unknown']), holder: id, about: arr(id, 20)}, ['id', 'text', 'kind']);
+
+export function liteToolDefs({sceneSchema}) {
+  const universeSpec = obj({universe_id: id, title: str(200, 1), mode: oneOf(['standard', 'strict']), profile: oneOf(['lite']),
+    calendar: obj({start: str(16, 16)}, ['start']), sandbox: bool, genre: str(200)}, ['universe_id', 'title', 'calendar']);
+  return [
+    ['get_constitution', 'rules.read', obj({article_id: str(8, 2), include_text: bool}), false,
+      'Конституция «Живого мира»: полный авторский текст статей, версия, хеш и честный уровень исполнения каждой статьи. Вызывайте в начале каждого нового чата.'],
+    ['get_constitution_coverage', 'rules.read', obj({article_id: str(8, 2)}), false,
+      'По каждой статье: исполняющий компонент, что обеспечивает код, что проверяет контролёр, что остаётся рассказчику, тесты, мутанты, ограничения, статус.'],
+    ['get_constitution_history', 'rules.read', obj({}), false, 'Версии конституции и подписанный журнал поправок.'],
+    ['propose_constitution', 'constitution.amend', obj({...op, text: str(400000, 1), note: str(2000)}, ['operation_id', 'text']), true,
+      'Только автор: предложить новую редакцию конституции (полный текст). Не действует до утверждения.'],
+    ['approve_constitution', 'constitution.amend', obj({...op, version: int(1, 1e6), hash: str(64, 64)}, ['operation_id', 'version', 'hash']), true,
+      'Только автор: утвердить предложенную редакцию по хешу. Правила владельцев, противоречащие ей, приостанавливаются с указанием статьи.'],
+    ['import_universe', 'universe.create', obj({...op, universe: universeSpec, characters: arr(characterSchema, 200, 1), canon: arr(canonEntry, 2000), scene: sceneSchema},
+      ['operation_id', 'universe', 'characters']), true,
+      'Владелец: создать вселенную «Живой мир Lite» из исходного канона, персонажей и накопленных отношений. Ничего не достраивается: при неполных данных импорт отклоняется целиком со списком недостающего.'],
+    ['record_canon', 'turn.narrate', obj({...op, ...uni, ...rev, entry: canonEntry, turn_id: id, quote: str(2000, 1)}, ['operation_id', 'universe_id', 'expected_revision', 'entry', 'turn_id', 'quote']), true,
+      'Рассказчик: занести в канон то, что установлено сохранённым ходом (цитата из его текста обязательна). Существующие записи рассказчик не меняет.'],
+    ['amend_canon', 'canon.amend', obj({...op, ...uni, ...rev, entry_id: id, text: str(2000, 1), kind: oneOf(['fact', 'assumption', 'unknown']), reason: str(2000, 1)},
+      ['operation_id', 'universe_id', 'expected_revision', 'entry_id', 'reason']), true,
+      'Только по авторскому распоряжению (владелец): изменить запись канона. Прежняя редакция сохраняется в истории.'],
+    ['get_canon', 'read.public', obj({...uni, about: id, query: str(200, 1), limit: int(1, 500)}, ['universe_id']), false,
+      'Установленный канон: факты, предположения персонажей (с указанием чьи) и явно неизвестное.'],
+    ['get_game_brief', 'read.public', obj({...uni}, ['universe_id']), false,
+      'Возобновление игры в новом чате: название, конституция (уровни исполнения), дата, время, место, сцена, последние ходы, канон, входящие обращения NPC.'],
+    ['rewrite_narration', 'turn.narrate', obj({...op, ...uni, ...rev, turn_id: id, narration: str(200000, 1),
+      reaction_spans: {type: 'object', properties: {}, required: [], additionalProperties: str(5000), maxProperties: 200}},
+      ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'narration', 'reaction_spans']), true,
+      'Игрок написал «перепиши» (или указал, что срезаны его действия или слова): новая редакция последнего сохранённого хода. Последствия, канон и игровое время не меняются; проверки те же, что для обычного ответа.'],
+    ['mark_contact', 'turn.narrate', obj({...op, ...uni, ...rev, intention_id: id, outcome: oneOf(['delivered', 'expired'])}, ['operation_id', 'universe_id', 'expected_revision', 'intention_id', 'outcome']), true,
+      'Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл.']
+  ];
+}
+
+/** Сводка конституции для игрового контекста: статья, заголовок, честный уровень исполнения, обязанность рассказчика. */
+export function constitutionSummary(constitution) {
+  if (!constitution) return null;
+  const reg = enforcementRegistry();
+  return {version: constitution.version, hash: constitution.hash, title: constitution.title, principle: constitution.principle?.text.trim() ?? null,
+    levels: LEVELS,
+    articles: constitution.articles.map(a => {
+      const e = reg.articles[a.id];
+      const fresh = e && e.text_hash === hashOf(a.text);
+      return {id: a.id, title: a.title, level: fresh ? e.level : 'instruction', narrator: fresh ? e.narrator : 'Исполнение этой редакции статьи ещё не размечено: соблюдайте её как инструкцию.',
+        ...(fresh ? {} : {enforcement_review_required: true})};
+    })};
+}
+
+/** Статьи, которые в обычном режиме никто не проверил: уровень «контролёр» без вердикта и «только инструкция». */
+export function constitutionUnverifiedList(constitution) {
+  if (!constitution) return [];
+  const reg = enforcementRegistry();
+  return constitution.articles.map(a => {
+    const e = reg.articles[a.id];
+    const level = e && e.text_hash === hashOf(a.text) ? e.level : 'instruction';
+    return {article: a.id, title: a.title, level};
+  }).filter(x => x.level !== 'code');
+}
+
+export function controllerChecklist(constitution) {
+  if (!constitution) return [];
+  const reg = enforcementRegistry();
+  return constitution.articles.filter(a => reg.articles[a.id]?.text_hash === hashOf(a.text) && reg.articles[a.id].controller)
+    .map(a => ({id: `constitution:${a.id}`, kind: 'constitution', article: a.id, question: `Статья ${a.number} «${a.title}»: ${reg.articles[a.id].controller}`}));
+}
+
+export const liteHandlers = {
+  isLite(state) { return state.profile === 'lite'; },
+
+  t_get_constitution(principal, input) {
+    const c = this.constitution.current();
+    if (!c) return {adopted: false, note: 'Конституция ещё не принята автором.'};
+    const summary = constitutionSummary(c);
+    const include = input.include_text !== false;
+    const articles = c.articles.filter(a => !input.article_id || a.id === input.article_id).map(a => ({
+      ...summary.articles.find(x => x.id === a.id), number: a.number, ...(include ? {text: a.text} : {})}));
+    if (input.article_id && !articles.length) fail('NOT_FOUND', `Статьи ${input.article_id} нет.`);
+    return {adopted: true, version: c.version, hash: c.hash, title: c.title, ...(include ? {preamble: c.preamble, principle: c.principle?.text ?? null} : {}),
+      levels: LEVELS, articles,
+      note: 'Уровень исполнения указан честно: «только инструкция» означает, что код этого не проверяет. Конституция не служит обходу ограничений подключённой языковой модели.'};
+  },
+  t_get_constitution_coverage(principal, input) {
+    const c = this.constitution.current() ?? fail('NOT_FOUND', 'Конституция не принята.');
+    const reg = enforcementRegistry();
+    const rows = c.articles.filter(a => !input.article_id || a.id === input.article_id).map(a => {
+      const e = reg.articles[a.id];
+      if (!e || e.text_hash !== hashOf(a.text)) return {id: a.id, title: a.title, level: 'instruction', status: 'исполнение этой редакции не размечено', enforcement_review_required: true};
+      return {id: a.id, title: a.title, level: e.level, level_label: LEVELS[e.level], components: e.components, code: e.code, controller: e.controller,
+        narrator: e.narrator, tests: e.tests, mutants: e.mutants, limits: e.limits, status: e.status};
+    });
+    const counts = Object.fromEntries(Object.keys(LEVELS).map(k => [k, rows.filter(r => r.level === k).length]));
+    return {version: c.version, hash: c.hash, counts, articles: rows};
+  },
+  t_get_constitution_history() { return this.constitution.history(); },
+  t_propose_constitution(principal, input) { return this.constitution.propose({principal, text: input.text, note: input.note ?? ''}); },
+  t_approve_constitution(principal, input) {
+    const res = this.constitution.approve({principal, version: input.version, hash: input.hash});
+    return {...res, ...this.rules.reconcileWithConstitution(principal, this.constitution.current())};
+  },
+
+  t_import_universe(principal, input) {
+    const spec = input.universe;
+    if (!this.constitution.current()) fail('CONSTITUTION_NOT_ADOPTED', 'Режим «Живой мир Lite» требует принятой автором конституции.');
+    parseStart(spec.calendar.start);
+    // Сначала проверяется всё, затем создаётся: при любой неполноте вселенная не создаётся вовсе.
+    const problems = [];
+    const ids = new Set(input.characters.map(c => c.id));
+    if (ids.size !== input.characters.length) problems.push('повторяющиеся id персонажей');
+    for (const c of input.characters) {
+      try { validateCharacter(c); } catch (e) { problems.push(`${c.id}: ${e.message}`); }
+      if (c.kind === 'npc' && !c.personality) problems.push(`${c.id}: не задана личность (значения не придумываются)`);
+      for (const other of Object.keys(c.relations ?? {})) if (!ids.has(other)) problems.push(`${c.id}: отношения к неизвестному персонажу ${other}`);
+      for (const a of c.personality?.attachments ?? []) if (!ids.has(a.to)) problems.push(`${c.id}: привязанность к неизвестному персонажу ${a.to}`);
+    }
+    for (const e of input.canon ?? []) {
+      for (const x of [...(e.about ?? []), ...(e.holder ? [e.holder] : [])]) if (!ids.has(x)) problems.push(`канон ${e.id}: неизвестный персонаж ${x}`);
+      if (e.kind === 'assumption' && !e.holder) problems.push(`канон ${e.id}: у предположения должен быть указан носитель (holder)`);
+    }
+    if (input.scene) for (const p of input.scene.present) if (!ids.has(p.id)) problems.push(`сцена: неизвестный персонаж ${p.id}`);
+    if (input.scene && !input.scene.location) problems.push('сцена: нужно место (location)');
+    if (problems.length) fail('IMPORT_INCOMPLETE', 'Импорт отклонён целиком: исправьте исходные данные. Отсутствующие сведения не придумываются.', {details: {problems}});
+    const created = this.t_create_universe(principal, {universe_id: spec.universe_id, title: spec.title, mode: spec.mode ?? 'standard', profile: 'lite',
+      calendar: spec.calendar, ...(spec.sandbox !== undefined ? {sandbox: spec.sandbox} : {}), genre: spec.genre ?? ''});
+    const u = spec.universe_id;
+    const r = () => this.store.universe(u).revision;
+    for (const c of input.characters) this.t_upsert_character(principal, {universe_id: u, expected_revision: r(), character: c});
+    if (input.canon?.length) this.mutate(principal, {universe_id: u, expected_revision: r()}, (state, emit) => {
+      for (const e of input.canon) emit('canon_recorded', {entry: {...e, about: e.about ?? []}, source: {type: 'import', by: principal.id}});
+      return {};
+    });
+    if (input.scene) this.t_set_scene(principal, {universe_id: u, expected_revision: r(), scene: input.scene});
+    return {universe_id: u, revision: r(), characters: input.characters.length, canon: input.canon?.length ?? 0, sandbox: !!this.store.universe(u).state.sandbox, created_revision: created.revision};
+  },
+
+  t_record_canon(principal, input) {
+    return this.mutate(principal, input, (state, emit) => {
+      if (!this.isLite(state)) fail('INVALID_STATE', 'Канон ведётся в профиле «Живой мир Lite».');
+      const t = state.turns[input.turn_id] ?? fail('TURN_NOT_FOUND', 'Ход не найден.');
+      if (t.status !== 'committed') fail('INVALID_STATE', 'Канон фиксирует только то, что установлено сохранённым ходом.');
+      const hay = normalizeText(`${t.player_text}\n${t.final.narration}`);
+      if (!hay.includes(normalizeText(input.quote))) fail('QUOTE_NOT_IN_SOURCE', 'Цитата не найдена в тексте этого хода: канон опирается на установленное в игре.');
+      if ((state.canon ?? []).some(e => e.id === input.entry.id)) fail('CANON_EXISTS', 'Такая запись уже есть; изменить её можно только авторским распоряжением (amend_canon).');
+      const e = input.entry;
+      for (const x of [...(e.about ?? []), ...(e.holder ? [e.holder] : [])]) if (!state.characters[x]) fail('UNKNOWN_CHARACTER', `Персонаж ${x} не найден.`);
+      if (e.kind === 'assumption' && !e.holder) fail('INVALID_INPUT', 'Для предположения укажите, чьё оно (holder).');
+      emit('canon_recorded', {entry: {...e, about: e.about ?? []}, source: {type: 'turn', turn_id: t.turn_id, quote: input.quote, by: principal.id}});
+      return {entry_id: e.id};
+    });
+  },
+  t_amend_canon(principal, input) {
+    return this.mutate(principal, input, (state, emit) => {
+      const e = (state.canon ?? []).find(x => x.id === input.entry_id) ?? fail('NOT_FOUND', 'Записи канона нет.');
+      if (input.text === undefined && input.kind === undefined) fail('INVALID_INPUT', 'Укажите новый текст или вид записи.');
+      emit('canon_amended', {entry_id: e.id, text: input.text ?? e.text, kind: input.kind ?? e.kind, reason: input.reason, by: principal.id, turn_seq: state.turn_seq});
+      return {entry_id: e.id, revision_count: e.history.length + 1};
+    });
+  },
+  t_get_canon(principal, input) {
+    const s = this.store.universe(input.universe_id).state;
+    let list = s.canon ?? [];
+    if (input.about) list = list.filter(e => e.about.includes(input.about) || e.holder === input.about);
+    if (input.query) list = list.filter(e => normalizeText(e.text).includes(normalizeText(input.query)));
+    const limit = input.limit ?? 100;
+    return {total: list.length, entries: list.slice(-limit).map(e => ({id: e.id, text: e.text, kind: e.kind, holder: e.holder ?? null, about: e.about,
+      source: e.source.type === 'turn' ? {type: 'turn', turn_id: e.source.turn_id} : {type: e.source.type}, amended: e.history.length > 0}))};
+  },
+
+  t_rewrite_narration(principal, input) {
+    return this.mutate(principal, input, (state, emit) => {
+      if (!this.isLite(state)) fail('INVALID_STATE', 'Переписывание сцены доступно в профиле «Живой мир Lite».');
+      this.noPendingTurn(state);
+      const t = state.turns[input.turn_id] ?? fail('TURN_NOT_FOUND', 'Ход не найден.');
+      const last = state.turn_order.map(x => state.turns[x]).filter(x => x.status === 'committed').at(-1);
+      if (t !== last) fail('INVALID_STATE', 'Переписать можно только последний сохранённый ход: более ранние события уже стали каноном.');
+      if (t.committed_hours !== state.clock.social_hours) fail('INVALID_STATE', 'После этого хода уже прошло игровое время: переписывание не должно его откатывать.');
+      const result = this.evaluateNarration(state, t, input.narration, input.reaction_spans);
+      if (!result.passed) return {turn_id: t.turn_id, rewritten: false, violations: result.violations, next: 'Исправьте указанные фрагменты и повторите.'};
+      emit('narration_rewritten', {turn_id: t.turn_id, narration: input.narration, reaction_spans: input.reaction_spans, by: principal.id,
+        unverified_constitution: result.constitution_unverified?.map(x => x.article) ?? []});
+      return {turn_id: t.turn_id, rewritten: true, revision_note: 'Последствия, канон и время не изменены.', constitution_unverified: result.constitution_unverified};
+    });
+  },
+
+  t_mark_contact(principal, input) {
+    return this.mutate(principal, input, (state, emit) => {
+      const i = state.intentions.find(x => x.id === input.intention_id && x.kind === 'contact_player' && x.status === 'active') ?? fail('NOT_FOUND', 'Активного обращения нет.');
+      emit('contact_marked', {intention_id: i.id, outcome: input.outcome, turn_seq: state.turn_seq});
+      return {intention_id: i.id, outcome: input.outcome};
+    });
+  },
+
+  liteContext(state, full) {
+    const c = this.constitution.current();
+    const contacts = full ? state.intentions.filter(i => i.status === 'active' && i.kind === 'contact_player').map(i => ({
+      intention_id: i.id, from: i.npc, from_name: state.characters[i.npc]?.name, to: i.about, mode: i.mode,
+      hint: {invite: 'зовёт куда-нибудь или предлагает встретиться', message: 'пишет или передаёт весточку', confront: 'хочет высказать претензию'}[i.mode]})) : [];
+    const here = new Set(state.scene.present.map(p => p.id));
+    return {
+      profile: 'lite', genre: state.genre ?? '', sandbox: !!state.sandbox,
+      game_time: gameTime(state), presentation: stampFor(state),
+      constitution: constitutionSummary(c),
+      incoming_contacts: contacts,
+      present_bonds: (state.bonds ?? []).filter(b => b.status === 'active' && here.has(b.a) && here.has(b.b)).map(b => ({kind: b.kind, a: b.a, b: b.b})),
+      canon_recent: (state.canon ?? []).slice(-20).map(e => ({id: e.id, text: e.text, kind: e.kind, holder: e.holder ?? null}))
+    };
+  },
+
+  t_get_game_brief(principal, input) {
+    const s = this.store.universe(input.universe_id).state;
+    if (!this.isLite(s)) fail('INVALID_STATE', 'Сводка для возобновления доступна в профиле «Живой мир Lite».');
+    const full = this.capsOf(principal).includes('read.full');
+    const turns = s.turn_order.map(t => s.turns[t]).filter(t => t.status === 'committed').slice(-3)
+      .map(t => ({turn_id: t.turn_id, player_text: t.player_text, narration: t.final.narration}));
+    return {
+      universe_id: s.id, title: s.title, mode: s.mode, revision: this.store.universe(input.universe_id).revision, turn_seq: s.turn_seq,
+      ...this.liteContext(s, full),
+      scene: s.scene, present: s.scene.present.map(p => ({...p, ...this.publicView(s, p.id)})),
+      pending_turn: s.pending_turn, last_turns: turns, canon_total: (s.canon ?? []).length,
+      resume: [
+        'Новый чат продолжает ту же игру: состояние хранится на сервере, ничего не придумывайте заново.',
+        'Перед первым ответом прочитайте get_constitution (полный текст статей) и этот бриф.',
+        'Если есть pending_turn — сначала завершите его (submit_narration или commit_turn с fallback=true).',
+        'Каждый игровой ответ начинайте строками из presentation.heading и presentation.stamp.'
+      ]
+    };
+  }
+};
+

@@ -4,11 +4,17 @@
 import {emptyUniverse} from './social/state.js';
 import {applyConsequences} from './social/resolve.js';
 import {emptyCognition} from './social/state.js';
+import {reduceLite} from './lite/reduce.js';
 
 export function reduce(state, {type, payload: p}) {
   switch (type) {
-    case 'universe_created':
-      return emptyUniverse(p);
+    case 'universe_created': {
+      const u = emptyUniverse(p);
+      // Профиль «Живой мир Lite» и изолированные тестовые вселенные; прежние вселенные не меняются.
+      if (p.profile) Object.assign(u, {profile: p.profile, calendar: p.calendar, genre: p.genre, constitution: p.constitution, canon: [], bonds: []});
+      if (p.sandbox) u.sandbox = true;
+      return u;
+    }
     case 'character_upserted': {
       const prev = state.characters[p.character.id];
       state.characters[p.character.id] = {...p.character, status: p.character.status ?? prev?.status ?? 'alive'};
@@ -32,6 +38,7 @@ export function reduce(state, {type, payload: p}) {
     case 'turn_action_recorded':
       state.turns[p.turn_id] = {turn_id: p.turn_id, seq: state.turn_seq, status: 'recorded', actor: p.actor, player_text: p.player_text,
         speech: p.speech, facts: p.facts ?? [], submitted_by: p.submitted_by, ruleset: p.ruleset, rules: p.rules, scene_id: state.scene.id,
+        ...(p.constitution ? {constitution: p.constitution, ooc: p.ooc ?? []} : {}),
         interpretations: [], reviews: [], attempts: [], consequences: null, final: null};
       state.turn_order.push(p.turn_id);
       state.pending_turn = p.turn_id;
@@ -86,6 +93,7 @@ export function reduce(state, {type, payload: p}) {
       if (t.consequences.hidden) applyConsequences(state, t.consequences.hidden);
       t.status = 'committed';
       t.final = {attempt: p.attempt, source: p.source, narration: p.narration, unverified: p.unverified};
+      if (t.constitution) t.committed_hours = state.clock.social_hours; // Lite: для «перепиши» без сдвига времени
       state.turn_seq += 1;
       state.pending_turn = null;
       return state;
@@ -105,10 +113,19 @@ export function reduce(state, {type, payload: p}) {
       return state;
     case 'time_advanced':
       applyConsequences(state, p.consequences);
+      if (p.life) {
+        applyConsequences(state, p.life);
+        for (const b of p.life.bonds) {
+          const cur = state.bonds.find(x => x.kind === b.kind && x.status === 'active' && x.a === b.a && x.b === b.b);
+          if (b.status === 'ended' && cur) Object.assign(cur, {status: 'ended', ended_tick: b.ended_tick, reason: b.reason});
+          else if (b.status === 'active' && !cur) state.bonds.push({...b});
+        }
+      }
       state.clock.social_hours += p.hours;
       state.clock.tick_seq += 1;
       return state;
     default:
+      if (reduceLite(state, type, p)) return state;
       throw new Error('Неизвестный тип события ' + type);
   }
 }

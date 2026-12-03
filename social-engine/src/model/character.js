@@ -32,13 +32,17 @@ export const personalitySchema = obj({
   // Познавательный склад: любопытство, подозрительность, усердие, скрытность, болтливость, доверчивость,
   // и подтверждённые возможности — места, которые персонаж реально может осмотреть.
   cognition: obj({curiosity: unit, suspicion: unit, diligence: unit, discretion: unit, gossip: unit, credulity: unit,
-    access: arr(str(120, 1), 30)}, ['curiosity', 'suspicion', 'diligence', 'discretion', 'gossip', 'credulity', 'access'])
+    access: arr(str(120, 1), 30)}, ['curiosity', 'suspicion', 'diligence', 'discretion', 'gossip', 'credulity', 'access']),
+  // Необязательный социальный склад для самостоятельной жизни между ходами (профиль «Живой мир Lite»).
+  // Без него персонаж не заводит знакомств и романов сам: значения не придумываются.
+  social: obj({sociability: unit, romance_openness: unit, interested_in: arr(str(40, 1), 6), circles: arr(str(80, 1), 20)},
+    ['sociability', 'romance_openness', 'interested_in', 'circles'])
 }, ['temperament', 'values', 'beliefs', 'boundaries', 'conflict_tolerance', 'habits', 'preferences', 'fears',
   'attachments', 'goals', 'reaction_tendencies', 'grudge', 'plan_flexibility', 'restraint', 'reputation_sensitivity',
   'stranger_baseline', 'goal_triggers', 'cognition']);
 
 export const characterSchema = obj({
-  id, name: str(160, 1), kind: oneOf(['npc', 'player']), status: oneOf(['alive', 'unconscious', 'dead']),
+  id, name: str(160, 1), kind: oneOf(['npc', 'player']), status: oneOf(['alive', 'unconscious', 'dead']), gender: str(40, 1),
   public_description: str(2000), tags: arr(str(60), 20),
   personality: personalitySchema,
   relations: map(relationVector, 200),
@@ -53,7 +57,7 @@ export function validateCharacter(input) {
   }
   return {
     id: input.id, name: input.name, kind: input.kind, status: input.status ?? 'alive',
-    public_description: input.public_description ?? '', tags: input.tags ?? [],
+    public_description: input.public_description ?? '', tags: input.tags ?? [], ...(input.gender ? {gender: input.gender} : {}),
     authority: input.authority ?? false,
     personality: input.personality ?? null, private_notes: input.private_notes ?? '',
     initial_relations: input.relations ?? {}

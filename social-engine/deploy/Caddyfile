@@ -1,0 +1,20 @@
+{$SE_DOMAIN} {
+	encode gzip
+	# Только MCP и проверка состояния; сайта нет.
+	@mcp path /mcp /mcp/t/* /health
+	handle @mcp {
+		reverse_proxy engine:8787
+	}
+	handle {
+		respond 404
+	}
+	log {
+		# Токен в адресе не пишется в журнал.
+		format filter {
+			wrap console
+			fields {
+				request>uri replace /mcp/t/[скрыто]
+			}
+		}
+	}
+}

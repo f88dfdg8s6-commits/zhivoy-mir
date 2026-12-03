@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Командная строка Social Engine: инициализация, токены, запуск MCP (HTTP/stdio), загрузка правил и сценариев.
-import {readFileSync} from 'node:fs';
-import {extname, resolve} from 'node:path';
+import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync} from 'node:fs';
+import {basename, dirname, extname, join, resolve} from 'node:path';
+import {BUNDLED_TEXT_PATH} from '../src/constitution/store.js';
 import {SocialEngine, ROLES} from '../src/engine.js';
 import {createHttpServer, runStdio} from '../src/mcp/server.js';
 
@@ -19,12 +20,52 @@ const engine = cmd && cmd !== 'help' ? SocialEngine.open(dbPath) : null;
 switch (cmd) {
   case 'init': {
     const t = engine.createPrincipal({id: args.id ?? 'owner', role: 'owner', universes: '*', label: 'владелец'});
-    out({db: dbPath, principal: args.id ?? 'owner', role: 'owner', token: t, note: 'Сохраните токен: он показывается один раз. Ключ подписи журнала лежит рядом с базой (social-engine.key).'});
+    // Автор конституции — отдельная роль; владельцу право поправок не выдаётся.
+    const a = engine.createPrincipal({id: args.author ?? 'author', role: 'author', universes: '*', label: 'автор конституции'});
+    let constitution = null;
+    if (!args['no-constitution']) {
+      const ap = engine.authenticate(a);
+      const p = engine.call(ap, 'propose_constitution', {operation_id: opId(), text: readFileSync(args.constitution ?? BUNDLED_TEXT_PATH, 'utf8'), note: 'исходная редакция'});
+      constitution = engine.call(ap, 'approve_constitution', {operation_id: opId(), version: p.version, hash: p.hash});
+    }
+    out({db: dbPath, owner_token: t, author_token: a, constitution,
+      note: 'Сохраните токены: они показываются один раз. Токен автора храните отдельно (он меняет конституцию). Ключ подписи журнала — social-engine.key рядом с базой.'});
+    break;
+  }
+  case 'adopt-constitution': {
+    const p = engine.authenticate(token());
+    const prop = engine.call(p, 'propose_constitution', {operation_id: opId(), text: readFileSync(args.file ?? die('--file'), 'utf8'), note: args.note ?? ''});
+    if (args.approve) out({...prop, ...engine.call(p, 'approve_constitution', {operation_id: opId(), version: prop.version, hash: prop.hash})});
+    else out({...prop, next: `проверьте changed_articles и утвердите: adopt-constitution --file ... --approve, либо approve_constitution с hash ${prop.hash}`});
+    break;
+  }
+  case 'import': {
+    const p = engine.authenticate(token());
+    const sc = JSON.parse(readFileSync(args.file ?? die('--file'), 'utf8'));
+    const universe = {...sc.universe, ...(args.universe ? {universe_id: args.universe} : {}), ...(args.sandbox ? {sandbox: true} : {})};
+    out(engine.call(p, 'import_universe', {operation_id: opId(), universe, characters: sc.characters, ...(sc.canon ? {canon: sc.canon} : {}), ...(sc.scene ? {scene: sc.scene} : {})}));
+    break;
+  }
+  case 'backup': {
+    // Согласованная копия работающей базы (VACUUM INTO) и ключ подписи; хранится N последних копий.
+    const dir = resolve(args.dir ?? join(dirname(dbPath), 'backups'));
+    mkdirSync(dir, {recursive: true});
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const file = join(dir, `${basename(dbPath, '.db')}-${stamp}.db`);
+    engine.store.db.prepare('VACUUM INTO ?').run(file);
+    const key = join(dirname(dbPath), 'social-engine.key');
+    const keyDir = args['key-dir'] ? resolve(args['key-dir']) : null;
+    if (keyDir && existsSync(key)) { mkdirSync(keyDir, {recursive: true}); copyFileSync(key, join(keyDir, 'social-engine.key')); }
+    const keep = Number(args.keep ?? 14);
+    const all = readdirSync(dir).filter(f => f.startsWith(basename(dbPath, '.db') + '-') && f.endsWith('.db')).sort();
+    for (const old of all.slice(0, Math.max(0, all.length - keep))) rmSync(join(dir, old));
+    out({backup: file, kept: Math.min(all.length, keep), key_copied_to: keyDir, note: keyDir ? undefined : 'Ключ подписи не копируется в каталог копий: храните его отдельно (--key-dir).'});
     break;
   }
   case 'token': {
     if (!ROLES.includes(args.role)) die(`--role: ${ROLES.join(', ')}`);
-    const universes = args.universes && args.universes !== '*' ? String(args.universes).split(',') : '*';
+    // --sandbox: токен только для изолированных тестовых вселенных (основные ему недоступны).
+    const universes = args.sandbox ? 'sandbox' : args.universes && args.universes !== '*' ? String(args.universes).split(',') : '*';
     const t = engine.createPrincipal({id: args.id ?? `${args.role}-${Date.now().toString(36)}`, role: args.role, universes, character_id: args.character ?? null});
     out({role: args.role, universes, character_id: args.character ?? null, token: t});
     break;
@@ -68,8 +109,11 @@ switch (cmd) {
   }
   default:
     console.log(`Использование:
-  social-engine init [--db путь]                         создать базу и токен владельца
-  social-engine token --role narrator|controller|player|server|owner [--universes a,b] [--character id]
+  social-engine init [--db путь] [--constitution файл]   база, токены владельца и автора, принятие конституции
+  social-engine token --role narrator|controller|player|server|owner|author [--universes a,b | --sandbox] [--character id]
+  social-engine adopt-constitution --file текст.txt [--approve]   (токен автора)
+  social-engine import --file scenarios/lite-acceptance.json [--universe id] [--sandbox]   (токен владельца)
+  social-engine backup [--dir data/backups] [--keep 14] [--key-dir путь]
   social-engine serve [--port 8787] [--host 127.0.0.1]    MCP по HTTP: POST /mcp (Bearer) или /mcp/t/<токен>
   social-engine stdio                                     MCP по stdio (токен в SOCIAL_ENGINE_TOKEN)
   social-engine rules-load --file rules.md [--scope global|universe:<id>]

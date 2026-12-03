@@ -3,6 +3,7 @@
 import {analyze, compileRule, splitDocument, CODE_CONDITIONS, conditionKey} from './compile.js';
 import {checkCondition} from './check.js';
 import {fail, hashOf, nowIso} from '../util.js';
+import {constitutionConflicts} from '../constitution/store.js';
 
 const LIMIT_RULE = 50_000, LIMIT_DOC = 200_000;
 const CATEGORY_RANK = {code: 3, llm: 2, artistic: 1};
@@ -81,7 +82,7 @@ export class RuleRegistry {
     if (typeof text !== 'string' || !text.trim()) fail('INVALID_INPUT', 'Пустой текст правила.');
     if (text.length > LIMIT_RULE) fail('INVALID_INPUT', `Правило длиннее ${LIMIT_RULE} символов.`);
     const interpretation = compileRule(text);
-    const analysis = analyze({text, interpretation}, this.existingFor(scope));
+    const analysis = this.withConstitution(analyze({text, interpretation}, this.existingFor(scope)), interpretation.conditions);
     const n = Number(this.store.meta('rule_counter', '0')) + 1;
     this.store.setMeta('rule_counter', n);
     const id = `rule-${n}`;
@@ -109,7 +110,7 @@ export class RuleRegistry {
     if (r.status === 'archived') fail('RULE_ARCHIVED', 'Архивное правило сначала нужно восстановить.');
     if (text.length > LIMIT_RULE) fail('INVALID_INPUT', `Правило длиннее ${LIMIT_RULE} символов.`);
     const interpretation = compileRule(text);
-    const analysis = analyze({text, interpretation}, this.existingFor(r.scope, ruleId));
+    const analysis = this.withConstitution(analyze({text, interpretation}, this.existingFor(r.scope, ruleId)), interpretation.conditions);
     const version = r.latest_version + 1;
     const prio = priority ?? r.priority;
     this.store.db.prepare('INSERT INTO rule_versions(rule_id,version,original_text,source_name,source_line,priority,interpretation_json,interpretation_hash,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)')
@@ -144,6 +145,9 @@ export class RuleRegistry {
       interp = {...interp, category: categoryOverride, note: interp.note + ` Категория изменена владельцем на «${categoryOverride}».`};
       if (categoryOverride === 'llm' && !interp.llm_question) interp.llm_question = `Соблюдено ли в повествовании правило: «${v.text.slice(0, 1500)}»?`;
     }
+    // Конституция выше правил владельцев: противоречащее ей правило не утверждается ни с каким подтверждением.
+    const against = this.constitutionConflictsOf(interp.conditions);
+    if (against.length) fail('CONSTITUTION_CONFLICT', `Правило противоречит конституции (${against.map(c => c.article).join(', ')}). Владелец может уточнять конституцию, но не отменять и не ослаблять её.`, {details: {constitution_conflicts: against}});
     const analysis = analyze({text: v.text, interpretation: interp}, this.existingFor(r.scope, ruleId).filter(x => x.status === 'active'));
     if ((analysis.conflicts.length || analysis.duplicates.length) && !acknowledgeConflicts) {
       fail('RULE_CONFLICT', 'Правило противоречит действующим или дублирует их. Подтвердите acknowledge_conflicts или измените правило.', {details: analysis});
@@ -178,13 +182,45 @@ export class RuleRegistry {
     const r = this.rule(ruleId);
     const map = {disable: ['active', 'disabled'], enable: ['disabled', 'active'], archive: [null, 'archived'], restore: ['archived', null]};
     const [from, to] = map[action] ?? fail('INVALID_INPUT', 'Неизвестное действие.');
+    if (r.status === 'suspended' && action !== 'archive') fail('SUSPENDED_BY_CONSTITUTION', 'Правило приостановлено конституцией; его можно изменить (edit_rule) или архивировать.');
     if (from && r.status !== from) fail('INVALID_STATE', `Действие ${action} невозможно в статусе ${r.status}.`);
     if (action === 'archive' && r.status === 'archived') fail('INVALID_STATE', 'Правило уже в архиве.');
     const target = to ?? (r.active_version ? 'disabled' : 'pending_approval');
     if (target === 'active' && !r.active_version) fail('INVALID_STATE', 'У правила нет утверждённой версии.');
+    if (target === 'active') {
+      const against = this.constitutionConflictsOf(this.version(ruleId, r.active_version).interpretation.conditions);
+      if (against.length) fail('CONSTITUTION_CONFLICT', 'Правило противоречит действующей конституции.', {details: {constitution_conflicts: against}});
+    }
     this.store.db.prepare('UPDATE rules SET status=? WHERE id=?').run(target, ruleId);
     const seq = this.store.ruleLog(ruleId, {disable: 'disabled', enable: 'enabled', archive: 'archived', restore: 'restored'}[action], r.active_version, principal, {reason: reason ?? '', from: r.status, to: target});
     return {rule_id: ruleId, status: target, ruleset_seq: seq};
+  }
+
+  constitutionConflictsOf(conditions) { return constitutionConflicts(this.constitution?.current() ?? null, conditions ?? []); }
+  withConstitution(analysis, conditions) {
+    const c = this.constitutionConflictsOf(conditions);
+    return c.length ? {...analysis, constitution_conflicts: c} : analysis;
+  }
+
+  /**
+   * После принятия новой редакции конституции: противоречащие ей действующие правила приостанавливаются
+   * (не удаляются) с указанием статьи и причины; приостановленные, которые больше не противоречат, восстанавливаются.
+   */
+  reconcileWithConstitution(principal) {
+    const suspended = [], restored = [];
+    for (const r of this.store.db.prepare("SELECT * FROM rules WHERE status IN ('active','suspended') ORDER BY id").all()) {
+      const against = this.constitutionConflictsOf(this.version(r.id, r.active_version).interpretation.conditions);
+      if (r.status === 'active' && against.length) {
+        this.store.db.prepare("UPDATE rules SET status='suspended' WHERE id=?").run(r.id);
+        this.store.ruleLog(r.id, 'suspended_by_constitution', r.active_version, principal, {conflicts: against, constitution_version: this.constitution.activeVersion()});
+        suspended.push({rule_id: r.id, conflicts: against});
+      } else if (r.status === 'suspended' && !against.length) {
+        this.store.db.prepare("UPDATE rules SET status='active' WHERE id=?").run(r.id);
+        this.store.ruleLog(r.id, 'restored_by_constitution', r.active_version, principal, {constitution_version: this.constitution.activeVersion()});
+        restored.push({rule_id: r.id});
+      }
+    }
+    return {rules_suspended: suspended, rules_restored: restored};
   }
 
   /** Проверка повествования по набору правил, зафиксированному за ходом. */

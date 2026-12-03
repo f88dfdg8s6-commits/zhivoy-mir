@@ -1,0 +1,22 @@
+# HTTPS MCP-сервер для ChatGPT: Caddy получает сертификат Let's Encrypt автоматически.
+# Перед запуском: SE_DOMAIN=mcp.example.org в файле .env рядом (домен должен указывать на этот сервер).
+services:
+  engine:
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    restart: unless-stopped
+    volumes: [se-data:/data]
+    expose: ["8787"]
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment: [SE_DOMAIN]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro, caddy-data:/data]
+    depends_on: [engine]
+  backup:
+    # Резервная копия каждые 6 часов, хранится 28 последних (неделя). Ключ подписи — в отдельный том.
+    build: {context: .., dockerfile: deploy/Dockerfile}
+    restart: unless-stopped
+    volumes: [se-data:/data, se-backups:/backups, se-keys:/keys]
+    entrypoint: ["sh", "-c", "while true; do node --disable-warning=ExperimentalWarning bin/social-engine.js backup --dir /backups --keep 28 --key-dir /keys; sleep 21600; done"]
+volumes: {se-data: {}, se-backups: {}, se-keys: {}, caddy-data: {}}

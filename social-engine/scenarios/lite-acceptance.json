@@ -1,0 +1,2028 @@
+{
+ "title": "Приёмка «Живой мир Lite»: тайный поступок в посёлке из десяти NPC",
+ "universe": {
+  "universe_id": "lite-harbor",
+  "title": "Тихая гавань",
+  "mode": "standard",
+  "profile": "lite",
+  "calendar": {
+   "start": "2026-11-28T19:40"
+  },
+  "genre": "современная драма"
+ },
+ "characters": [
+  {
+   "id": "player",
+   "name": "Максим Орлов",
+   "kind": "player",
+   "gender": "м",
+   "public_description": "Приезжий, снимает номер в гостинице «Причал»."
+  },
+  {
+   "id": "vera",
+   "name": "Вера Лисицына",
+   "kind": "npc",
+   "gender": "ж",
+   "public_description": "Хозяйка гостиницы «Причал», считает каждую копейку.",
+   "personality": {
+    "temperament": {
+     "volatility": 0.4,
+     "patience": 0.6,
+     "assertiveness": 0.7,
+     "warmth": 0.5,
+     "impulsivity": 0.3
+    },
+    "values": [
+     {
+      "id": "honesty",
+      "weight": 0.9,
+      "violated_by": [
+       "betray",
+       "lie_exposed"
+      ],
+      "upheld_by": [
+       "keep_promise"
+      ]
+     },
+     {
+      "id": "order",
+      "weight": 0.7,
+      "violated_by": [
+       "invade_space"
+      ],
+      "upheld_by": [
+       "help"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "cashbox",
+      "acts": [
+       "threaten",
+       "invade_space"
+      ],
+      "severity": 3,
+      "warnings_before_action": 1
+     }
+    ],
+    "conflict_tolerance": 0.4,
+    "habits": [
+     "сверяет кассу каждое утро"
+    ],
+    "preferences": {
+     "likes": [
+      "порядок",
+      "рыбалка"
+     ],
+     "dislikes": [
+      "пьянство"
+     ]
+    },
+    "fears": [
+     {
+      "id": "ruin",
+      "triggers": [
+       "threaten"
+      ],
+      "weight": 0.6
+     }
+    ],
+    "attachments": [
+     {
+      "to": "kirill",
+      "kind": "брат",
+      "strength": 0.8
+     },
+     {
+      "to": "stas",
+      "kind": "участковый, давний знакомый",
+      "strength": 0.4
+     }
+    ],
+    "goals": [
+     {
+      "id": "season",
+      "text": "Пережить зиму без долгов",
+      "priority": 4
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.5,
+     "refuse": 0.7,
+     "warn": 0.5,
+     "ignore": 0.1,
+     "irritation": 0.3,
+     "withdraw": 0.4,
+     "end_conversation": 0.6,
+     "confront": 0.7,
+     "physical_resistance": 0.1,
+     "stop_cooperation": 0.6,
+     "break_relationship": 0.4,
+     "disapprove": 0.7,
+     "laugh": 0.1,
+     "intervene": 0.4,
+     "support_target": 0.5,
+     "support_actor": 0.0,
+     "leave": 0.2
+    },
+    "grudge": {
+     "holds": 0.7,
+     "forgiveness": 0.3,
+     "permanent_on": [
+      "betray"
+     ]
+    },
+    "plan_flexibility": 0.4,
+    "restraint": {
+     "physical": 0.9
+    },
+    "reputation_sensitivity": 0.6,
+    "stranger_baseline": {
+     "trust": 30,
+     "respect": 40,
+     "sympathy": 45,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 70,
+     "cooperation": 45
+    },
+    "goal_triggers": [
+     {
+      "on": "betrayed",
+      "intention": "complain_to_authority",
+      "weight": 0.8
+     },
+     {
+      "on": "heard_rumor",
+      "intention": "avoid",
+      "weight": 0.5
+     }
+    ],
+    "cognition": {
+     "curiosity": 0.7,
+     "suspicion": 0.8,
+     "diligence": 0.9,
+     "discretion": 0.5,
+     "gossip": 0.3,
+     "credulity": 0.3,
+     "access": [
+      "gostinitsa",
+      "rynok"
+     ]
+    },
+    "social": {
+     "sociability": 0.4,
+     "romance_openness": 0.3,
+     "interested_in": [
+      "м"
+     ],
+     "circles": [
+      "gostinitsa",
+      "rynok"
+     ]
+    }
+   },
+   "relations": {
+    "player": {
+     "trust": 55,
+     "sympathy": 50,
+     "cooperation": 60
+    },
+    "kirill": {
+     "trust": 80,
+     "sympathy": 75
+    },
+    "gleb": {
+     "trust": 45,
+     "sympathy": 40
+    },
+    "stas": {
+     "trust": 70,
+     "respect": 65
+    },
+    "timur": {
+     "trust": 30,
+     "irritation": 20
+    }
+   }
+  },
+  {
+   "id": "gleb",
+   "name": "Глеб Сомов",
+   "kind": "npc",
+   "gender": "м",
+   "public_description": "Бармен в «Якоре», знает все сплетни посёлка.",
+   "personality": {
+    "temperament": {
+     "volatility": 0.3,
+     "patience": 0.7,
+     "assertiveness": 0.4,
+     "warmth": 0.7,
+     "impulsivity": 0.5
+    },
+    "values": [
+     {
+      "id": "friendship",
+      "weight": 0.6,
+      "violated_by": [
+       "betray"
+      ],
+      "upheld_by": [
+       "help"
+      ]
+     },
+     {
+      "id": "fun",
+      "weight": 0.5,
+      "violated_by": [
+       "mock"
+      ],
+      "upheld_by": [
+       "joke"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "bar",
+      "acts": [
+       "strike",
+       "spit"
+      ],
+      "severity": 4,
+      "warnings_before_action": 1
+     }
+    ],
+    "conflict_tolerance": 0.6,
+    "habits": [
+     "протирает один и тот же стакан"
+    ],
+    "preferences": {
+     "likes": [
+      "музыка",
+      "рыбалка",
+      "футбол"
+     ],
+     "dislikes": [
+      "тишина"
+     ]
+    },
+    "fears": [
+     {
+      "id": "police",
+      "triggers": [
+       "threaten"
+      ],
+      "weight": 0.4
+     }
+    ],
+    "attachments": [
+     {
+      "to": "alla",
+      "kind": "давняя подруга",
+      "strength": 0.5
+     }
+    ],
+    "goals": [
+     {
+      "id": "own_bar",
+      "text": "Открыть свой бар",
+      "priority": 3
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.7,
+     "refuse": 0.3,
+     "warn": 0.4,
+     "ignore": 0.3,
+     "irritation": 0.3,
+     "withdraw": 0.2,
+     "end_conversation": 0.3,
+     "confront": 0.4,
+     "physical_resistance": 0.1,
+     "stop_cooperation": 0.2,
+     "break_relationship": 0.1,
+     "disapprove": 0.3,
+     "laugh": 0.6,
+     "intervene": 0.3,
+     "support_target": 0.4,
+     "support_actor": 0.1,
+     "leave": 0.2
+    },
+    "grudge": {
+     "holds": 0.3,
+     "forgiveness": 0.7,
+     "permanent_on": []
+    },
+    "plan_flexibility": 0.6,
+    "restraint": {
+     "physical": 0.7
+    },
+    "reputation_sensitivity": 0.4,
+    "stranger_baseline": {
+     "trust": 45,
+     "respect": 40,
+     "sympathy": 55,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 75,
+     "cooperation": 55
+    },
+    "goal_triggers": [
+     {
+      "on": "heard_rumor",
+      "intention": "spread_rumor",
+      "weight": 0.7
+     }
+    ],
+    "cognition": {
+     "curiosity": 0.6,
+     "suspicion": 0.4,
+     "diligence": 0.3,
+     "discretion": 0.1,
+     "gossip": 0.9,
+     "credulity": 0.6,
+     "access": [
+      "bar"
+     ]
+    },
+    "social": {
+     "sociability": 0.9,
+     "romance_openness": 0.6,
+     "interested_in": [
+      "ж"
+     ],
+     "circles": [
+      "bar",
+      "gostinitsa"
+     ]
+    }
+   },
+   "relations": {
+    "player": {
+     "trust": 50,
+     "sympathy": 60
+    },
+    "alla": {
+     "trust": 65,
+     "sympathy": 70
+    },
+    "timur": {
+     "trust": 55,
+     "sympathy": 50
+    },
+    "lera": {
+     "sympathy": 55
+    }
+   }
+  },
+  {
+   "id": "alla",
+   "name": "Алла Крылова",
+   "kind": "npc",
+   "gender": "ж",
+   "public_description": "Медсестра посёлковой больницы, работает в ночные смены.",
+   "personality": {
+    "temperament": {
+     "volatility": 0.2,
+     "patience": 0.8,
+     "assertiveness": 0.4,
+     "warmth": 0.8,
+     "impulsivity": 0.2
+    },
+    "values": [
+     {
+      "id": "care",
+      "weight": 0.9,
+      "violated_by": [
+       "strike",
+       "shove"
+      ],
+      "upheld_by": [
+       "help",
+       "defend"
+      ]
+     },
+     {
+      "id": "honesty",
+      "weight": 0.5,
+      "violated_by": [
+       "lie_exposed"
+      ],
+      "upheld_by": [
+       "keep_promise"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "patients",
+      "acts": [
+       "threaten",
+       "strike"
+      ],
+      "severity": 4,
+      "warnings_before_action": 0
+     }
+    ],
+    "conflict_tolerance": 0.5,
+    "habits": [
+     "пьёт чай без сахара"
+    ],
+    "preferences": {
+     "likes": [
+      "книги",
+      "музыка"
+     ],
+     "dislikes": [
+      "грубость"
+     ]
+    },
+    "fears": [
+     {
+      "id": "violence",
+      "triggers": [
+       "strike"
+      ],
+      "weight": 0.5
+     }
+    ],
+    "attachments": [
+     {
+      "to": "gleb",
+      "kind": "друг",
+      "strength": 0.5
+     }
+    ],
+    "goals": [
+     {
+      "id": "course",
+      "text": "Поступить на курсы фельдшеров",
+      "priority": 3
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.6,
+     "refuse": 0.4,
+     "warn": 0.5,
+     "ignore": 0.2,
+     "irritation": 0.2,
+     "withdraw": 0.3,
+     "end_conversation": 0.4,
+     "confront": 0.4,
+     "physical_resistance": 0.0,
+     "stop_cooperation": 0.3,
+     "break_relationship": 0.2,
+     "disapprove": 0.5,
+     "laugh": 0.2,
+     "intervene": 0.6,
+     "support_target": 0.7,
+     "support_actor": 0.0,
+     "leave": 0.3
+    },
+    "grudge": {
+     "holds": 0.4,
+     "forgiveness": 0.6,
+     "permanent_on": []
+    },
+    "plan_flexibility": 0.5,
+    "restraint": {
+     "physical": 0.95
+    },
+    "reputation_sensitivity": 0.5,
+    "stranger_baseline": {
+     "trust": 45,
+     "respect": 45,
+     "sympathy": 55,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 70,
+     "cooperation": 55
+    },
+    "goal_triggers": [
+     {
+      "on": "witnessed_violence",
+      "intention": "warn_others",
+      "weight": 0.6
+     }
+    ],
+    "cognition": {
+     "curiosity": 0.4,
+     "suspicion": 0.3,
+     "diligence": 0.4,
+     "discretion": 0.7,
+     "gossip": 0.2,
+     "credulity": 0.5,
+     "access": [
+      "bolnica"
+     ]
+    },
+    "social": {
+     "sociability": 0.6,
+     "romance_openness": 0.5,
+     "interested_in": [
+      "м"
+     ],
+     "circles": [
+      "bolnica",
+      "bar"
+     ]
+    }
+   },
+   "relations": {
+    "player": {
+     "trust": 60,
+     "sympathy": 62,
+     "attraction": 30
+    },
+    "gleb": {
+     "trust": 70,
+     "sympathy": 70
+    },
+    "timur": {
+     "trust": 40,
+     "sympathy": 45
+    }
+   }
+  },
+  {
+   "id": "timur",
+   "name": "Тимур Ахмедов",
+   "kind": "npc",
+   "gender": "м",
+   "public_description": "Механик в порту, вспыльчивый и прямой.",
+   "personality": {
+    "temperament": {
+     "volatility": 0.8,
+     "patience": 0.3,
+     "assertiveness": 0.8,
+     "warmth": 0.4,
+     "impulsivity": 0.7
+    },
+    "values": [
+     {
+      "id": "respect",
+      "weight": 0.8,
+      "violated_by": [
+       "mock",
+       "insult"
+      ],
+      "upheld_by": [
+       "praise_public"
+      ]
+     },
+     {
+      "id": "loyalty",
+      "weight": 0.6,
+      "violated_by": [
+       "betray"
+      ],
+      "upheld_by": [
+       "defend"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "pride",
+      "acts": [
+       "insult",
+       "mock",
+       "shove"
+      ],
+      "severity": 4,
+      "warnings_before_action": 0
+     }
+    ],
+    "conflict_tolerance": 0.7,
+    "habits": [
+     "курит у ворот порта"
+    ],
+    "preferences": {
+     "likes": [
+      "машины",
+      "футбол"
+     ],
+     "dislikes": [
+      "музыка"
+     ]
+    },
+    "fears": [
+     {
+      "id": "shame",
+      "triggers": [
+       "mock"
+      ],
+      "weight": 0.5
+     }
+    ],
+    "attachments": [],
+    "goals": [
+     {
+      "id": "boat",
+      "text": "Починить свою лодку к весне",
+      "priority": 3
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.3,
+     "refuse": 0.7,
+     "warn": 0.5,
+     "ignore": 0.1,
+     "irritation": 0.8,
+     "withdraw": 0.3,
+     "end_conversation": 0.4,
+     "confront": 0.8,
+     "physical_resistance": 0.5,
+     "stop_cooperation": 0.6,
+     "break_relationship": 0.4,
+     "disapprove": 0.5,
+     "laugh": 0.2,
+     "intervene": 0.5,
+     "support_target": 0.3,
+     "support_actor": 0.2,
+     "leave": 0.3
+    },
+    "grudge": {
+     "holds": 0.8,
+     "forgiveness": 0.2,
+     "permanent_on": [
+      "betray"
+     ]
+    },
+    "plan_flexibility": 0.3,
+    "restraint": {
+     "physical": 0.5
+    },
+    "reputation_sensitivity": 0.7,
+    "stranger_baseline": {
+     "trust": 35,
+     "respect": 40,
+     "sympathy": 40,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 65,
+     "cooperation": 40
+    },
+    "goal_triggers": [
+     {
+      "on": "humiliated_publicly",
+      "intention": "retaliate",
+      "weight": 0.7
+     },
+     {
+      "on": "heard_rumor",
+      "intention": "confront_later",
+      "weight": 0.5
+     }
+    ],
+    "cognition": {
+     "curiosity": 0.3,
+     "suspicion": 0.6,
+     "diligence": 0.3,
+     "discretion": 0.4,
+     "gossip": 0.3,
+     "credulity": 0.4,
+     "access": [
+      "port"
+     ]
+    },
+    "social": {
+     "sociability": 0.5,
+     "romance_openness": 0.4,
+     "interested_in": [
+      "ж"
+     ],
+     "circles": [
+      "port",
+      "bar"
+     ]
+    }
+   },
+   "relations": {
+    "player": {
+     "trust": 45,
+     "sympathy": 40
+    },
+    "kirill": {
+     "trust": 20,
+     "irritation": 45,
+     "resentment": 30,
+     "dislike": 35
+    },
+    "gleb": {
+     "trust": 55,
+     "sympathy": 55
+    }
+   }
+  },
+  {
+   "id": "nina",
+   "name": "Нина Ершова",
+   "kind": "npc",
+   "gender": "ж",
+   "public_description": "Учительница, сдержанная и наблюдательная.",
+   "personality": {
+    "temperament": {
+     "volatility": 0.2,
+     "patience": 0.8,
+     "assertiveness": 0.4,
+     "warmth": 0.6,
+     "impulsivity": 0.2
+    },
+    "values": [
+     {
+      "id": "privacy",
+      "weight": 0.8,
+      "violated_by": [
+       "reveal_secret",
+       "ask_personal"
+      ],
+      "upheld_by": [
+       "keep_promise"
+      ]
+     },
+     {
+      "id": "honesty",
+      "weight": 0.6,
+      "violated_by": [
+       "lie_exposed"
+      ],
+      "upheld_by": [
+       "keep_promise"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "privacy",
+      "acts": [
+       "ask_personal",
+       "touch_unwanted"
+      ],
+      "severity": 3,
+      "warnings_before_action": 1
+     }
+    ],
+    "conflict_tolerance": 0.3,
+    "habits": [
+     "проверяет тетради по вечерам"
+    ],
+    "preferences": {
+     "likes": [
+      "книги",
+      "рыбалка"
+     ],
+     "dislikes": [
+      "пьянство",
+      "сплетни"
+     ]
+    },
+    "fears": [
+     {
+      "id": "gossip",
+      "triggers": [
+       "reveal_secret"
+      ],
+      "weight": 0.6
+     }
+    ],
+    "attachments": [],
+    "goals": [
+     {
+      "id": "class",
+      "text": "Довести выпускной класс до экзаменов",
+      "priority": 4
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.5,
+     "refuse": 0.6,
+     "warn": 0.5,
+     "ignore": 0.3,
+     "irritation": 0.3,
+     "withdraw": 0.6,
+     "end_conversation": 0.6,
+     "confront": 0.4,
+     "physical_resistance": 0.0,
+     "stop_cooperation": 0.4,
+     "break_relationship": 0.3,
+     "disapprove": 0.6,
+     "laugh": 0.1,
+     "intervene": 0.3,
+     "support_target": 0.4,
+     "support_actor": 0.0,
+     "leave": 0.4
+    },
+    "grudge": {
+     "holds": 0.5,
+     "forgiveness": 0.5,
+     "permanent_on": [
+      "reveal_secret"
+     ]
+    },
+    "plan_flexibility": 0.4,
+    "restraint": {
+     "physical": 0.95
+    },
+    "reputation_sensitivity": 0.8,
+    "stranger_baseline": {
+     "trust": 35,
+     "respect": 45,
+     "sympathy": 45,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 70,
+     "cooperation": 45
+    },
+    "goal_triggers": [
+     {
+      "on": "heard_rumor",
+      "intention": "avoid",
+      "weight": 0.4
+     }
+    ],
+    "cognition": {
+     "curiosity": 0.5,
+     "suspicion": 0.5,
+     "diligence": 0.6,
+     "discretion": 0.9,
+     "gossip": 0.1,
+     "credulity": 0.3,
+     "access": [
+      "shkola"
+     ]
+    },
+    "social": {
+     "sociability": 0.35,
+     "romance_openness": 0.5,
+     "interested_in": [
+      "м"
+     ],
+     "circles": [
+      "shkola",
+      "rynok"
+     ]
+    }
+   },
+   "relations": {
+    "lera": {
+     "trust": 60,
+     "sympathy": 65
+    },
+    "zoya": {
+     "trust": 30,
+     "sympathy": 35
+    }
+   }
+  },
+  {
+   "id": "stas",
+   "name": "Станислав Ветлугин",
+   "kind": "npc",
+   "gender": "м",
+   "public_description": "Участковый, единственный представитель власти в посёлке.",
+   "authority": true,
+   "personality": {
+    "temperament": {
+     "volatility": 0.3,
+     "patience": 0.7,
+     "assertiveness": 0.8,
+     "warmth": 0.4,
+     "impulsivity": 0.2
+    },
+    "values": [
+     {
+      "id": "law",
+      "weight": 0.9,
+      "violated_by": [
+       "strike",
+       "threaten",
+       "betray"
+      ],
+      "upheld_by": [
+       "help"
+      ]
+     },
+     {
+      "id": "order",
+      "weight": 0.6,
+      "violated_by": [
+       "spit"
+      ],
+      "upheld_by": [
+       "keep_promise"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "authority",
+      "acts": [
+       "threaten",
+       "strike",
+       "spit"
+      ],
+      "severity": 4,
+      "warnings_before_action": 0
+     }
+    ],
+    "conflict_tolerance": 0.5,
+    "habits": [
+     "записывает всё в блокнот"
+    ],
+    "preferences": {
+     "likes": [
+      "футбол",
+      "машины"
+     ],
+     "dislikes": [
+      "пьянство"
+     ]
+    },
+    "fears": [
+     {
+      "id": "failure",
+      "triggers": [
+       "mock"
+      ],
+      "weight": 0.3
+     }
+    ],
+    "attachments": [],
+    "goals": [
+     {
+      "id": "promotion",
+      "text": "Получить перевод в город",
+      "priority": 3
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.4,
+     "refuse": 0.6,
+     "warn": 0.7,
+     "ignore": 0.1,
+     "irritation": 0.4,
+     "withdraw": 0.2,
+     "end_conversation": 0.4,
+     "confront": 0.7,
+     "physical_resistance": 0.6,
+     "stop_cooperation": 0.6,
+     "break_relationship": 0.2,
+     "disapprove": 0.6,
+     "laugh": 0.0,
+     "intervene": 0.7,
+     "support_target": 0.5,
+     "support_actor": 0.0,
+     "leave": 0.1
+    },
+    "grudge": {
+     "holds": 0.5,
+     "forgiveness": 0.4,
+     "permanent_on": []
+    },
+    "plan_flexibility": 0.5,
+    "restraint": {
+     "physical": 0.6
+    },
+    "reputation_sensitivity": 0.7,
+    "stranger_baseline": {
+     "trust": 35,
+     "respect": 45,
+     "sympathy": 40,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 70,
+     "cooperation": 40
+    },
+    "goal_triggers": [
+     {
+      "on": "heard_rumor",
+      "intention": "investigate",
+      "weight": 0.6
+     }
+    ],
+    "cognition": {
+     "curiosity": 0.8,
+     "suspicion": 0.7,
+     "diligence": 0.85,
+     "discretion": 0.7,
+     "gossip": 0.1,
+     "credulity": 0.25,
+     "access": [
+      "gostinitsa",
+      "port",
+      "rynok"
+     ]
+    },
+    "social": {
+     "sociability": 0.5,
+     "romance_openness": 0.2,
+     "interested_in": [
+      "ж"
+     ],
+     "circles": [
+      "port",
+      "rynok"
+     ]
+    }
+   },
+   "relations": {
+    "player": {
+     "trust": 45,
+     "respect": 40
+    },
+    "vera": {
+     "trust": 65,
+     "respect": 60
+    },
+    "timur": {
+     "trust": 35,
+     "irritation": 25
+    }
+   }
+  },
+  {
+   "id": "lera",
+   "name": "Лера Орехова",
+   "kind": "npc",
+   "gender": "ж",
+   "public_description": "Студентка на каникулах, подрабатывает в «Якоре».",
+   "personality": {
+    "temperament": {
+     "volatility": 0.6,
+     "patience": 0.4,
+     "assertiveness": 0.5,
+     "warmth": 0.7,
+     "impulsivity": 0.8
+    },
+    "values": [
+     {
+      "id": "freedom",
+      "weight": 0.8,
+      "violated_by": [
+       "block_path",
+       "threaten"
+      ],
+      "upheld_by": [
+       "help"
+      ]
+     },
+     {
+      "id": "fun",
+      "weight": 0.6,
+      "violated_by": [
+       "mock"
+      ],
+      "upheld_by": [
+       "joke"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "space",
+      "acts": [
+       "touch_unwanted",
+       "block_path"
+      ],
+      "severity": 3,
+      "warnings_before_action": 1
+     }
+    ],
+    "conflict_tolerance": 0.6,
+    "habits": [
+     "слушает музыку в наушниках"
+    ],
+    "preferences": {
+     "likes": [
+      "музыка",
+      "танцы",
+      "футбол"
+     ],
+     "dislikes": [
+      "тишина",
+      "книги"
+     ]
+    },
+    "fears": [
+     {
+      "id": "boredom",
+      "triggers": [
+       "block_path"
+      ],
+      "weight": 0.3
+     }
+    ],
+    "attachments": [
+     {
+      "to": "nina",
+      "kind": "бывшая учительница",
+      "strength": 0.3
+     }
+    ],
+    "goals": [
+     {
+      "id": "leave",
+      "text": "Уехать учиться в город",
+      "priority": 4
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.6,
+     "refuse": 0.5,
+     "warn": 0.4,
+     "ignore": 0.4,
+     "irritation": 0.6,
+     "withdraw": 0.3,
+     "end_conversation": 0.5,
+     "confront": 0.5,
+     "physical_resistance": 0.1,
+     "stop_cooperation": 0.3,
+     "break_relationship": 0.4,
+     "disapprove": 0.3,
+     "laugh": 0.7,
+     "intervene": 0.2,
+     "support_target": 0.3,
+     "support_actor": 0.1,
+     "leave": 0.5
+    },
+    "grudge": {
+     "holds": 0.3,
+     "forgiveness": 0.7,
+     "permanent_on": []
+    },
+    "plan_flexibility": 0.7,
+    "restraint": {
+     "physical": 0.85
+    },
+    "reputation_sensitivity": 0.5,
+    "stranger_baseline": {
+     "trust": 40,
+     "respect": 35,
+     "sympathy": 50,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 70,
+     "cooperation": 50
+    },
+    "goal_triggers": [
+     {
+      "on": "witnessed_humiliation",
+      "intention": "warn_others",
+      "weight": 0.3
+     }
+    ],
+    "cognition": {
+     "curiosity": 0.2,
+     "suspicion": 0.2,
+     "diligence": 0.1,
+     "discretion": 0.3,
+     "gossip": 0.6,
+     "credulity": 0.7,
+     "access": [
+      "bar"
+     ]
+    },
+    "social": {
+     "sociability": 0.8,
+     "romance_openness": 0.7,
+     "interested_in": [
+      "м"
+     ],
+     "circles": [
+      "bar",
+      "shkola"
+     ]
+    }
+   },
+   "relations": {
+    "gleb": {
+     "trust": 50,
+     "sympathy": 55
+    },
+    "nina": {
+     "trust": 55,
+     "sympathy": 50
+    }
+   }
+  },
+  {
+   "id": "pavel",
+   "name": "Павел Грач",
+   "kind": "npc",
+   "gender": "м",
+   "public_description": "Рыбак, нелюдимый, встаёт до рассвета.",
+   "personality": {
+    "temperament": {
+     "volatility": 0.2,
+     "patience": 0.9,
+     "assertiveness": 0.3,
+     "warmth": 0.3,
+     "impulsivity": 0.1
+    },
+    "values": [
+     {
+      "id": "solitude",
+      "weight": 0.8,
+      "violated_by": [
+       "invade_space",
+       "ask_personal"
+      ],
+      "upheld_by": [
+       "help"
+      ]
+     },
+     {
+      "id": "work",
+      "weight": 0.7,
+      "violated_by": [
+       "break_promise"
+      ],
+      "upheld_by": [
+       "keep_promise"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "boat",
+      "acts": [
+       "invade_space",
+       "touch_unwanted"
+      ],
+      "severity": 3,
+      "warnings_before_action": 0
+     }
+    ],
+    "conflict_tolerance": 0.3,
+    "habits": [
+     "чинит сети на берегу"
+    ],
+    "preferences": {
+     "likes": [
+      "рыбалка",
+      "тишина"
+     ],
+     "dislikes": [
+      "музыка",
+      "танцы"
+     ]
+    },
+    "fears": [],
+    "attachments": [],
+    "goals": [
+     {
+      "id": "catch",
+      "text": "Сдать улов до заморозков",
+      "priority": 4
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.4,
+     "refuse": 0.6,
+     "warn": 0.3,
+     "ignore": 0.6,
+     "irritation": 0.3,
+     "withdraw": 0.6,
+     "end_conversation": 0.6,
+     "confront": 0.2,
+     "physical_resistance": 0.1,
+     "stop_cooperation": 0.4,
+     "break_relationship": 0.2,
+     "disapprove": 0.3,
+     "laugh": 0.0,
+     "intervene": 0.1,
+     "support_target": 0.2,
+     "support_actor": 0.0,
+     "leave": 0.6
+    },
+    "grudge": {
+     "holds": 0.6,
+     "forgiveness": 0.4,
+     "permanent_on": []
+    },
+    "plan_flexibility": 0.2,
+    "restraint": {
+     "physical": 0.9
+    },
+    "reputation_sensitivity": 0.2,
+    "stranger_baseline": {
+     "trust": 30,
+     "respect": 35,
+     "sympathy": 35,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 70,
+     "cooperation": 35
+    },
+    "goal_triggers": [],
+    "cognition": {
+     "curiosity": 0.1,
+     "suspicion": 0.2,
+     "diligence": 0.2,
+     "discretion": 0.8,
+     "gossip": 0.1,
+     "credulity": 0.4,
+     "access": [
+      "port"
+     ]
+    },
+    "social": {
+     "sociability": 0.15,
+     "romance_openness": 0.1,
+     "interested_in": [
+      "ж"
+     ],
+     "circles": [
+      "port"
+     ]
+    }
+   },
+   "relations": {
+    "timur": {
+     "trust": 45,
+     "sympathy": 40
+    }
+   }
+  },
+  {
+   "id": "zoya",
+   "name": "Зоя Мельник",
+   "kind": "npc",
+   "gender": "ж",
+   "public_description": "Продавщица в магазине у рынка, любит поговорить.",
+   "personality": {
+    "temperament": {
+     "volatility": 0.5,
+     "patience": 0.5,
+     "assertiveness": 0.6,
+     "warmth": 0.6,
+     "impulsivity": 0.6
+    },
+    "values": [
+     {
+      "id": "community",
+      "weight": 0.6,
+      "violated_by": [
+       "betray"
+      ],
+      "upheld_by": [
+       "help"
+      ]
+     },
+     {
+      "id": "gossip",
+      "weight": 0.4,
+      "violated_by": [
+       "reveal_secret"
+      ],
+      "upheld_by": [
+       "small_talk"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "shop",
+      "acts": [
+       "threaten",
+       "spit"
+      ],
+      "severity": 3,
+      "warnings_before_action": 1
+     }
+    ],
+    "conflict_tolerance": 0.5,
+    "habits": [
+     "обсуждает с покупателями новости"
+    ],
+    "preferences": {
+     "likes": [
+      "сплетни",
+      "танцы",
+      "музыка"
+     ],
+     "dislikes": [
+      "тишина"
+     ]
+    },
+    "fears": [
+     {
+      "id": "loneliness",
+      "triggers": [
+       "block_path"
+      ],
+      "weight": 0.4
+     }
+    ],
+    "attachments": [],
+    "goals": [
+     {
+      "id": "shop",
+      "text": "Удержать покупателей зимой",
+      "priority": 3
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.6,
+     "refuse": 0.4,
+     "warn": 0.5,
+     "ignore": 0.2,
+     "irritation": 0.5,
+     "withdraw": 0.3,
+     "end_conversation": 0.4,
+     "confront": 0.5,
+     "physical_resistance": 0.1,
+     "stop_cooperation": 0.3,
+     "break_relationship": 0.2,
+     "disapprove": 0.5,
+     "laugh": 0.4,
+     "intervene": 0.4,
+     "support_target": 0.4,
+     "support_actor": 0.1,
+     "leave": 0.2
+    },
+    "grudge": {
+     "holds": 0.4,
+     "forgiveness": 0.5,
+     "permanent_on": []
+    },
+    "plan_flexibility": 0.5,
+    "restraint": {
+     "physical": 0.85
+    },
+    "reputation_sensitivity": 0.6,
+    "stranger_baseline": {
+     "trust": 45,
+     "respect": 40,
+     "sympathy": 50,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 70,
+     "cooperation": 50
+    },
+    "goal_triggers": [
+     {
+      "on": "heard_rumor",
+      "intention": "spread_rumor",
+      "weight": 0.8
+     }
+    ],
+    "cognition": {
+     "curiosity": 0.7,
+     "suspicion": 0.6,
+     "diligence": 0.3,
+     "discretion": 0.1,
+     "gossip": 0.95,
+     "credulity": 0.7,
+     "access": [
+      "rynok"
+     ]
+    },
+    "social": {
+     "sociability": 0.85,
+     "romance_openness": 0.5,
+     "interested_in": [
+      "м"
+     ],
+     "circles": [
+      "rynok"
+     ]
+    }
+   },
+   "relations": {
+    "vera": {
+     "trust": 55,
+     "sympathy": 50
+    },
+    "nina": {
+     "trust": 40,
+     "sympathy": 45
+    },
+    "player": {
+     "sympathy": 45
+    }
+   }
+  },
+  {
+   "id": "kirill",
+   "name": "Кирилл Дронов",
+   "kind": "npc",
+   "gender": "м",
+   "public_description": "Брат Веры, совладелец гостиницы, ведёт её дела в порту.",
+   "personality": {
+    "temperament": {
+     "volatility": 0.5,
+     "patience": 0.5,
+     "assertiveness": 0.7,
+     "warmth": 0.4,
+     "impulsivity": 0.5
+    },
+    "values": [
+     {
+      "id": "family",
+      "weight": 0.9,
+      "violated_by": [
+       "betray",
+       "insult"
+      ],
+      "upheld_by": [
+       "defend"
+      ]
+     },
+     {
+      "id": "money",
+      "weight": 0.6,
+      "violated_by": [
+       "break_promise"
+      ],
+      "upheld_by": [
+       "keep_promise"
+      ]
+     }
+    ],
+    "beliefs": [],
+    "boundaries": [
+     {
+      "id": "family",
+      "acts": [
+       "insult",
+       "threaten"
+      ],
+      "severity": 4,
+      "warnings_before_action": 0
+     }
+    ],
+    "conflict_tolerance": 0.5,
+    "habits": [
+     "играет в карты по пятницам"
+    ],
+    "preferences": {
+     "likes": [
+      "машины",
+      "карты"
+     ],
+     "dislikes": [
+      "книги"
+     ]
+    },
+    "fears": [
+     {
+      "id": "debt",
+      "triggers": [
+       "threaten"
+      ],
+      "weight": 0.5
+     }
+    ],
+    "attachments": [
+     {
+      "to": "vera",
+      "kind": "сестра",
+      "strength": 0.9
+     }
+    ],
+    "goals": [
+     {
+      "id": "deal",
+      "text": "Договориться о поставках рыбы",
+      "priority": 3
+     }
+    ],
+    "reaction_tendencies": {
+     "comply": 0.4,
+     "refuse": 0.6,
+     "warn": 0.6,
+     "ignore": 0.2,
+     "irritation": 0.5,
+     "withdraw": 0.3,
+     "end_conversation": 0.4,
+     "confront": 0.6,
+     "physical_resistance": 0.3,
+     "stop_cooperation": 0.6,
+     "break_relationship": 0.3,
+     "disapprove": 0.6,
+     "laugh": 0.2,
+     "intervene": 0.5,
+     "support_target": 0.5,
+     "support_actor": 0.0,
+     "leave": 0.2
+    },
+    "grudge": {
+     "holds": 0.7,
+     "forgiveness": 0.3,
+     "permanent_on": [
+      "betray"
+     ]
+    },
+    "plan_flexibility": 0.5,
+    "restraint": {
+     "physical": 0.7
+    },
+    "reputation_sensitivity": 0.6,
+    "stranger_baseline": {
+     "trust": 35,
+     "respect": 40,
+     "sympathy": 40,
+     "attraction": 0,
+     "fear": 0,
+     "irritation": 0,
+     "resentment": 0,
+     "dislike": 0,
+     "safety": 70,
+     "cooperation": 45
+    },
+    "goal_triggers": [
+     {
+      "on": "witnessed_harm_to_attached",
+      "intention": "confront_later",
+      "weight": 0.7
+     }
+    ],
+    "cognition": {
+     "curiosity": 0.5,
+     "suspicion": 0.6,
+     "diligence": 0.5,
+     "discretion": 0.5,
+     "gossip": 0.4,
+     "credulity": 0.4,
+     "access": [
+      "gostinitsa",
+      "port"
+     ]
+    },
+    "social": {
+     "sociability": 0.6,
+     "romance_openness": 0.4,
+     "interested_in": [
+      "ж"
+     ],
+     "circles": [
+      "gostinitsa",
+      "port"
+     ]
+    }
+   },
+   "relations": {
+    "vera": {
+     "trust": 85,
+     "sympathy": 80
+    },
+    "timur": {
+     "trust": 20,
+     "irritation": 40,
+     "resentment": 25,
+     "dislike": 30
+    },
+    "player": {
+     "trust": 45,
+     "sympathy": 40
+    }
+   }
+  }
+ ],
+ "canon": [
+  {
+   "id": "c-hotel",
+   "kind": "fact",
+   "text": "Гостиница «Причал» принадлежит Вере Лисицыной и её брату Кириллу.",
+   "about": [
+    "vera",
+    "kirill"
+   ]
+  },
+  {
+   "id": "c-feud",
+   "kind": "fact",
+   "text": "Кирилл и Тимур поссорились летом из-за долга за ремонт мотора.",
+   "about": [
+    "kirill",
+    "timur"
+   ]
+  },
+  {
+   "id": "c-alla",
+   "kind": "assumption",
+   "holder": "gleb",
+   "text": "Глеб считает, что Алла неравнодушна к приезжему.",
+   "about": [
+    "alla",
+    "player"
+   ]
+  },
+  {
+   "id": "c-past",
+   "kind": "unknown",
+   "text": "Почему Максим приехал в посёлок, в каноне не установлено.",
+   "about": [
+    "player"
+   ]
+  }
+ ],
+ "scenes": {
+  "evening": {
+   "id": "s-evening",
+   "title": "Бар «Якорь», вечер",
+   "publicness": "public",
+   "noise": 0.4,
+   "location": "Посёлок Тихая гавань, бар «Якорь»",
+   "place": "bar",
+   "present": [
+    {
+     "id": "player",
+     "distance": "near"
+    },
+    {
+     "id": "gleb",
+     "distance": "near"
+    },
+    {
+     "id": "lera",
+     "distance": "near"
+    },
+    {
+     "id": "timur",
+     "distance": "far"
+    }
+   ]
+  },
+  "night": {
+   "id": "s-night",
+   "title": "Гостиница ночью",
+   "publicness": "private",
+   "noise": 0,
+   "location": "Посёлок Тихая гавань, гостиница «Причал», холл",
+   "place": "gostinitsa",
+   "time_slot": "2026-11-28 ночь",
+   "present": [
+    {
+     "id": "player",
+     "distance": "near"
+    }
+   ]
+  },
+  "morning": {
+   "id": "s-morning",
+   "title": "Холл гостиницы, утро",
+   "publicness": "private",
+   "noise": 0.1,
+   "location": "Посёлок Тихая гавань, гостиница «Причал», холл",
+   "place": "gostinitsa",
+   "present": [
+    {
+     "id": "player",
+     "distance": "near"
+    },
+    {
+     "id": "vera",
+     "distance": "near"
+    },
+    {
+     "id": "kirill",
+     "distance": "near"
+    }
+   ]
+  },
+  "bar_talk": {
+   "id": "s-bar-talk",
+   "title": "Бар «Якорь», вечер следующего дня",
+   "publicness": "public",
+   "noise": 0.2,
+   "location": "Посёлок Тихая гавань, бар «Якорь»",
+   "place": "bar",
+   "present": [
+    {
+     "id": "vera",
+     "distance": "near"
+    },
+    {
+     "id": "timur",
+     "distance": "near"
+    },
+    {
+     "id": "alla",
+     "distance": "near"
+    },
+    {
+     "id": "gleb",
+     "distance": "near"
+    }
+   ]
+  },
+  "road": {
+   "id": "s-road",
+   "title": "Дорога в город",
+   "publicness": "public",
+   "noise": 0.3,
+   "location": "Трасса до областного центра",
+   "place": "road",
+   "present": [
+    {
+     "id": "player",
+     "distance": "near"
+    }
+   ]
+  }
+ },
+ "covert_turn": {
+  "turn_id": "t-cash",
+  "player_text": "Дождавшись, пока в холле погаснет свет, я ножом поддел крышку кассы, вытащил все деньги и тихо поднялся к себе.",
+  "facts": [
+   {
+    "mode": "covert",
+    "quote": "вытащил все деньги",
+    "proposition": {
+     "subject": "player",
+     "predicate": "did",
+     "value": "cash-theft",
+     "place": "gostinitsa",
+     "slot": "2026-11-28 ночь",
+     "severity": 3,
+     "concerns": [
+      "vera"
+     ]
+    },
+    "traces": {
+     "strength": 0.6,
+     "difficulty": 0.3,
+     "description": "свежая царапина от ножа на крышке кассы"
+    }
+   }
+  ]
+ },
+ "npc_turns": {
+  "timur_alibi": {
+   "turn_id": "t-alibi-timur",
+   "actor": "timur",
+   "player_text": "— Вера, я всю ту ночь просидел в больнице с разрезанной рукой, — Тимур поднимает перевязанную ладонь.",
+   "facts": [
+    {
+     "mode": "said",
+     "quote": "я всю ту ночь просидел в больнице",
+     "proposition": {
+      "subject": "timur",
+      "predicate": "location",
+      "value": "bolnica",
+      "slot": "2026-11-28 ночь"
+     }
+    }
+   ]
+  },
+  "alla_confirms": {
+   "turn_id": "t-alibi-alla",
+   "actor": "alla",
+   "player_text": "— Это правда, он был у нас в приёмном до утра, я сама его зашивала, — говорит Алла.",
+   "facts": [
+    {
+     "mode": "said",
+     "quote": "он был у нас в приёмном до утра",
+     "proposition": {
+      "subject": "timur",
+      "predicate": "location",
+      "value": "bolnica",
+      "slot": "2026-11-28 ночь"
+     }
+    }
+   ]
+  }
+ },
+ "observations": {
+  "cash_missing": {
+   "npc_ids": [
+    "vera"
+   ],
+   "proposition": {
+    "subject": "?",
+    "predicate": "did",
+    "value": "cash-theft",
+    "place": "gostinitsa",
+    "slot": "2026-11-28 ночь",
+    "severity": 3,
+    "concerns": [
+     "vera"
+    ]
+   },
+   "circumstances": "утром касса гостиницы пуста, крышка поцарапана",
+   "reliability": 0.95
+  },
+  "gleb_saw_player": {
+   "npc_ids": [
+    "gleb"
+   ],
+   "proposition": {
+    "subject": "player",
+    "predicate": "location",
+    "value": "gostinitsa",
+    "slot": "2026-11-28 ночь"
+   },
+   "circumstances": "закрывая бар, видел фигуру у входа в гостиницу, похожую на приезжего",
+   "reliability": 0.55
+  },
+  "pavel_saw_timur": {
+   "npc_ids": [
+    "pavel"
+   ],
+   "proposition": {
+    "subject": "timur",
+    "predicate": "location",
+    "value": "gostinitsa",
+    "slot": "2026-11-28 ночь"
+   },
+   "circumstances": "по дороге к лодке в темноте видел у гостиницы человека в куртке Тимура и решил, что это он",
+   "reliability": 0.8
+  },
+  "kirill_saw_jacket": {
+   "npc_ids": [
+    "kirill"
+   ],
+   "proposition": {
+    "subject": "timur",
+    "predicate": "location",
+    "value": "gostinitsa",
+    "slot": "2026-11-28 ночь"
+   },
+   "circumstances": "возвращаясь из порта, издали видел у крыльца гостиницы человека в куртке Тимура",
+   "reliability": 0.7
+  },
+  "alla_with_timur": {
+   "npc_ids": [
+    "alla"
+   ],
+   "proposition": {
+    "subject": "timur",
+    "predicate": "location",
+    "value": "bolnica",
+    "slot": "2026-11-28 ночь"
+   },
+   "circumstances": "Тимур всю ночь просидел в приёмном покое с порезанной рукой",
+   "reliability": 0.95
+  }
+ },
+ "world": {
+  "facts": [
+   {
+    "fact_id": "truth-cash",
+    "proposition": {
+     "subject": "player",
+     "predicate": "did",
+     "value": "cash-theft",
+     "place": "gostinitsa",
+     "slot": "2026-11-28 ночь",
+     "severity": 3,
+     "concerns": [
+      "vera"
+     ]
+    },
+    "note": "кассу вскрыл игрок"
+   },
+   {
+    "fact_id": "truth-timur",
+    "proposition": {
+     "subject": "timur",
+     "predicate": "location",
+     "value": "bolnica",
+     "slot": "2026-11-28 ночь"
+    },
+    "note": "Тимур был в больнице"
+   }
+  ]
+ }
+}

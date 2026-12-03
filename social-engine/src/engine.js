@@ -23,15 +23,23 @@ const interpretationHash = t => hashOf({acts: t.acts ?? [], facts: t.facts ?? []
 import {cognitionTick} from './cognition/investigate.js';
 import {contradicts, propositionSchema, render, sameFact} from './cognition/props.js';
 import {perceive} from './social/appraise.js';
+import {ConstitutionStore} from './constitution/store.js';
+import {constitutionUnverifiedList, controllerChecklist, liteHandlers, liteToolDefs} from './lite/tools.js';
+import {checkPresentation, liteFallback} from './lite/presentation.js';
+import {socialLife} from './lite/life.js';
+import {gameTime, parseStart} from './lite/calendar.js';
+import {stripOoc} from './lite/ooc.js';
 
-export const ROLES = ['owner', 'narrator', 'controller', 'player', 'server'];
+export const ROLES = ['owner', 'narrator', 'controller', 'player', 'server', 'author'];
 export const CAPS = deepFreeze({
   owner: ['world.manage', 'read.hidden', 'universe.create', 'universe.manage', 'character.manage', 'rules.manage', 'rules.read', 'turn.submit', 'turn.interpret',
-    'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.review', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify'],
+    'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.review', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify', 'canon.amend'],
   narrator: ['rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'scene.set', 'time.advance', 'read.full', 'read.public'],
   controller: ['read.hidden', 'rules.read', 'turn.review', 'read.full', 'read.public', 'integrity.verify'],
   player: ['rules.read', 'turn.submit', 'turn.withdraw', 'read.public'],
-  server: ['world.manage', 'rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify']
+  server: ['world.manage', 'rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify'],
+  // Автор конституции: отдельная защищённая роль. Владелец вселенной этого права не получает.
+  author: ['constitution.amend', 'rules.read', 'read.public']
 });
 
 const op = {operation_id: id};
@@ -40,16 +48,19 @@ const rev = {expected_revision: int(0, 1e9)};
 const actSchema = obj({kind: oneOf(ACT_KINDS), target: id, quote: str(5000, 1), check_success: bool}, ['kind', 'target', 'quote']);
 const sceneSchema = obj({id, title: str(300), publicness: oneOf(['public', 'private']), noise: num(0, 1),
   present: arr(obj({id, distance: oneOf(['near', 'far']), concealed: bool}, ['id', 'distance']), 100), tags: arr(str(60), 20),
-  place: str(120, 1), time_slot: str(60, 1)}, ['id', 'publicness', 'noise', 'present']);
-const factSchema = obj({mode: oneOf(['said', 'visible', 'covert']), quote: str(5000, 1), proposition: propositionSchema}, ['mode', 'quote', 'proposition']);
+  place: str(120, 1), time_slot: str(60, 1), location: str(200, 1)}, ['id', 'publicness', 'noise', 'present']);
+// traces (только «Живой мир Lite»): следы, которые оставило само действие; улика указывает только на этот факт.
+const factSchema = obj({mode: oneOf(['said', 'visible', 'covert']), quote: str(5000, 1), proposition: propositionSchema,
+  traces: obj({strength: num(0.05, 0.9), difficulty: num(0, 1), description: str(1000)}, ['strength', 'difficulty'])}, ['mode', 'quote', 'proposition']);
 const conditionSchema = obj({kind: oneOf(CODE_CONDITIONS), phrase: str(200, 1), n: int(1, 1e6)}, ['kind']);
 const scopeSchema = {type: 'string', maxLength: 120, pattern: '^(global|universe:[A-Za-z0-9_.:-]+)$'};
 
 /** Описание инструментов: имя, право, схема, запись или чтение. MCP строится из этого же списка. */
 export const TOOLS = [
   ['list_universes', 'read.public', obj({}), false, 'Список доступных вселенных.'],
-  ['create_universe', 'universe.create', obj({...op, ...uni, title: str(200, 1), mode: oneOf(['standard', 'strict'])}, ['operation_id', 'universe_id', 'title', 'mode']), true,
-    'Создать вселенную. strict — повествование публикуется только после проверки независимым контролёром через шлюз.'],
+  ['create_universe', 'universe.create', obj({...op, ...uni, title: str(200, 1), mode: oneOf(['standard', 'strict']), profile: oneOf(['engine', 'lite']),
+    calendar: obj({start: str(16, 16)}, ['start']), sandbox: bool, genre: str(200)}, ['operation_id', 'universe_id', 'title', 'mode']), true,
+    'Создать вселенную. strict — повествование публикуется только после проверки независимым контролёром через шлюз. profile=lite — «Живой мир Lite» (конституция, календарь, оформление ответа); sandbox — изолированная тестовая вселенная.'],
   ['upsert_character', 'character.manage', obj({...op, ...uni, ...rev, character: characterSchema}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
     'Создать или изменить персонажа. Для NPC обязательна полная индивидуальная личность.'],
   ['set_character_status', 'character.manage', obj({...op, ...uni, ...rev, character_id: id, status: oneOf(['alive', 'unconscious', 'dead']), reason: str(1000, 1)},
@@ -104,7 +115,8 @@ export const TOOLS = [
   ['reject_rule', 'rules.manage', obj({...op, rule_id: id, version: int(1, 1e6), reason: str(2000)}, ['operation_id', 'rule_id', 'version']), true, 'Отклонить интерпретацию версии правила.'],
   ['edit_rule', 'rules.manage', obj({...op, rule_id: id, text: str(50000, 1), priority: int(1, 100)}, ['operation_id', 'rule_id', 'text']), true, 'Новая версия правила (требует утверждения; прежняя действует до него).'],
   ['set_rule_status', 'rules.manage', obj({...op, rule_id: id, action: oneOf(['disable', 'enable', 'archive', 'restore']), reason: str(2000)}, ['operation_id', 'rule_id', 'action']), true,
-    'Отключить, включить, архивировать или восстановить правило. Только владелец.']
+    'Отключить, включить, архивировать или восстановить правило. Только владелец.'],
+  ...liteToolDefs({sceneSchema})
 ].map(([name, cap, schema, write, description]) => deepFreeze({name, cap, schema, write, description}));
 Object.freeze(TOOLS);
 const TOOL_MAP = new Map(TOOLS.map(t => [t.name, t]));
@@ -113,6 +125,15 @@ export class SocialEngine {
   constructor({store}) {
     this.store = store;
     this.rules = new RuleRegistry(store);
+    this.constitution = new ConstitutionStore(store);
+    this.rules.constitution = this.constitution;
+  }
+  capsOf(principal) { return CAPS[principal.role] ?? []; }
+  /** Доступ к вселенной: список, «*» или «sandbox» (только изолированные тестовые вселенные). */
+  canSee(principal, universeId) {
+    if (principal.universes === '*') return true;
+    if (principal.universes === 'sandbox') return !!this.store.universe(universeId)?.state.sandbox;
+    return Array.isArray(principal.universes) && principal.universes.includes(universeId);
   }
   static open(path, opts) { return new SocialEngine({store: new Store(path, opts)}); }
   close() { this.store.close(); }
@@ -156,7 +177,7 @@ export class SocialEngine {
   requireAccess(principal, universeId, action) {
     const u = this.store.universe(universeId);
     if (!u) fail('UNIVERSE_NOT_FOUND', `Вселенная ${universeId} не найдена.`);
-    if (principal.universes !== '*' && !principal.universes.includes(universeId)) this.deny(principal, action, 'нет доступа к вселенной', universeId);
+    if (!this.canSee(principal, universeId)) this.deny(principal, action, 'нет доступа к вселенной', universeId);
     return u;
   }
   idempotent(principal, name, input, fn) {
@@ -189,7 +210,7 @@ export class SocialEngine {
     return {...result, revision};
   }
   owns(principal, universeId) {
-    return principal.role === 'owner' && (principal.universes === '*' || principal.universes.includes(universeId));
+    return principal.role === 'owner' && this.canSee(principal, universeId);
   }
   noPendingTurn(state) {
     if (state.pending_turn) fail('TURN_PENDING', `Сначала завершите ход ${state.pending_turn}.`, {technical: true, details: {pending_turn: state.pending_turn}});
@@ -197,13 +218,22 @@ export class SocialEngine {
 
   // ---------- Вселенные и персонажи ----------
   t_list_universes(principal) {
-    return {universes: this.store.universeIds().filter(u => principal.universes === '*' || principal.universes.includes(u))
-      .map(id => { const u = this.store.universe(id); return {id, title: u.state.title, mode: u.state.mode, revision: u.revision}; })};
+    return {universes: this.store.universeIds().filter(u => this.canSee(principal, u))
+      .map(id => { const u = this.store.universe(id); return {id, title: u.state.title, mode: u.state.mode, revision: u.revision,
+        ...(u.state.profile ? {profile: u.state.profile, sandbox: !!u.state.sandbox} : {})}; })};
   }
   t_create_universe(principal, input) {
     if (this.store.universe(input.universe_id)) fail('UNIVERSE_EXISTS', 'Вселенная с таким id уже существует.');
-    const state = reduce({}, {type: 'universe_created', payload: {id: input.universe_id, title: input.title, mode: input.mode, owner: principal.id, created_at: nowIso()}});
-    const payload = {id: state.id, title: state.title, mode: state.mode, owner: state.owner, created_at: state.created_at};
+    const lite = input.profile === 'lite';
+    const sandbox = principal.universes === 'sandbox' || !!input.sandbox;
+    if (principal.universes === 'sandbox' && input.sandbox === false) this.deny(principal, 'create_universe', 'тестовый токен создаёт только изолированные вселенные');
+    if (!lite && (input.calendar || input.genre)) fail('INVALID_INPUT', 'calendar и genre относятся к профилю lite.');
+    if (lite && !input.calendar) fail('INVALID_INPUT', 'Для профиля lite нужен calendar.start (ГГГГ-ММ-ДДTЧЧ:ММ).');
+    if (lite) parseStart(input.calendar.start);
+    const constitution = lite ? (this.constitution.ref() ?? fail('CONSTITUTION_NOT_ADOPTED', 'Режим «Живой мир Lite» требует принятой автором конституции.')) : null;
+    const payload = {id: input.universe_id, title: input.title, mode: input.mode, owner: principal.id, created_at: nowIso(),
+      ...(lite ? {profile: 'lite', calendar: {start: input.calendar.start}, genre: input.genre ?? '', constitution} : {}), ...(sandbox ? {sandbox: true} : {})};
+    const state = reduce({}, {type: 'universe_created', payload});
     const revision = this.store.append(input.universe_id, {expectedRevision: 0, events: [{type: 'universe_created', payload}], state, stateHash: hashOf(state), principal, owner: principal.id});
     this.store.grantUniverse(principal.id, input.universe_id);
     return {universe_id: input.universe_id, revision};
@@ -230,7 +260,13 @@ export class SocialEngine {
       for (const p of input.scene.present) if (!state.characters[p.id]) fail('UNKNOWN_CHARACTER', `Персонаж ${p.id} не найден.`);
       if (new Set(input.scene.present.map(p => p.id)).size !== input.scene.present.length) fail('INVALID_INPUT', 'Персонаж указан дважды.');
       const changed = input.scene.id !== state.scene.id;
-      emit('scene_set', {scene: {title: '', tags: [], ...input.scene}});
+      let scene = {title: '', tags: [], ...input.scene};
+      if (this.isLite(state)) {
+        if (!scene.location) fail('INVALID_INPUT', 'В «Живом мире Lite» сцена обязана называть место (location): оно входит в обязательную строку оформления.');
+        // Место и время наблюдений по умолчанию берутся из сцены и игрового календаря, а не придумываются.
+        scene = {...scene, place: scene.place ?? scene.location, time_slot: scene.time_slot ?? gameTime(state).slot};
+      } else if (scene.location) fail('INVALID_INPUT', 'location относится к профилю lite.');
+      emit('scene_set', {scene});
       // Присутствие в сцене — наблюдение: кто где был в какое время (если сцена указывает место и время).
       const sc = state.scene;
       if (sc.place && sc.time_slot) {
@@ -265,6 +301,7 @@ export class SocialEngine {
       recent_turns: s.turn_order.slice(-5).map(t => s.turns[t]).filter(t => t.status === 'committed').map(t => ({turn_id: t.turn_id, player_text: t.player_text, narration: t.final.narration})),
       ...(full ? {active_intentions: s.intentions.filter(i => i.status === 'active' && i.disclosure !== 'hidden' && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about))),
         encounter_briefs: this.encounterBriefs(s)} : {}),
+      ...(this.isLite(s) ? this.liteContext(s, full) : {}),
       protocol: [
         '1. submit_action: исходный текст игрока дословно + акты с дословными цитатами.',
         '2. Сервер рассчитывает реакции NPC и запечатывает их; изменить их нельзя.',
@@ -352,12 +389,18 @@ export class SocialEngine {
       if (actor.kind === 'npc' && !['narrator', 'owner', 'server'].includes(principal.role)) this.deny(principal, 'submit_action', 'действия NPC задаёт только рассказчик', input.actor_id);
       this.noPendingTurn(state);
       const facts = input.facts ?? [];
-      this.validateInterpretation(state, input.actor_id, input.player_text, input.acts, facts);
-      for (const extra of input.extra_speech ?? []) if (!normalizeText(input.player_text).includes(normalizeText(extra))) fail('QUOTE_NOT_IN_SOURCE', 'Дополнительная реплика не найдена в исходном тексте.');
-      const speech = [...new Set([...extractSpeech(input.player_text), ...(input.extra_speech ?? [])])];
+      const lite = this.isLite(state);
+      if (!lite && facts.some(f => f.traces)) fail('INVALID_INPUT', 'traces поддерживаются в профиле lite.');
+      // Lite: внеигровые пометки ((…)), OOC: … не являются действиями персонажа и не попадают в его речь.
+      const {ic, ooc} = lite ? stripOoc(input.player_text) : {ic: input.player_text, ooc: []};
+      if (lite && !ic.trim()) fail('OOC_ONLY', 'Сообщение целиком внеигровое: это не ход персонажа. Ответьте вне игры, ход не записывается.');
+      this.validateInterpretation(state, input.actor_id, ic, input.acts, facts);
+      for (const extra of input.extra_speech ?? []) if (!normalizeText(ic).includes(normalizeText(extra))) fail('QUOTE_NOT_IN_SOURCE', 'Дополнительная реплика не найдена в исходном тексте.');
+      const speech = [...new Set([...extractSpeech(ic), ...(input.extra_speech ?? [])])];
       const {ruleset, rules} = this.rules.active(input.universe_id); // загружается из базы для каждого хода
       emit('turn_action_recorded', {turn_id: input.turn_id, actor: input.actor_id, player_text: input.player_text, speech,
-        submitted_by: {id: principal.id, role: principal.role}, ruleset, rules});
+        submitted_by: {id: principal.id, role: principal.role}, ruleset, rules,
+        ...(lite ? {ooc, constitution: this.constitution.ref()} : {})});
       const strict = state.mode === 'strict';
       emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, facts, by: principal.id, needs_review: strict});
       if (!strict) this.resolve(state, emit, input.turn_id);
@@ -370,9 +413,11 @@ export class SocialEngine {
     const consequences = resolveTurn({state, turnId, actorId: t.actor, acts: t.acts, seed: this.store.seed(state.id)});
     // Скрытая часть: что услышали и увидели присутствующие NPC, их сопоставления и гипотезы.
     const mind = new Mind(state);
-    const worldFacts = [];
+    const worldFacts = [], traces = [];
     const actorPresence = state.scene.present.find(p => p.id === t.actor);
     for (const f of t.facts) {
+      if (f.traces) traces.push({id: `${turnId}:trace${traces.length + 1}`, indicates: f.proposition, strength: f.traces.strength, difficulty: f.traces.difficulty,
+        place: state.scene.place ?? state.scene.location, description: f.traces.description ?? '', source: 'turn:' + turnId, added_turn_seq: state.turn_seq, added_tick: state.clock.tick_seq});
       if (f.mode === 'covert') { worldFacts.push({id: `${turnId}:f${worldFacts.length + 1}`, proposition: f.proposition, source: 'turn:' + turnId}); continue; }
       for (const pres of state.scene.present) {
         if (pres.id === t.actor) continue;
@@ -391,6 +436,8 @@ export class SocialEngine {
     consequences.hidden = mind.consequences({world_facts: worldFacts});
     consequences.hash = hashOf({...consequences, hash: undefined});
     emit('turn_resolved', {turn_id: turnId, consequences});
+    // Следы действия (Lite): объективная улика на месте сцены, указывающая только на сам факт действия.
+    for (const item of traces) emit('world_fact_added', {kind: 'evidence', item});
   }
   sealedView(t) {
     return {consequences: {hash: t.consequences.hash, reactions: t.consequences.reactions,
@@ -435,14 +482,22 @@ export class SocialEngine {
   }
   checklistFor(t) {
     return [...engineChecklist(t.consequences), ...t.rules.filter(r => r.category === 'llm' && !r.overridden_by)
-      .map(r => ({id: `rule:${r.id}@${r.version}`, rule_id: r.id, kind: 'rule', question: r.llm_question}))];
+      .map(r => ({id: `rule:${r.id}@${r.version}`, rule_id: r.id, kind: 'rule', question: r.llm_question})),
+    ...(t.constitution ? controllerChecklist(this.constitution.at(t.constitution.version)) : [])];
   }
   evaluateNarration(state, t, narration, reactionSpans) {
     const invariants = checkReactionSpans({narration, consequences: t.consequences, reaction_spans: reactionSpans, characters: state.characters});
     const rules = this.rules.evaluate({rules: t.rules}, {narration, speech: t.speech});
     const violations = [...invariants.map(v => ({...v, checked_by: 'code'})), ...rules.violations];
+    let constitution = {};
+    if (t.constitution) {
+      const c = this.constitution.at(t.constitution.version);
+      const recent = state.turn_order.map(x => state.turns[x]).filter(x => x.status === 'committed').slice(-3).map(x => x.final.narration);
+      violations.push(...checkPresentation({narration, state, turn: t, constitution: c, recent}));
+      constitution = {constitution: t.constitution, constitution_unverified: this.constitutionUnverified(c)};
+    }
     return {passed: violations.length === 0, violations, rules_passed: rules.passed, llm_checklist: this.checklistFor(t),
-      artistic_unverified: rules.artistic_unverified, skipped: rules.skipped, ruleset: t.ruleset};
+      artistic_unverified: rules.artistic_unverified, skipped: rules.skipped, ruleset: t.ruleset, ...constitution};
   }
   t_submit_narration(principal, input) {
     return this.mutate(principal, input, (state, emit) => {
@@ -463,6 +518,7 @@ export class SocialEngine {
       return {turn_id: input.turn_id, attempt, passed: result.passed, committed, violations: result.violations,
         llm_checklist: result.llm_checklist, artistic_unverified: result.artistic_unverified,
         ...(result.passed ? {} : {next: 'Исправьте указанные фрагменты и отправьте новую попытку, либо commit_turn с fallback=true.'}),
+        ...(result.constitution_unverified ? {constitution_unverified: result.constitution_unverified} : {}),
         ...(committed && state.mode !== 'strict' && result.llm_checklist.length ? {warning: 'Пункты для независимой модели не проверены: в обычном режиме MCP это не гарантирует их исполнения.'} : {})};
     });
   }
@@ -493,7 +549,7 @@ export class SocialEngine {
       if (t.status === 'committed') fail('ALREADY_COMMITTED', 'Ход уже сохранён.');
       if (t.status !== 'resolved') fail('INVALID_STATE', `Ход в статусе ${t.status}: последствия ещё не рассчитаны.`);
       if (input.fallback) {
-        const fb = fallbackNarration({turn: t, characters: state.characters});
+        const fb = t.constitution ? liteFallback({turn: t, state}) : fallbackNarration({turn: t, characters: state.characters});
         const result = this.evaluateNarration(state, t, fb.narration, fb.reaction_spans);
         const attempt = t.attempts.length + 1;
         emit('narration_checked', {turn_id: t.turn_id, attempt, narration: fb.narration, reaction_spans: fb.reaction_spans,
@@ -529,15 +585,18 @@ export class SocialEngine {
     return this.mutate(principal, input, (state, emit) => {
       this.noPendingTurn(state);
       const consequences = advanceTime({state, hours: input.hours, seed: this.store.seed(state.id)});
-      emit('time_advanced', {hours: input.hours, consequences});
+      // Lite: самостоятельная социальная жизнь NPC за прошедшее время (без маршрутов и физики).
+      const life = this.isLite(state) ? socialLife({state, hours: input.hours, seed: this.store.seed(state.id)}) : null;
+      emit('time_advanced', {hours: input.hours, consequences, ...(life ? {life} : {})});
       const cognition = cognitionTick({state, hours: input.hours, seed: this.store.seed(state.id), tick: state.clock.tick_seq});
       emit('cognition_updated', {consequences: cognition});
-      const base = {hours: input.hours, social_hours: state.clock.social_hours};
+      const base = {hours: input.hours, social_hours: state.clock.social_hours, ...(this.isLite(state) ? {game_time: gameTime(state)} : {})};
       // Отчёт о прошедшем времени не раскрывает скрытую деятельность NPC тем, кто её не должен видеть.
-      if (!CAPS[principal.role].includes('read.hidden')) return {...base, note: 'NPC жили своей жизнью; подробности скрыты до появления игрового основания.'};
+      if (!CAPS[principal.role].includes('read.hidden')) return {...base, note: 'NPC жили своей жизнью; подробности скрыты до появления игрового основания.',
+        ...(life ? {incoming_contacts: this.liteContext(state, true).incoming_contacts} : {})};
       return {...base, social_events: consequences.social_events, intentions_done: consequences.intentions_done,
         decisions_created: [...consequences.decisions_created, ...cognition.decisions_created], knowledge_added: consequences.knowledge.length,
-        cognition_log: cognition.cognition.log};
+        cognition_log: cognition.cognition.log, ...(life ? {life: {periods: life.periods, events: life.social_events, bonds: life.bonds}} : {})};
     });
   }
 
@@ -632,11 +691,11 @@ export class SocialEngine {
   t_get_active_rules(principal, input) { return this.rules.active(input.universe_id); }
   t_list_rules(principal, input) {
     const all = this.rules.list({scope: input.scope, includeInactive: input.include_inactive});
-    return {rules: all.filter(r => r.scope === 'global' || principal.universes === '*' || principal.universes.includes(r.scope.slice(9)))};
+    return {rules: all.filter(r => r.scope === 'global' || this.canSee(principal, r.scope.slice(9)))};
   }
   visibleRule(principal, ruleId) {
     const r = this.rules.rule(ruleId);
-    if (r.scope !== 'global' && principal.universes !== '*' && !principal.universes.includes(r.scope.slice(9))) fail('RULE_NOT_FOUND', `Правило ${ruleId} не найдено.`);
+    if (r.scope !== 'global' && !this.canSee(principal, r.scope.slice(9))) fail('RULE_NOT_FOUND', `Правило ${ruleId} не найдено.`);
     return r;
   }
   t_get_rule(principal, input) { this.visibleRule(principal, input.rule_id); return this.rules.history(input.rule_id); }
@@ -667,5 +726,12 @@ export class SocialEngine {
     return this.rules.setStatus({principal, ruleId: input.rule_id, action: input.action, reason: input.reason});
   }
 }
+
+Object.assign(SocialEngine.prototype, liteHandlers, {
+  /** Статьи, исполнение которых в этом ходе не проверено ни кодом, ни контролёром (честная пометка для обычного режима). */
+  constitutionUnverified(c) {
+    return constitutionUnverifiedList(c);
+  }
+});
 
 export {EngineError, activeDecisions};

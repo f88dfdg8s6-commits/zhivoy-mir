@@ -6,16 +6,24 @@
 Цель: реакции NPC определяются личностью, историей, обстоятельствами и доступной информацией, а не желанием
 языковой модели развлечь игрока. Игрок может совершать настоящие, в том числе непоправимые, социальные ошибки.
 
+## «Живой мир Lite»: игра в обычном ChatGPT
+
+Профиль вселенной `lite` — социальная часть «Живого мира» без World Engine: физический мир и прозу ведёт рассказчик,
+Social Engine рассчитывает реакции, память, отношения, жизнь NPC между ходами, слухи, подозрения и расследования,
+Rule Engine исполняет проверяемую часть конституции (30 статей автора, дословно), остальное — обязательная инструкция
+рассказчику с честно указанным уровнем исполнения. Развёртывание и подключение — [docs/CHATGPT_SETUP.md](docs/CHATGPT_SETUP.md),
+статьи и уровни — [docs/CONSTITUTION.md](docs/CONSTITUTION.md).
+
 ## Быстрый старт
 
 ```bash
 cd social-engine
-npm test                     # 83 автоматических теста
-npm run mutation             # мутационные испытания: 56 намеренных ошибок, каждая должна быть поймана
+npm test                     # 110 автоматических тестов
+npm run mutation             # мутационные испытания: 74 намеренных ошибок, каждая должна быть поймана
 npm run demo:persistence     # два отдельных процесса работают с одной базой: последствия сохраняются
 
 # Рабочая база и токены
-node bin/social-engine.js init --db data/se.db                       # токен владельца (показывается один раз)
+node bin/social-engine.js init --db data/se.db                       # токены владельца и автора; принятие конституции
 node bin/social-engine.js token --db data/se.db --role narrator      # токен рассказчика для чата
 node bin/social-engine.js token --db data/se.db --role controller    # независимый контролёр
 SOCIAL_ENGINE_TOKEN=<владелец> node bin/social-engine.js load-scenario --db data/se.db --file scenarios/fighter.json
@@ -51,6 +59,15 @@ src/
   turn/fallback.js     серверное резервное повествование (игрок не блокируется)
   mcp/server.js        MCP JSON-RPC 2.0 по HTTP и stdio
   gateway.js           строгий шлюз: публикация только проверенного текста
+  constitution/text.js  разбор авторского текста конституции на статьи без потерь
+  constitution/store.js версии конституции (только автор), противоречия правил владельцев статьям
+  lite/tools.js        инструменты Lite: конституция, импорт, канон, сводка для нового чата, «перепиши», обращения NPC
+  lite/presentation.js проверка оформления ответа (статьи 25, 26, 30, 5, 24) и резервный текст
+  lite/life.js         социальная жизнь NPC между ходами: знакомства, ссоры, пары, ревность, обращения к игроку
+  lite/calendar.js     игровая дата и время из календаря вселенной
+  lite/ooc.js          внеигровые пометки игрока
+constitution/          living-world.txt (текст автора), enforcement.json (реестр исполнения), render-doc.mjs
+deploy/                Dockerfile, docker-compose (Caddy с автоматическим TLS, резервные копии), Caddyfile
 ```
 
 ### Разделение стадий хода
@@ -108,6 +125,8 @@ src/
 
 ## Документы
 
+- [docs/CHATGPT_SETUP.md](docs/CHATGPT_SETUP.md) — «Живой мир Lite»: HTTPS, роли, импорт, подключение к ChatGPT, резервные копии.
+- [docs/CONSTITUTION.md](docs/CONSTITUTION.md) — 30 статей дословно; по каждой: исполнитель, код, контролёр, рассказчик, тесты, мутанты, ограничения.
 - [docs/MCP.md](docs/MCP.md) — инструменты, протокол хода, подключение к ChatGPT, ограничения, строгий шлюз.
 - [docs/RULE_ENGINE.md](docs/RULE_ENGINE.md) — правила владельца: загрузка, классификация, утверждение, версии.
 - [docs/COGNITION.md](docs/COGNITION.md) — подозрения, гипотезы и расследования NPC; код против языковой модели.

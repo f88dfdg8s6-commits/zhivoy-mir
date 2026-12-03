@@ -114,3 +114,24 @@ ChatGPT подключается к удалённому MCP-серверу по
 Шлюз подключается программно: `createHttpServer(engine, {gateway: new StrictGateway({...})})`; команда `serve`
 запускает только MCP. Адаптеры моделей — асинхронные функции (см. комментарий в начале `src/gateway.js`).
 В репозитории есть только тестовые адаптеры: подключение к конкретному API моделей не проверялось.
+
+## Инструменты «Живого мира Lite» и конституции
+
+| Инструмент | Право | Кто | Назначение |
+|---|---|---|---|
+| `get_constitution` | `rules.read` | все, кроме игрока без прав | полный текст статей, версия, хеш, уровень исполнения |
+| `get_constitution_coverage` | `rules.read` | | исполнитель, код, контролёр, рассказчик, тесты, мутанты, ограничения |
+| `get_constitution_history` | `rules.read` | | версии и подписанный журнал поправок |
+| `propose_constitution`, `approve_constitution` | `constitution.amend` | только автор | поправка: полный текст, утверждение по хешу; противоречащие правила приостанавливаются |
+| `import_universe` | `universe.create` | владелец | вселенная Lite из канона, персонажей и отношений; при неполноте — `IMPORT_INCOMPLETE` |
+| `get_game_brief` | `read.public` | | возобновление в новом чате |
+| `record_canon` | `turn.narrate` | рассказчик | канон из сохранённого хода, с цитатой |
+| `amend_canon` | `canon.amend` | владелец | авторская правка канона с историей |
+| `get_canon` | `read.public` | | факты, предположения (чьи), неизвестное |
+| `rewrite_narration` | `turn.narrate` | рассказчик | «перепиши» последнего хода без изменения последствий и времени |
+| `mark_contact` | `turn.narrate` | рассказчик | обращение NPC к игроку показано или потеряло смысл |
+
+`create_universe` принимает `profile: "lite"`, `calendar.start`, `genre`, `sandbox`. В Lite `set_scene` требует `location`,
+`get_turn_context` добавляет `game_time`, `presentation` (заголовок и строка даты), `constitution`, `incoming_contacts`,
+`present_bonds`, `canon_recent`, а `submit_narration` возвращает `constitution_unverified` — статьи, которые в этом ходе
+никто не проверил. Подключение к ChatGPT — [CHATGPT_SETUP.md](CHATGPT_SETUP.md).

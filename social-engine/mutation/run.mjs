@@ -65,11 +65,17 @@ export const MUTANTS = [
   ['Пересмотр убеждения отменяет решения', 'src/cognition/mind.js', "this.log({type: 'belief_revised', npc: npcId, hypothesis: h.id, from});",
     "this.log({type: 'belief_revised', npc: npcId, hypothesis: h.id, from}); for (const d of this.state.decisions) if (d.basis === 'investigation:' + h.id) d.status = 'revoked';"],
   ['Происхождение не восстанавливается из журнала', 'src/cognition/mind.js', "for (const key of ['memories', 'roots', 'hypotheses']) Object.assign(cg.provenance[key], patch.provenance?.[key] ?? {});", ''],
+  // Смена позиции информатора.
+  ['Возврат информатора к прежнему показанию игнорируется', 'src/cognition/mind.js', 'const changed = !!last && propKey(last.claim) !== key && same.some(m => m.source === source);', 'const changed = false;'],
+  ['Последней позицией считается первое показание', 'src/cognition/mind.js', 'const last = stance.at(-1);', 'const last = stance[0];'],
+  ['Колеблющемуся информатору доверяют как прежде', 'src/cognition/mind.js', 'const factor = round(INCONSISTENT ** (switches - 1), 6);', 'const factor = 1;'],
+  ['Смена позиции создаёт новый независимый источник', 'src/cognition/mind.js', '    if (changed) {\n',
+    "    if (changed) {\n      this.work.provenance.memories[id].roots = ['claim:' + source + ':' + id]; this.work.provenance.roots['claim:' + source + ':' + id] = {kind: 'claim', agent: source + '#' + id};\n"],
   ['Персонаж «знает» глубину цепочки собеседника', 'src/cognition/mind.js', "informant_basis: informantBasis,", "informant_basis: chain.length > 1 ? 'chain:' + chain.join('>') : informantBasis,"]
 ];
 
 function runTests(dir) {
-  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', ...['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'artistic'].map(f => `test/${f}.test.mjs`)],
+  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', ...['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic'].map(f => `test/${f}.test.mjs`)],
     {cwd: dir, encoding: 'utf8', timeout: 300000});
   const pass = Number(r.stdout.match(/# pass (\d+)/)?.[1] ?? 0), fail = Number(r.stdout.match(/# fail (\d+)/)?.[1] ?? 0);
   return {ok: r.status === 0, pass, fail};

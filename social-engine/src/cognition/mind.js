@@ -19,6 +19,7 @@ export {emptyCognition};
 export const FIRSTHAND_ROOTS = new Set(['observation', 'evidence']);
 const OWN_KINDS = new Set(['observation', 'evidence']);
 const REFUTE_AT = 0.12, REOPEN_AT = 0.4;
+const INCONSISTENT = 0.5; // множитель недоверия к колеблющемуся информатору; равен множителю пересмотра в discredit
 
 export function normalizeCognition(c) {
   const out = c ? structuredClone(c) : emptyCognition();
@@ -43,6 +44,7 @@ export class Mind {
   }
   next(prefix) { return `${prefix}${++this.work.counters[prefix]}`; }
   cog(npcId) { return this.state.characters[npcId]?.personality?.cognition; }
+  isInformant(source) { return source !== 'self' && !String(source).startsWith('evidence:'); }
   memoriesOf(npc) { return this.work.memories.filter(m => m.npc === npc); }
   memory(id) { return this.work.memories.find(m => m.id === id); }
   hypothesesOf(npc, status) { return this.work.hypotheses.filter(h => h.npc === npc && (!status || h.status === status)); }
@@ -86,8 +88,16 @@ export class Mind {
     const r = round(clamp(reliability + (credulity - 0.5) * 0.2, 0.02, 0.98), 3);
     const key = propKey(claim);
     const same = this.memoriesOf(npcId).filter(m => propKey(m.claim) === key);
-    const dup = same.find(m => m.source === source);
-    if (dup) return dup;
+    // Позиция информатора по этому вопросу: его прежние высказывания, совпадающие с утверждением или противоречащие ему.
+    const stance = this.isInformant(source)
+      ? this.memoriesOf(npcId).filter(m => m.source === source && (propKey(m.claim) === key || contradicts(m.claim, claim))) : [];
+    const last = stance.at(-1);
+    const changed = !!last && propKey(last.claim) !== key && same.some(m => m.source === source);
+    if (!changed) {
+      // Повторение неизменившегося сведения: новой записи и новой силы нет.
+      const dup = same.findLast(m => m.source === source);
+      if (dup) return dup;
+    }
     // Круговая передача: сведение уже проходило через этого персонажа — это эхо, а не новый источник.
     if (chain.includes(npcId)) {
       const own = same[0];
@@ -96,7 +106,8 @@ export class Mind {
       return own ?? null;
     }
     // Повтор: те же первоисточники уже известны персонажу — новой доказательной силы нет.
-    if (roots) {
+    // Возврат информатора к прежнему утверждению — не повтор, а новое изменение позиции: оно записывается отдельно.
+    if (roots && !changed) {
       const covering = same.find(m => roots.every(x => this.prov(m.id).roots.includes(x)));
       if (covering) {
         if (source !== covering.source && !covering.also_heard_from.includes(source)) covering.also_heard_from.push(source);
@@ -116,6 +127,15 @@ export class Mind {
     const m = {id, npc: npcId, kind, claim, source, informant_basis: informantBasis,
       at: {turn_seq: this.state.turn_seq, tick: this.tick, social_hours: this.state.clock.social_hours, scene_id: s.id, place: s.place ?? null, slot: s.time_slot ?? null},
       circumstances, reliability: r, base_reliability: r, notes: [], also_heard_from: []};
+    if (changed) {
+      // Число смен позиции этого информатора по вопросу, включая нынешнюю. Одна смена — честная поправка;
+      // возврат к прежнему и дальнейшие колебания снижают доверие к его словам (тот же множитель, что при пересмотре).
+      const switches = [...stance, m].reduce((n, x, i, a) => n + (i && propKey(x.claim) !== propKey(a[i - 1].claim) ? 1 : 0), 0);
+      const factor = round(INCONSISTENT ** (switches - 1), 6);
+      m.reliability = m.base_reliability = round(m.reliability * factor, 3);
+      m.notes.push({tick: this.tick, note: `${source} снова утверждает то, от чего отказывался(лась): смена позиции №${switches}`, factor});
+      this.log({type: 'position_changed', npc: npcId, source, memory: id, previous: stance.map(x => x.id), switches});
+    }
     this.work.memories.push(m);
     this.ingest(npcId, m);
     return m;

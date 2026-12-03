@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {op, rev} from './helpers.mjs';
 import {advance, importLite, liteScenario, liteSetup, scene} from './lite-helpers.mjs';
 import {socialLife} from '../src/lite/life.js';
+import {relation} from '../src/social/state.js';
 
 const state = (ctx, u) => ctx.engine.store.universe(u).state;
 const npcEvents = (st, kind) => st.social_log.filter(s => s.kind === kind);
@@ -123,4 +124,20 @@ test('жизнь NPC воспроизводима и не стирает оби�
   const after = state(ctx, u);
   // Давняя обида Кирилла на Тимура не исчезает сама собой.
   assert.ok(after.relations.kirill.timur.resentment >= 25);
+});
+
+test('пара складывается только при взаимности: безответная влюблённость остаётся безответной', () => {
+  const ctx = liteSetup();
+  const u = importLite(ctx);
+  const st = structuredClone(state(ctx, u));
+  const full = (npc, subject, over) => ({...relation(st, npc, subject), ...over});
+  // Алла давно и сильно влюблена в Глеба; Глеб к ней тепло относится, но влечения нет и ориентация этому не способствует.
+  st.relations.alla = {...st.relations.alla, gleb: full('alla', 'gleb', {attraction: 95, sympathy: 95, trust: 90})};
+  st.relations.gleb = {...st.relations.gleb, alla: full('gleb', 'alla', {attraction: 0, sympathy: 95, trust: 90})};
+  st.characters.gleb = {...st.characters.gleb, personality: {...st.characters.gleb.personality, social: {...st.characters.gleb.personality.social, interested_in: []}}};
+  const life = socialLife({state: st, hours: 24 * 30, seed: ctx.engine.store.seed(u)});
+  assert.ok(!life.bonds.some(b => [b.a, b.b].includes('alla') && [b.a, b.b].includes('gleb')), 'безответное чувство не превращается в пару');
+  assert.ok(!life.social_events.some(e => e.kind === 'npc_couple' && [e.from, e.to].includes('gleb') && [e.from, e.to].includes('alla')));
+  // Влечение Глеба к Алле не появляется без интереса с его стороны.
+  assert.ok(!life.relation_deltas.some(d => d.npc === 'gleb' && d.subject === 'alla' && (d.delta.attraction ?? 0) > 0));
 });

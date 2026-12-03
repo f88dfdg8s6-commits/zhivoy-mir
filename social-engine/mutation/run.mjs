@@ -19,7 +19,7 @@ function runTests(dir) {
 }
 function copy() {
   const dir = mkdtempSync(join(tmpdir(), 'social-mutant-'));
-  for (const d of ['src', 'test', 'scenarios', 'bin', 'demo', 'constitution', 'mutation', 'examples', 'package.json']) cpSync(join(root, d), join(dir, d), {recursive: true});
+  for (const d of ['src', 'test', 'scenarios', 'bin', 'demo', 'constitution', 'mutation', 'examples', 'docs', 'package.json']) cpSync(join(root, d), join(dir, d), {recursive: true});
   return dir;
 }
 

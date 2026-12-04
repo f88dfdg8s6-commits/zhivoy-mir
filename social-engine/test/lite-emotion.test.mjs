@@ -101,6 +101,10 @@ test('4.2I один NPC первым идёт на примирение, дру�
   const kirillLike = runs(strict, 21, 16);
   assert.ok(alla.some(l => d(l, 'player', 'resentment') < 0), 'отходчивая смягчается');
   assert.ok(alla.some(l => l.intentions.some(i => i.npc === 'alla' && i.mode === 'reconcile')), 'и может сделать первый шаг');
+  for (const l of alla) {
+    assert.ok(!l.relation_deltas.some(r => r.npc === 'player'), 'игрок не прощает «сам собой»: исход решает игрок');
+    assert.ok(!l.bonds.some(b => [b.a, b.b].includes('player')));
+  }
   for (const l of kirillLike) {
     assert.ok(d(l, 'player', 'resentment') >= 0, 'злопамятная не смягчается');
     assert.ok(!l.intentions.some(i => i.mode === 'reconcile'), 'и не мирится первой');

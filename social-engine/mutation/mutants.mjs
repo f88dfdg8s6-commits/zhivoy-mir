@@ -102,7 +102,8 @@ export const MUTANTS = [
   ["v3: случайное округление числа периодов вместо накопления", "src/lite/time.js", "const end = t + Math.round(hours * 60);", "const end = t + Math.max(0, Math.round(hours / 8 + Math.random() - 0.5)) * 480;"],
   ["v3: seed жизни от номера вызова, а не периода", "src/lite/time.js", "const life = lifePeriod({state, seed, period: k, weight});", "const life = lifePeriod({state, seed: `${seed}:call:${processed.length}`, period: k, weight});"],
   ["v3: потеря истории встреч за сутки", "src/lite/time.js", "L.day.met = [...new Set([...L.day.met, ...s.met])].sort();", "L.day.met = [...s.met].sort();"],
-  ["v3: повторная обработка периодов (курсор не сохраняется между вызовами)", "src/lite/time.js", "  let t = nowMinute(state);\n", "  state.life.cursor = Math.floor(state.life.accounted_from / PERIOD_MINUTES);\n  let t = nowMinute(state);\n"],
+  // Курсор после перезапуска или нового вызова откатывается на период назад: последний период обрабатывается повторно.
+  ["v3: повторная обработка периодов (курсор откатывается при новом вызове)", "src/lite/time.js", "  let t = nowMinute(state);\n", "  if (state.life.periods_processed) state.life.cursor -= 1;\n  let t = nowMinute(state);\n"],
   ["v3: время сверх предела отбрасывается", "src/lite/time.js", "const end = t + Math.round(hours * 60);", "const end = t + Math.round(Math.min(hours, 24 * 30) * 60);"],
   ["v3: Lite-отчёт о времени раскрывает деятельность NPC рассказчику", "src/engine.js", "    if (!CAPS[principal.role].includes('read.hidden')) return {...base, note: 'NPC жили своей жизнью; подробности скрыты до появления игрового основания.',\n      incoming_contacts:", "    if (false) return {...base, note: '',\n      incoming_contacts:"],
   // ---------- v3: переосмысление чувств ----------

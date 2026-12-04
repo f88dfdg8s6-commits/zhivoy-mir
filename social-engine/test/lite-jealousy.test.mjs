@@ -7,7 +7,8 @@ import {advance, importLite, liteScenario, liteSetup, scene} from './lite-helper
 import {socialLife} from '../src/lite/life.js';
 import {advanceTime} from '../src/social/tick.js';
 import {Mind, applyCognition} from '../src/cognition/mind.js';
-import {applyConsequences} from '../src/social/resolve.js';
+import {advanceLite, summarize} from '../src/lite/time.js';
+import {reduce} from '../src/reducer.js';
 import {relation} from '../src/social/state.js';
 
 const ROMANCE = (subject, value, negated) => ({subject, predicate: 'romance', value, ...(negated ? {negated: true} : {})});
@@ -32,15 +33,11 @@ function hear(st, npc, source, claim) {
   applyCognition(st, m.patch());
   return mem;
 }
+/** Прожить hours на самом состоянии st — теми же событиями и тем же reducer, что в движке (курсор планировщика сохраняется). */
 function live(st, seed, hours) {
-  const life = socialLife({state: st, hours, seed});
-  applyConsequences(st, life);
-  for (const b of life.bonds) {
-    const cur = st.bonds.find(x => x.kind === b.kind && x.status === 'active' && x.a === b.a && x.b === b.b);
-    if (b.status === 'ended' && cur) Object.assign(cur, {status: 'ended'}); else if (b.status === 'active' && !cur) st.bonds.push({...b});
-  }
-  st.clock.tick_seq += 1; st.clock.social_hours += hours;
-  return life;
+  const before = structuredClone(st);
+  const processed = advanceLite({state: st, hours, seed, emit: (type, payload) => reduce(st, {type, payload})});
+  return summarize(before, st, processed);
 }
 const jealous = (life, from = 'alla') => life.social_events.filter(e => e.kind === 'npc_jealousy' && e.from === from);
 // Сведения о романе: об интересе (romance) и о поступке — флирте (flirted).

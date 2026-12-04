@@ -1,6 +1,8 @@
+import {reduceLiteTime} from './time.js';
 // Чистые изменения состояния для событий режима «Живой мир Lite» (без времени, случайности и сети).
 /** Изменения редьюсера для событий режима Lite. */
 export function reduceLite(state, type, p) {
+  if (reduceLiteTime(state, type, p)) return true;
   switch (type) {
     case 'canon_recorded':
       state.canon ??= [];

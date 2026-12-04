@@ -26,7 +26,7 @@ import {perceive} from './social/appraise.js';
 import {ConstitutionStore} from './constitution/store.js';
 import {constitutionUnverifiedList, controllerChecklist, liteHandlers, liteToolDefs} from './lite/tools.js';
 import {checkPresentation, liteFallback} from './lite/presentation.js';
-import {socialLife} from './lite/life.js';
+import {advanceLite} from './lite/time.js';
 import {gameTime, parseStart} from './lite/calendar.js';
 import {stripOoc} from './lite/ooc.js';
 
@@ -589,9 +589,10 @@ export class SocialEngine {
   t_advance_time(principal, input) {
     return this.mutate(principal, input, (state, emit) => {
       this.noPendingTurn(state);
+      if (this.isLite(state)) return this.advanceLiteTime(principal, state, input, emit);
       const consequences = advanceTime({state, hours: input.hours, seed: this.store.seed(state.id)});
       // Lite: самостоятельная социальная жизнь NPC за прошедшее время (без маршрутов и физики).
-      const life = this.isLite(state) ? socialLife({state, hours: input.hours, seed: this.store.seed(state.id)}) : null;
+      const life = null; // профиль Lite обрабатывается в advanceLiteTime
       emit('time_advanced', {hours: input.hours, consequences, ...(life ? {life} : {})});
       const cognition = cognitionTick({state, hours: input.hours, seed: this.store.seed(state.id), tick: state.clock.tick_seq});
       emit('cognition_updated', {consequences: cognition});
@@ -603,6 +604,22 @@ export class SocialEngine {
         decisions_created: [...consequences.decisions_created, ...cognition.decisions_created], knowledge_added: consequences.knowledge.length,
         cognition_log: cognition.cognition.log, ...(life ? {life: {periods: life.periods, events: life.social_events, bonds: life.bonds}} : {})};
     });
+  }
+
+  /**
+   * Lite: время обрабатывается по периодам игрового календаря (src/lite/time.js), а не по вызовам.
+   * Рассказчику — только итог и обращения NPC; владельцу и контролёру (read.hidden) — подробности.
+   */
+  advanceLiteTime(principal, state, input, emit) {
+    const processed = advanceLite({state, hours: input.hours, seed: this.store.seed(state.id), emit});
+    const base = {hours: input.hours, social_hours: state.clock.social_hours, game_time: gameTime(state)};
+    if (!CAPS[principal.role].includes('read.hidden')) return {...base, note: 'NPC жили своей жизнью; подробности скрыты до появления игрового основания.',
+      incoming_contacts: this.liteContext(state, true).incoming_contacts};
+    return {...base, social_events: processed.flatMap(p => p.tick.social_events), intentions_done: processed.flatMap(p => p.tick.intentions_done),
+      decisions_created: processed.flatMap(p => [...p.tick.decisions_created, ...p.life.decisions_created, ...p.cognition.decisions_created]),
+      knowledge_added: processed.reduce((n, p) => n + p.tick.knowledge.length, 0), cognition_log: processed.flatMap(p => p.cognition.cognition.log),
+      life: {periods: processed.length, days_reflected: processed.filter(p => p.life.life_state.reflected).length, cursor: state.life.cursor,
+        events: processed.flatMap(p => p.life.social_events), bonds: processed.flatMap(p => p.life.bonds)}};
   }
 
   // ---------- Объективный слой мира и скрытое познание ----------

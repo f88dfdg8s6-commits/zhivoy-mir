@@ -238,12 +238,13 @@ test('с незнакомым игроком — только обыденный
   const {st, seed} = isolated(['lera']);
   const together = structuredClone(st);
   together.scene = {...together.scene, present: [{id: 'player', distance: 'near'}, {id: 'lera', distance: 'near'}]};
-  const near = Array.from({length: 12}, (_, k) => socialLife({state: together, hours: 8, seed: seed + k}).intentions.filter(i => i.npc === 'lera'));
+  // Шанс заговорить считается за время, проведённое рядом (за период), а не за вызов: берём двое суток вместе.
+  const near = Array.from({length: 12}, (_, k) => socialLife({state: together, hours: 48, seed: seed + k}).intentions.filter(i => i.npc === 'lera'));
   assert.ok(near.some(x => x.length), 'Лера может заговорить первой');
   for (const x of near) for (const i of x) { assert.equal(i.mode, 'small_talk'); assert.equal(i.disclosure, 'on_encounter'); }
   const apart = structuredClone(st);
   apart.scene = {...apart.scene, present: [{id: 'player', distance: 'near'}]};
-  for (let k = 0; k < 12; k++) assert.deepEqual(socialLife({state: apart, hours: 8, seed: seed + k}).intentions.filter(i => i.npc === 'lera'), [], 'вдали незнакомые не обращаются');
+  for (let k = 0; k < 12; k++) assert.deepEqual(socialLife({state: apart, hours: 48, seed: seed + k}).intentions.filter(i => i.npc === 'lera'), [], 'вдали незнакомые не обращаются');
 });
 
 test('отзывы других NPC меняют отношение к игроку в меру доверия к рассказчику; влечения отзывы не создают', () => {
@@ -302,16 +303,18 @@ test('три недели без игрока: тоска, охлаждение,
     const st = state(ctx, u);
     const was = (n) => relation(st0, n, 'player'), now = (n) => relation(st, n, 'player');
     assert.ok(now('alla').attraction < was('alla').attraction, `${id}: интерес Аллы остывает без встреч`);
-    assert.ok(now('gleb').resentment < was('gleb').resentment, `${id}: Глеб переосмыслил ссору`);
+    // Отходчивый Глеб может смягчиться, но не обязан (в отдельной вселенной может и не успеть); ожесточаться ему не свойственно.
+    assert.ok(now('gleb').resentment <= was('gleb').resentment, `${id}: обида Глеба не растёт`);
     assert.ok(now('kirill').resentment >= was('kirill').resentment, `${id}: Кирилл не прощает сам собой`);
     for (const n of Object.keys(st.characters).filter(x => x !== 'player')) assert.ok(now(n).attraction <= was(n).attraction, `${id}: ${n} — влечение к игроку выросло само`);
     assert.deepEqual(st.relations.player ?? null, st0.relations.player ?? null, 'чувства игрока не тронуты');
     assert.ok(!st.bonds.some(b => [b.a, b.b].includes('player')));
     assert.ok(seen.length > 0, `${id}: кто-то сам выходит на связь`);
     for (const c of seen) assert.ok(c.hint && !('basis' in c), 'рассказчику — что делает NPC, без причин');
-    summary.push({id, glebReconciles: seen.some(c => c.from === 'gleb' && c.mode === 'reconcile'), modes: [...new Set(seen.map(c => c.mode))].sort()});
+    summary.push({id, glebSoftened: now('gleb').resentment < was('gleb').resentment, glebReconciles: seen.some(c => c.from === 'gleb' && c.mode === 'reconcile'), modes: [...new Set(seen.map(c => c.mode))].sort()});
   }
   // Инициатива примирения возможна, но не обязательна: исход — вероятность из характера и обстоятельств.
+  assert.ok(summary.some(s => s.glebSoftened), JSON.stringify(summary));
   assert.ok(summary.some(s => s.glebReconciles), JSON.stringify(summary));
   assert.ok(summary.every(s => !s.modes.includes('small_talk')), 'незнакомцы не пишут отсутствующему игроку');
 });

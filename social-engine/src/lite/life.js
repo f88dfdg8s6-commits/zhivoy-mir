@@ -1,33 +1,46 @@
-// Самостоятельная социальная жизнь NPC между ходами (профиль «Живой мир Lite»).
+// Самостоятельная социальная жизнь NPC (профиль «Живой мир Lite»): ОДИН социальный период.
 // Встречи, сближение, ссоры, флирт, признания, пары и расставания, слухи, ревность, переосмысление
-// отношений и собственные обращения NPC к игроку. Всё выводится из личности, накопленных отношений
-// и СОБСТВЕННЫХ сведений каждого NPC, с воспроизводимой случайностью (seed вселенной).
+// отношений и собственного опыта, собственные обращения NPC к игроку.
 //
-// Принципы (статьи 3, 6, 8, 9, 11, 16, 28, 29 конституции):
-//  - нет телепатии: решение NPC опирается только на его собственные чувства, личность, историю и то, что он
-//    сам видел или от кого-то услышал (память Cognition Engine). Скрытые чувства других не читаются;
-//  - три слоя: объективное событие (npc_flirt — служебный журнал), сведение о нём (воспоминание конкретного
-//    NPC с источником и достоверностью) и толкование (убеждение NPC, вычисляемое из его сведений и личности).
-//    Подозрение не становится фактом: в мир и в канон ничего не записывается;
-//  - симметрия NPC–NPC и NPC–игрок: одни и те же правила угасания интереса, переосмысления обид, сомнений,
-//    влияния чужих отзывов и ревности. Решения, чувства и поступки игрока не моделируются и ему не приписываются;
-//  - положительные чувства (симпатия, влечение, доверие) не растут сами по себе — только от взаимодействия
-//    или полученных сведений. Нет гарантированного примирения и обязательных исходов;
-//  - NPC без заданного социального склада (personality.social) сам знакомств и романов не заводит.
+// Время. Сутки игрового календаря делятся на три периода по 8 часов: 00–08, 08–16, 16–24 (номер периода —
+// от полуночи дня начала календаря). Период обрабатывается один раз, когда игровые часы пересекают его конец;
+// случайность привязана к номеру периода. Планировщик, курсор и порядок событий — в ./time.js.
+// Суточное переосмысление — в последнем периоде суток (16–24), с учётом встреч за все сутки.
+//
+// Принципы (статьи 3, 4, 6–9, 11, 16, 28, 29 конституции):
+//  - нет телепатии: решения NPC опираются на его собственные чувства, личность, историю и сведения
+//    (память Cognition Engine). Скрытые чувства и знания других не читаются;
+//  - объективное событие (npc_flirt — служебный журнал), сведение о нём (воспоминание с источником)
+//    и толкование (убеждение) разделены. Подозрение не становится фактом;
+//  - одинаковые правила NPC–NPC и NPC–игрок. Решения, чувства, слова и поступки игрока не моделируются;
+//  - положительные чувства меняются только от взаимодействия, полученных сведений или переосмысления
+//    КОНКРЕТНОГО пережитого эпизода (каждый эпизод — не более одного раза). Время, отсутствие и статус
+//    главного героя сами по себе ничего не дают. Нет гарантированных исходов;
+//  - что NPC скажет в ответ на обвинение, решает его характер (ценности, скрытность, опасения, доверие) и
+//    его собственная память о своих поступках и чувствах, а не «истина движка».
 import {decisionReopen} from '../social/appraise.js';
 import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, relation} from '../social/state.js';
+import {ACTS} from '../model/acts.js';
 import {Mind} from '../cognition/mind.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
 
-const PERIOD_HOURS = 8;          // одна «социальная возможность» — примерно треть суток
-const MAX_PERIODS = 90;          // дальше — без детализации (около месяца); см. ограничения
+export const PERIOD_HOURS = 8;
+export const PERIOD_MINUTES = PERIOD_HOURS * 60;
+export const DAY_PERIODS = 3;
 const COUPLE = {attraction: 60, sympathy: 55};
 const JEALOUS_AT = 0.5, EASED_AT = 0.35; // порог толкования «измена вероятна» и порог снятия ревности (гистерезис)
 const BLOCKING = ['no_contact', 'no_cooperation', 'relationship_ended'];
+const PREDICATES = new Set(['romance', 'flirted']); // интерес (чувство) и поступок (флирт) — раздельные утверждения
+const FLIRT_WEIGHT = 0.6; // сведение о флирте — лишь частичное основание думать о романе
+const TRUST_ACTS = new Set(['help', 'defend', 'keep_promise']);
+const ROMANTIC_ACTS = new Set(['flirt', 'compliment']);
 
 const social = c => c?.personality?.social ?? null;
 const shared = (a, b) => a.filter(x => b.includes(x));
 const logistic = L => 1 / (1 + Math.exp(-L));
+/** Суточная вероятность → вероятность за один из трёх периодов суток (без зависимости от длины шага). */
+const perPeriod = pDay => 1 - Math.pow(1 - clamp(pDay, 0, 0.95), 1 / DAY_PERIODS);
+const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 function knows(state, a, b) {
   return attachment(a, b.id) >= 0.1 || attachment(b, a.id) >= 0.1 || !!state.relations[a.id]?.[b.id] || !!state.relations[b.id]?.[a.id]
@@ -42,22 +55,99 @@ function compatibility(a, b) {
   return clamp((values * 0.5 + likes * 0.4 - clash * 0.5) / 2, -1, 1);
 }
 // Пол — наблюдаемое свойство; интерес — собственная ориентация смотрящего.
-const interested = (a, b) => !!b.gender && social(a).interested_in.includes(b.gender);
-const romance = (subject, value, negated = false) => ({subject, predicate: 'romance', value, ...(negated ? {negated: true} : {})});
+const interested = (a, b) => !!b?.gender && !!social(a) && social(a).interested_in.includes(b.gender);
+const claim = (predicate, subject, value, negated = false) => ({subject, predicate, value, ...(negated ? {negated: true} : {})});
 
-export function socialLife({state, hours, seed}) {
+function valueVerdict(npc, acts) {
+  let vs = 0;
+  for (const v of npc.personality.values) for (const a of acts) {
+    if (v.violated_by.includes(a)) vs -= v.weight;
+    if (v.upheld_by.includes(a)) vs += v.weight;
+  }
+  return vs;
+}
+
+/**
+ * Честность как явно заданная ценность: вес ценности с id «honesty» или осуждающей разоблачённую ложь (lie_exposed).
+ * Если такой ценности у персонажа нет, значение нейтральное (0.5): старым NPC новые убеждения не приписываются.
+ */
+export function honestyOf(npc) {
+  const vs = npc.personality.values.filter(v => v.id === 'honesty' || v.violated_by.includes('lie_exposed'));
+  return vs.length ? Math.max(...vs.map(v => v.weight)) : 0.5;
+}
+
+/**
+ * Ответ NPC на обвинение в романе с rival. Основание — только его собственная память: флиртовал ли он сам
+ * (свой поступок) и чувствует ли влечение (своё чувство). Варианты: сказать правду, признать лишь поступок,
+ * всё отрицать, отказаться отвечать. Несуществующий поступок никогда не признаётся.
+ */
+export function answerAccusation({y, x, rival, did, feels, cur, couple, rng}) {
+  const h = honestyOf(y), cog = y.personality.cognition ?? {}, T = y.personality.temperament;
+  const d = cog.discretion ?? 0.5, trust = cur(y.id, x.id).trust / 100;
+  const guilty = did || feels;
+  // Опасение последствий: чем дорожит отвечающий и насколько вспыльчив спрашивающий (наблюдаемая черта).
+  const stake = clamp(cur(y.id, x.id).attraction / 200 + attachment(y, x.id) + (couple ? 0.3 : 0) + 0.3 * x.personality.temperament.volatility, 0, 1.5);
+  const truth = [claim('flirted', y.id, rival, !did), claim('romance', y.id, rival, !feels)];
+  const options = [{answer: guilty ? 'admitted' : 'denied', honest: true, statements: truth,
+    score: 0.6 * h + 0.3 * trust + 0.2 * T.assertiveness - (guilty ? 0.6 * stake : 0)}];
+  if (did && feels) options.push({answer: 'minimized', honest: false, statements: [claim('flirted', y.id, rival), claim('romance', y.id, rival, true)],
+    score: 0.35 + 0.3 * d - 0.6 * h + 0.3 * stake});
+  if (guilty) options.push({answer: 'denied', honest: false, statements: [claim('flirted', y.id, rival, true), claim('romance', y.id, rival, true)],
+    score: 0.6 * (1 - h) + 0.5 * stake - 0.3 * trust - 0.2 * h});
+  // Скрытность — нежелание обсуждать личное, а не ложь: можно промолчать и честному.
+  options.push({answer: 'refused', honest: true, statements: [], score: 0.6 * d - 0.2 * T.assertiveness + (guilty ? 0.1 : 0)});
+  const noise = 0.2 + 0.4 * T.impulsivity;
+  let best = null;
+  for (const o of options) { const s = o.score + (rng() - 0.5) * noise; if (!best || s > best.s) best = {...o, s}; }
+  return {answer: best.answer, honest: best.honest, statements: best.statements,
+    reasons: {honesty: h, discretion: d, stake: round(stake, 3), trust: round(trust, 3), guilty}};
+}
+
+/** Эпизоды собственного опыта x с y: что y делал x в ходах (история) и что они пережили вместе (журнал жизни). */
+export function episodesOf(state, x, y, log) {
+  const out = [];
+  pairHistory(state, x.id, y).interactions.forEach((it, i) => {
+    const acts = it.acts ?? [];
+    let v = 0;
+    for (const k of acts) {
+      const e = ACTS[k]?.effects ?? {};
+      v += (e.sympathy ?? 0) + (e.trust ?? 0) + (e.respect ?? 0) + (e.cooperation ?? 0) + (e.attraction ?? 0)
+        - (e.irritation ?? 0) - (e.resentment ?? 0) - (e.dislike ?? 0) - (e.fear ?? 0);
+    }
+    v = v / 3 + 3 * valueVerdict(x, acts);
+    out.push({id: `turn:${it.turn_seq}:${i}`, valence: round(v, 3), romantic: acts.some(k => ROMANTIC_ACTS.has(k)), trust: acts.some(k => TRUST_ACTS.has(k)), what: acts.join('+')});
+  });
+  const V = {npc_bonding: 3, npc_quarrel: -4, npc_confession: 3, npc_flirt: 1, npc_rejected: -3, npc_jealous_scene: -2};
+  for (const e of log) {
+    if (!(e.kind in V)) continue;
+    const both = [e.from, e.to].includes(x.id) && [e.from, e.to].includes(y);
+    if (!both) continue;
+    if (['npc_confession', 'npc_flirt'].includes(e.kind) && e.from !== y) continue;       // ухаживание y за x
+    if (e.kind === 'npc_rejected' && e.to !== x.id) continue;                               // отказ, полученный x
+    out.push({id: `log:${e.id ?? `${e.period}:${e.kind}`}`, valence: V[e.kind], romantic: ['npc_confession', 'npc_flirt'].includes(e.kind),
+      trust: e.kind === 'npc_bonding', what: e.kind});
+  }
+  return out;
+}
+
+/**
+ * Один социальный период. state — актуальное состояние на конец периода; period — абсолютный номер периода;
+ * weight — доля периода, приходящаяся на время жизни вселенной (у первого периода может быть меньше 1).
+ */
+export function lifePeriod({state, seed, period, weight = 1}) {
   const tick = state.clock.tick_seq + 1;
-  const rng = seededRandom(`${seed}:life:${tick}`);
-  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [];
+  const rng = seededRandom(`${seed}:life:period:${period}`);
+  const L = state.life ?? {day: {index: -1, met: []}, last_together: {}, reappraised: {}, accounted_from: 0};
+  const day = Math.floor(period / DAY_PERIODS);
+  const endMinute = (period + 1) * PERIOD_MINUTES;
+  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [], met = [], reappraised = [], together = {};
   const mind = new Mind(state, {tick, rng});
   mind.deltas = deltas; // последствия выводов Cognition Engine и жизни — в одном наборе изменений
   const npcs = Object.values(state.characters).filter(c => isNpc(c) && isAlive(c) && social(c)).sort((a, b) => a.id.localeCompare(b.id));
   const players = Object.values(state.characters).filter(c => c.kind === 'player' && isAlive(c));
-  const full = Math.floor(hours / PERIOD_HOURS);
-  const periods = Math.min(MAX_PERIODS, full + (rng() < (hours % PERIOD_HOURS) / PERIOD_HOURS ? 1 : 0));
   const here = new Set(state.scene.present.map(p => p.id));
-  const log = [...state.social_log];
-  const allEvents = () => log.concat(events);
+  const push = e => events.push({tick, period, ...e});
+  const allEvents = () => state.social_log.concat(events);
   const cur = (a, b) => {
     const r = relation(state, a, b);
     const d = deltas[`${a}→${b}`]?.delta ?? {};
@@ -72,7 +162,6 @@ export function socialLife({state, hours, seed}) {
   const hasRelation = (npc, id) => !!state.relations[npc.id]?.[id] || !!npc.initial_relations?.[id] || !!deltas[`${npc.id}→${id}`];
   const blocked = (npcId, id) => activeDecisions(state, npcId, id).some(d => BLOCKING.includes(d.kind))
     || decisions.some(d => d.npc === npcId && d.subject === id && BLOCKING.includes(d.kind));
-  // Переосмысление за этот промежуток: накопленные изменения и их основания (журнал — скрытый).
   const reflections = new Map();
   const reflect = (x, y, dim, v, why) => {
     if (!v) return;
@@ -85,25 +174,27 @@ export function socialLife({state, hours, seed}) {
   };
 
   // ---------- Сведения: наблюдение, пересказ, толкование ----------
-  const observe = (o, claim, reliability, circumstances) =>
-    mind.remember(o, {kind: 'observation', claim, source: 'self', reliability, circumstances});
+  const observe = (o, c, reliability, circumstances) => mind.remember(o, {kind: 'observation', claim: c, source: 'self', reliability, circumstances});
   /** Пересказ собственного сведения: получатель знает только рассказчика и его слова; достоверность — по своему доверию к нему. */
   const tell = (teller, hearer, m) => mind.remember(hearer, {kind: 'statement', claim: m.claim, source: teller, relay: m,
     reliability: cur(hearer, teller).trust / 100 * m.reliability, circumstances: `рассказал(а) ${nameOf(teller)}`});
+  const aboutRomance = m => PREDICATES.has(m.claim.predicate);
 
-  /** Прежний опыт самого NPC: его расставания и подтверждённые им самим измены партнёров. */
+  /** Прежний опыт самого NPC: его расставания и признания партнёров, услышанные им самим. */
   const experience = id => allEvents().filter(e => (e.kind === 'npc_breakup' && [e.from, e.to].includes(id))
-    || (e.kind === 'npc_jealous_scene' && e.from === id && e.answer === 'admitted')).length;
+    || (e.kind === 'npc_jealous_scene' && e.from === id && ['admitted', 'minimized'].includes(e.answer))).length;
   /**
    * Толкование: насколько NPC c сам верит, что t увлечён(а) x. Только память c (Cognition Engine: независимость
    * первоисточников, отказ информатора от слов, доверие к источнику), его недоверчивость, доверие к t и прежний опыт.
+   * Сведение о флирте — частичное основание; отрицание интереса или флирта — довод против.
    */
   const belief = (c, t, x) => {
     const withdrawn = mind.retracted(c.id);
-    const mems = mind.memoriesOf(c.id).filter(m => m.claim.predicate === 'romance' && m.claim.subject === t && m.claim.value === x && !withdrawn.has(m.id));
+    const mems = mind.memoriesOf(c.id).filter(m => aboutRomance(m) && m.claim.subject === t && m.claim.value === x && !withdrawn.has(m.id));
+    const w = m => (m.claim.predicate === 'flirted' ? FLIRT_WEIGHT : 1);
     const sup = mems.filter(m => !m.claim.negated), con = mems.filter(m => m.claim.negated);
     if (!sup.length) return null;
-    const S = mind.strength(sup.map(m => [m, 1])), C = mind.strength(con.map(m => [m, 1]));
+    const S = mind.strength(sup.map(m => [m, w(m)])), C = mind.strength(con.map(m => [m, w(m)]));
     const cog = c.personality.cognition;
     const prior = -1 + (cog.suspicion - 0.5) * 1.5 + (50 - cur(c.id, t).trust) / 50 + 0.3 * Math.min(3, experience(c.id));
     return {p: round(logistic(prior + S.total - C.total), 3), basis: sup.map(m => m.id), against: con.map(m => m.id)};
@@ -121,7 +212,7 @@ export function socialLife({state, hours, seed}) {
   function jealousy(c) {
     if (!c.personality.cognition) return;
     for (const t of lovedBy(c)) {
-      const rivals = [...new Set(mind.memoriesOf(c.id).filter(m => m.claim.predicate === 'romance' && m.claim.subject === t && m.claim.value !== c.id).map(m => m.claim.value))].sort();
+      const rivals = [...new Set(mind.memoriesOf(c.id).filter(m => aboutRomance(m) && m.claim.subject === t && m.claim.value !== c.id).map(m => m.claim.value))].sort();
       for (const x of rivals) {
         const b = belief(c, t, x);
         if (!b) continue;
@@ -134,12 +225,12 @@ export function socialLife({state, hours, seed}) {
           const I = b.p * (0.5 + c.personality.temperament.volatility) * (couple ? 1 : 0.6);
           change(c.id, t, 'irritation', round(8 * I, 2)); change(c.id, t, 'trust', -round(6 * I, 2));
           if (state.characters[x]) { change(c.id, x, 'dislike', round(8 * I, 2)); change(c.id, x, 'resentment', round(3 * I, 2)); }
-          events.push({tick, kind: 'npc_jealousy', from: c.id, to: t, about: x, belief: b.p, key, basis: b.basis, couple});
+          push({kind: 'npc_jealousy', from: c.id, to: t, about: x, belief: b.p, key, basis: b.basis, couple});
         } else if (active && b.p <= EASED_AT) {
           // Опровержение или отказ информатора от слов: ревность стихает; сделанное и сказанное не отменяется.
           change(c.id, t, 'trust', 3); change(c.id, t, 'irritation', -4);
           if (state.characters[x]) change(c.id, x, 'dislike', -3);
-          events.push({tick, kind: 'npc_jealousy_eased', from: c.id, to: t, about: x, belief: b.p, against: b.against});
+          push({kind: 'npc_jealousy_eased', from: c.id, to: t, about: x, belief: b.p, against: b.against});
         }
       }
     }
@@ -148,155 +239,184 @@ export function socialLife({state, hours, seed}) {
     .filter(x => lastJealousy(c, t, x)?.kind === 'npc_jealousy');
 
   // ---------- Встречи NPC между собой ----------
-  for (let p = 0; p < periods; p++) {
-    const metToday = new Set();
-    for (let i = 0; i < npcs.length; i++) for (let j = i + 1; j < npcs.length; j++) {
-      const a = npcs[i], b = npcs[j];
-      const circle = shared(social(a).circles, social(b).circles).length > 0;
-      const acquainted = knows(state, a, b) || events.some(e => e.kind === 'npc_met' && [e.from, e.to].includes(a.id) && [e.from, e.to].includes(b.id));
-      if (!acquainted && !circle) continue;
-      const meet = (0.1 + 0.5 * (social(a).sociability + social(b).sociability) / 2) * (acquainted ? 1 : 0.35)
-        + 0.25 * Math.max(attachment(a, b.id), attachment(b, a.id));
-      if (rng() >= meet) continue;
-      metToday.add(`${a.id}|${b.id}`); metToday.add(`${b.id}|${a.id}`);
-      if (!acquainted) events.push({tick, kind: 'npc_met', from: a.id, to: b.id});
-      const comp = compatibility(a, b);
-      const moods = {};
-      for (const [x, y] of [[a, b], [b, a]]) {
-        const r = cur(x.id, y.id), T = x.personality.temperament;
-        const mood = comp * 0.5 + (T.warmth - 0.5) + (r.sympathy - r.resentment - r.dislike) / 100 + (rng() - 0.5) * (0.4 + 0.8 * T.volatility);
-        moods[x.id] = mood;
-        if (mood > 0.35) { change(x.id, y.id, 'sympathy', 3); change(x.id, y.id, 'trust', 2); }
-        else if (mood < -0.25) {
-          change(x.id, y.id, 'irritation', 5); change(x.id, y.id, 'sympathy', -2);
-          if (T.volatility > 0.6 && x.personality.conflict_tolerance < 0.4) change(x.id, y.id, 'resentment', 3);
-        }
-        // Влечение растёт только при открытости, собственном интересе по ориентации и уже возникшей симпатии.
-        if (interested(x, y) && social(x).romance_openness > 0.25 && r.sympathy >= 40 && mood > 0) change(x.id, y.id, 'attraction', round(4 * social(x).romance_openness * (1 + comp), 2));
+  for (let i = 0; i < npcs.length; i++) for (let j = i + 1; j < npcs.length; j++) {
+    const a = npcs[i], b = npcs[j];
+    const circle = shared(social(a).circles, social(b).circles).length > 0;
+    const acquainted = knows(state, a, b) || allEvents().some(e => e.kind === 'npc_met' && [e.from, e.to].includes(a.id) && [e.from, e.to].includes(b.id));
+    if (!acquainted && !circle) continue;
+    const meet = ((0.1 + 0.5 * (social(a).sociability + social(b).sociability) / 2) * (acquainted ? 1 : 0.35)
+      + 0.25 * Math.max(attachment(a, b.id), attachment(b, a.id))) * weight;
+    if (rng() >= meet) continue;
+    met.push(pairKey(a.id, b.id));
+    if (!acquainted) push({kind: 'npc_met', from: a.id, to: b.id});
+    const comp = compatibility(a, b);
+    const moods = {};
+    for (const [x, y] of [[a, b], [b, a]]) {
+      const r = cur(x.id, y.id), T = x.personality.temperament;
+      const mood = comp * 0.5 + (T.warmth - 0.5) + (r.sympathy - r.resentment - r.dislike) / 100 + (rng() - 0.5) * (0.4 + 0.8 * T.volatility);
+      moods[x.id] = mood;
+      if (mood > 0.35) { change(x.id, y.id, 'sympathy', 3); change(x.id, y.id, 'trust', 2); }
+      else if (mood < -0.25) {
+        change(x.id, y.id, 'irritation', 5); change(x.id, y.id, 'sympathy', -2);
+        if (T.volatility > 0.6 && x.personality.conflict_tolerance < 0.4) change(x.id, y.id, 'resentment', 3);
       }
-      const ab = cur(a.id, b.id), ba = cur(b.id, a.id);
-      const kind = (ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) ? 'npc_quarrel' : ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null;
-      if (kind && !events.some(e => e.kind === kind && e.from === a.id && e.to === b.id)) events.push({tick, kind, from: a.id, to: b.id});
+      // Влечение растёт только при открытости, собственном интересе по ориентации и уже возникшей симпатии.
+      if (interested(x, y) && social(x).romance_openness > 0.25 && r.sympathy >= 40 && mood > 0) change(x.id, y.id, 'attraction', round(4 * social(x).romance_openness * (1 + comp), 2));
+    }
+    const ab = cur(a.id, b.id), ba = cur(b.id, a.id);
+    const kind = (ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) ? 'npc_quarrel' : ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null;
+    if (kind && !allEvents().some(e => e.kind === kind && e.from === a.id && e.to === b.id && Math.floor(e.period / DAY_PERIODS) === day)) push({kind, from: a.id, to: b.id});
 
-      for (const [x, y] of [[a, b], [b, a]]) {
-        const xy = cur(x.id, y.id), partner = partnerOf(x.id);
-        // Флирт — поступок x по его собственному влечению; в паре его сдерживает собственная привязанность к партнёру.
-        if (partner !== y.id && interested(x, y) && xy.attraction >= 45) {
-          const restraint = partner ? 1 - 0.8 * cur(x.id, partner).attraction / 100 : 1;
-          if (rng() < 0.4 * social(x).romance_openness * (xy.attraction - 40) / 60 * restraint) {
-            events.push({tick, kind: 'npc_flirt', from: x.id, to: y.id, ...(partner ? {while_in_couple: true} : {})});
-            observe(y.id, romance(x.id, y.id), 0.9, `${nameOf(x.id)} заигрывал(а) со мной`);
-            // Свидетели — те, кто вращается в тех же кругах; осторожность x снижает шанс, что заметят.
-            for (const o of npcs) {
-              if (o === x || o === y || !shared(social(o).circles, [...social(x).circles, ...social(y).circles]).length) continue;
-              if (rng() < 0.15 * social(o).sociability * (1 - (x.personality.cognition?.discretion ?? 0.5)))
-                observe(o.id, romance(x.id, y.id), 0.55, `видел(а), как ${nameOf(x.id)} заигрывал(а) с ${nameOf(y.id)}`);
-            }
-          }
-        }
-        // Ошибочное толкование: тёплый, но не романтический разговор подозрительный свидетель может принять за роман.
-        if (moods[x.id] > 0.35 && moods[y.id] > 0.35 && partnerOf(x.id) !== y.id && (interested(x, y) || interested(y, x))) {
+    for (const [x, y] of [[a, b], [b, a]]) {
+      const xy = cur(x.id, y.id), partner = partnerOf(x.id);
+      // Флирт — поступок x по его собственному влечению; в паре его сдерживает собственная привязанность к партнёру.
+      if (partner !== y.id && interested(x, y) && xy.attraction >= 45) {
+        const restraint = partner ? 1 - 0.8 * cur(x.id, partner).attraction / 100 : 1;
+        if (rng() < 0.4 * social(x).romance_openness * (xy.attraction - 40) / 60 * restraint) {
+          push({kind: 'npc_flirt', from: x.id, to: y.id, ...(partner ? {while_in_couple: true} : {})});
+          observe(y.id, claim('flirted', x.id, y.id), 0.9, `${nameOf(x.id)} заигрывал(а) со мной`);
+          // Свидетели — те, кто вращается в тех же кругах; осторожность x снижает шанс, что заметят.
           for (const o of npcs) {
-            if (o === x || o === y || !(o.personality.cognition?.suspicion >= 0.6) || !shared(social(o).circles, social(x).circles).length) continue;
-            if (rng() < 0.04 * social(o).sociability * o.personality.cognition.suspicion)
-              observe(o.id, romance(x.id, y.id), 0.3, `видел(а) ${nameOf(x.id)} и ${nameOf(y.id)} вдвоём; показалось, что между ними что-то есть`);
-          }
-        }
-        // Слухи: x пересказывает y своё сведение о чужом романе. Решает личность x (болтливость, осторожность,
-        // привязанность к тому, о ком слух); получатель судит по своему доверию к x.
-        const cogX = x.personality.cognition;
-        if (cogX) {
-          const yPartner = partnerOf(y.id);
-          const pool = mind.memoriesOf(x.id).filter(m => m.claim.predicate === 'romance' && !m.claim.negated && m.reliability >= 0.25
-            && ![x.id, y.id].includes(m.claim.subject) && ![x.id, y.id].includes(m.claim.value)); // о себе и самому участнику не сплетничают
-          const m = pool.find(q => q.claim.subject === yPartner) ?? pool[0];
-          if (m) {
-            const relevance = m.claim.subject === yPartner ? 1 : 0.3;
-            if (rng() < 0.5 * cogX.gossip * (1 - 0.5 * cogX.discretion) * (1 - attachment(x, m.claim.subject)) * relevance) {
-              tell(x.id, y.id, m);
-              events.push({tick, kind: 'npc_rumor', from: x.id, to: y.id, about: m.claim.subject, with: m.claim.value});
-            }
-          }
-          // Отзыв о третьем (в том числе об игроке): x говорит то, что сам думает; y меняет мнение только о том,
-          // кого знает сам, и в меру своего доверия к x. Влечение отзывом не создаётся.
-          if (rng() < 0.25 * cogX.gossip) {
-            const third = Object.keys(state.characters).filter(z => z !== x.id && z !== y.id && hasRelation(x, z) && hasRelation(y, z)).sort();
-            const z = third.length ? third[Math.floor(rng() * third.length)] : null;
-            if (z) {
-              const xz = cur(x.id, z);
-              const v = clamp((xz.sympathy + xz.trust / 2 - xz.dislike - xz.resentment) / 100, -1, 1);
-              if (Math.abs(v) >= 0.2) {
-                const w = cur(y.id, x.id).trust / 100 * (0.5 + (y.personality.cognition?.credulity ?? 0.5));
-                if (v > 0) change(y.id, z, 'sympathy', round(3 * v * w, 2)); else change(y.id, z, 'dislike', round(-3 * v * w, 2));
-                change(y.id, z, 'trust', round(2 * v * w, 2));
-                events.push({tick, kind: 'npc_opinion', from: x.id, to: y.id, about: z, tone: v > 0 ? 'good' : 'bad'});
-              }
-            }
-          }
-        }
-        // Ревнующий выясняет отношения при встрече. Ответ — решение t по его собственной памяти о своих поступках.
-        if (x.personality.temperament.assertiveness >= 0.4 && x.personality.cognition) {
-          for (const rival of jealousNow(x.id, y.id)) {
-            if (allEvents().some(e => e.kind === 'npc_jealous_scene' && e.from === x.id && e.to === y.id && e.about === rival && e.key === lastJealousy(x.id, y.id, rival).key)) continue;
-            if (rng() >= 0.6) continue;
-            const did = allEvents().some(e => e.kind === 'npc_flirt' && e.from === y.id && e.to === rival);
-            const admit = did && rng() < (1 - (y.personality.cognition?.discretion ?? 0.5)) * 0.6;
-            mind.remember(x.id, {kind: 'statement', claim: romance(y.id, rival, !admit), source: y.id, reliability: cur(x.id, y.id).trust / 100,
-              circumstances: `${nameOf(y.id)} ${admit ? 'признал(а)' : 'отрицает'}, когда я спросил(а) напрямую`});
-            change(y.id, x.id, 'irritation', 3);
-            events.push({tick, kind: 'npc_jealous_scene', from: x.id, to: y.id, about: rival, answer: admit ? 'admitted' : 'denied', key: lastJealousy(x.id, y.id, rival).key});
+            if (o === x || o === y || !shared(social(o).circles, [...social(x).circles, ...social(y).circles]).length) continue;
+            if (rng() < 0.15 * social(o).sociability * (1 - (x.personality.cognition?.discretion ?? 0.5)))
+              observe(o.id, claim('flirted', x.id, y.id), 0.55, `видел(а), как ${nameOf(x.id)} заигрывал(а) с ${nameOf(y.id)}`);
           }
         }
       }
-
-      // Пара: один признаётся по своим чувствам, другой решает по своим. Безответное признание — отказ.
-      const couple = activeBonds().find(x => x.kind === 'couple' && [x.a, x.b].includes(a.id) && [x.a, x.b].includes(b.id));
-      if (!couple) {
-        for (const [x, y] of [[a, b], [b, a]]) {
-          const xy = cur(x.id, y.id);
-          if (xy.attraction < COUPLE.attraction || xy.sympathy < COUPLE.sympathy || bondOf(x.id) || !interested(x, y)) continue;
-          if (allEvents().some(e => e.kind === 'npc_rejected' && e.from === y.id && e.to === x.id)) continue;
-          if (rng() >= 0.5 * social(x).romance_openness) continue;
-          events.push({tick, kind: 'npc_confession', from: x.id, to: y.id});
-          const yx = cur(y.id, x.id);
-          const accepts = yx.attraction >= COUPLE.attraction && yx.sympathy >= COUPLE.sympathy && !bondOf(y.id) && rng() < 0.5 + social(y).romance_openness / 2;
-          if (accepts) {
-            bonds.push({kind: 'couple', a: a.id, b: b.id, status: 'active', since_tick: tick, since_hours: state.clock.social_hours + p * PERIOD_HOURS});
-            events.push({tick, kind: 'npc_couple', from: x.id, to: y.id});
-          } else {
-            events.push({tick, kind: 'npc_rejected', from: y.id, to: x.id});
-            change(x.id, y.id, 'attraction', -8); change(x.id, y.id, 'irritation', 3);
-          }
-          break;
+      // Ошибочное толкование: тёплый, но не романтический разговор подозрительный свидетель может принять за флирт.
+      if (moods[x.id] > 0.35 && moods[y.id] > 0.35 && partnerOf(x.id) !== y.id && (interested(x, y) || interested(y, x))) {
+        for (const o of npcs) {
+          if (o === x || o === y || !(o.personality.cognition?.suspicion >= 0.6) || !shared(social(o).circles, social(x).circles).length) continue;
+          if (rng() < 0.04 * social(o).sociability * o.personality.cognition.suspicion)
+            observe(o.id, claim('flirted', x.id, y.id), 0.3, `видел(а) ${nameOf(x.id)} и ${nameOf(y.id)} вдвоём; показалось, что они заигрывают`);
         }
-      } else {
-        // Расставание решает каждый сам — по своим обидам и раздражению.
-        for (const [x, y] of [[a, b], [b, a]]) {
-          const xy = cur(x.id, y.id);
-          if (xy.resentment + xy.irritation / 2 > 60 && rng() < 0.5) {
-            bonds.push({...couple, status: 'ended', ended_tick: tick, reason: 'накопившиеся обиды', ended_by: x.id});
-            events.push({tick, kind: 'npc_breakup', from: x.id, to: y.id});
-            break;
+      }
+      // Слухи: x пересказывает y своё сведение о чужом романе. Решает личность x (болтливость, осторожность,
+      // привязанность к тому, о ком слух); получатель судит по своему доверию к x.
+      const cogX = x.personality.cognition;
+      if (cogX) {
+        const yPartner = partnerOf(y.id);
+        const pool = mind.memoriesOf(x.id).filter(m => aboutRomance(m) && !m.claim.negated && m.reliability >= 0.25
+          && ![x.id, y.id].includes(m.claim.subject) && ![x.id, y.id].includes(m.claim.value)); // о себе и самому участнику не сплетничают
+        const m = pool.find(q => q.claim.subject === yPartner) ?? pool[0];
+        if (m) {
+          const relevance = m.claim.subject === yPartner ? 1 : 0.3;
+          if (rng() < 0.5 * cogX.gossip * (1 - 0.5 * cogX.discretion) * (1 - attachment(x, m.claim.subject)) * relevance) {
+            tell(x.id, y.id, m);
+            push({kind: 'npc_rumor', from: x.id, to: y.id, about: m.claim.subject, with: m.claim.value});
           }
+        }
+        // Отзыв о третьем (в том числе об игроке): x говорит то, что сам думает; y меняет мнение только о том,
+        // кого знает сам, и в меру своего доверия к x. Влечение отзывом не создаётся.
+        if (rng() < 0.25 * cogX.gossip) {
+          const third = Object.keys(state.characters).filter(z => z !== x.id && z !== y.id && hasRelation(x, z) && hasRelation(y, z)).sort();
+          const z = third.length ? third[Math.floor(rng() * third.length)] : null;
+          if (z) {
+            const xz = cur(x.id, z);
+            const v = clamp((xz.sympathy + xz.trust / 2 - xz.dislike - xz.resentment) / 100, -1, 1);
+            if (Math.abs(v) >= 0.2) {
+              const w = cur(y.id, x.id).trust / 100 * (0.5 + (y.personality.cognition?.credulity ?? 0.5));
+              if (v > 0) change(y.id, z, 'sympathy', round(3 * v * w, 2)); else change(y.id, z, 'dislike', round(-3 * v * w, 2));
+              change(y.id, z, 'trust', round(2 * v * w, 2));
+              push({kind: 'npc_opinion', from: x.id, to: y.id, about: z, tone: v > 0 ? 'good' : 'bad'});
+            }
+          }
+        }
+      }
+      // Ревнующий выясняет отношения при встрече. Ответ — решение y по его характеру и его собственной памяти
+      // о своих поступках и чувствах; сказанное становится словами y в памяти x, а не фактом.
+      if (x.personality.temperament.assertiveness >= 0.4 && x.personality.cognition) {
+        for (const rival of jealousNow(x.id, y.id)) {
+          if (allEvents().some(e => e.kind === 'npc_jealous_scene' && e.from === x.id && e.to === y.id && e.about === rival && e.key === lastJealousy(x.id, y.id, rival).key)) continue;
+          if (rng() >= 0.6) continue;
+          const did = allEvents().some(e => e.kind === 'npc_flirt' && e.from === y.id && e.to === rival);
+          const feels = cur(y.id, rival).attraction >= 50;
+          const ans = answerAccusation({y, x, rival, did, feels, cur, couple: partnerOf(x.id) === y.id, rng});
+          for (const st of ans.statements) mind.remember(x.id, {kind: 'statement', claim: st, source: y.id, reliability: cur(x.id, y.id).trust / 100,
+            circumstances: `${nameOf(y.id)} ответил(а), когда я спросил(а) напрямую`});
+          change(y.id, x.id, 'irritation', 3);
+          if (ans.answer === 'refused') change(x.id, y.id, 'irritation', 2);
+          push({kind: 'npc_jealous_scene', from: x.id, to: y.id, about: rival, answer: ans.answer, honest: ans.honest, reasons: ans.reasons,
+            key: lastJealousy(x.id, y.id, rival).key});
         }
       }
     }
-    for (const c of npcs) jealousy(c);
 
-    // ---------- Переосмысление: раз в сутки, только о тех, с кем не виделись ----------
-    if (p % 3 !== 2) continue;
+    // Пара: один признаётся по своим чувствам, другой решает по своим. Безответное признание — отказ.
+    const couple = activeBonds().find(x => x.kind === 'couple' && [x.a, x.b].includes(a.id) && [x.a, x.b].includes(b.id));
+    if (!couple) {
+      for (const [x, y] of [[a, b], [b, a]]) {
+        const xy = cur(x.id, y.id);
+        if (xy.attraction < COUPLE.attraction || xy.sympathy < COUPLE.sympathy || bondOf(x.id) || !interested(x, y)) continue;
+        if (allEvents().some(e => e.kind === 'npc_rejected' && e.from === y.id && e.to === x.id)) continue;
+        if (rng() >= 0.5 * social(x).romance_openness) continue;
+        push({kind: 'npc_confession', from: x.id, to: y.id});
+        const yx = cur(y.id, x.id);
+        const accepts = yx.attraction >= COUPLE.attraction && yx.sympathy >= COUPLE.sympathy && !bondOf(y.id) && rng() < 0.5 + social(y).romance_openness / 2;
+        if (accepts) {
+          bonds.push({kind: 'couple', a: a.id, b: b.id, status: 'active', since_tick: tick, since_period: period});
+          push({kind: 'npc_couple', from: x.id, to: y.id});
+        } else {
+          push({kind: 'npc_rejected', from: y.id, to: x.id});
+          change(x.id, y.id, 'attraction', -8); change(x.id, y.id, 'irritation', 3);
+        }
+        break;
+      }
+    } else {
+      // Расставание решает каждый сам — по своим обидам и раздражению.
+      for (const [x, y] of [[a, b], [b, a]]) {
+        const xy = cur(x.id, y.id);
+        if (xy.resentment + xy.irritation / 2 > 60 && rng() < 0.5) {
+          bonds.push({...couple, status: 'ended', ended_tick: tick, ended_period: period, reason: 'накопившиеся обиды', ended_by: x.id});
+          push({kind: 'npc_breakup', from: x.id, to: y.id});
+          break;
+        }
+      }
+    }
+  }
+  for (const c of npcs) jealousy(c);
+
+  // Кто из NPC провёл этот период рядом с игроком (для «давно не виделись»).
+  for (const npc of npcs) for (const pl of players) if (here.has(npc.id) && here.has(pl.id)) together[`${npc.id}|${pl.id}`] = endMinute;
+
+  // ---------- Суточное переосмысление: в последнем периоде суток, только о тех, с кем за сутки не виделись ----------
+  const reflected = period % DAY_PERIODS === DAY_PERIODS - 1;
+  if (reflected) {
+    const metToday = new Set([...(L.day?.index === day ? L.day.met : []), ...met]);
     for (const x of npcs) {
       const T = x.personality.temperament, g = x.personality.grudge;
       const targets = [...new Set([...Object.keys(state.relations[x.id] ?? {}), ...Object.keys(x.initial_relations ?? {})])]
         .filter(y => y !== x.id && state.characters[y] && isAlive(state.characters[y])).sort();
       for (const y of targets) {
-        if (metToday.has(`${x.id}|${y}`) || (here.has(x.id) && here.has(y))) continue;
+        if (metToday.has(pairKey(x.id, y)) || (here.has(x.id) && here.has(y))) continue;
         const r = cur(x.id, y), couple = partnerOf(x.id) === y;
-        // Интерес угасает без встреч; привязанность и теплота замедляют. Симпатия и доверие сами не растут.
+        // Интерес угасает без встреч; привязанность и теплота замедляют. Само по себе время ничего не прибавляет.
         if (r.attraction > 0) reflect(x.id, y, 'attraction', -round(0.6 * (1 - attachment(x, y)) * (1 - 0.5 * T.warmth) * (couple ? 0.3 : 1), 2), 'интерес угасает без встреч');
+        const permanentAct = pairHistory(state, x.id, y).interactions.some(i => i.acts.some(k => g.permanent_on.includes(k)))
+          || activeDecisions(state, x.id, y).some(d => d.reopen?.permanent);
+        // Переосмысление конкретного пережитого эпизода (каждый — не более одного раза).
+        const done = new Set([...(L.reappraised?.[`${x.id}|${y}`] ?? []), ...reappraised.filter(e => e.key === `${x.id}|${y}`).map(e => e.episode)]);
+        const ep = episodesOf(state, x, y, allEvents()).filter(e => !done.has(e.id)).sort((p, q) => Math.abs(q.valence) - Math.abs(p.valence) || p.id.localeCompare(q.id))[0];
+        if (ep && rng() < 0.3 * (0.5 + 0.5 * T.warmth) * (Math.abs(ep.valence) >= 1 ? 1 : 0.5)) {
+          reappraised.push({key: `${x.id}|${y}`, episode: ep.id});
+          const u = rng(), cog = x.personality.cognition ?? {suspicion: 0.5};
+          if (ep.valence >= 1) {
+            const obstacle = blocked(x.id, y) || r.resentment >= 50;
+            if (!obstacle && u < 0.3 + 0.4 * T.warmth - 0.3 * (cog.suspicion - 0.5)) {
+              const why = `вспоминает и переосмысляет: ${ep.what}`;
+              reflect(x.id, y, 'sympathy', round(Math.min(4, 1 + ep.valence / 3), 2), why);
+              if (ep.trust) reflect(x.id, y, 'trust', 1, why);
+              // Влечение — только если оно уже было, интерес по ориентации и открытость; не из дружбы и не к занятому.
+              const other = partnerOf(x.id) && partnerOf(x.id) !== y;
+              if (ep.romantic && interested(x, state.characters[y]) && social(x).romance_openness > 0.25 && r.attraction >= 10 && !other && !(partnerOf(y) && partnerOf(y) !== x.id))
+                reflect(x.id, y, 'attraction', round(2 * social(x).romance_openness, 2), why);
+            } else if (cog.suspicion >= 0.6 && u > 0.9) reflect(x.id, y, 'trust', -1, `сомневается в искренности: ${ep.what}`);
+          } else if (ep.valence <= -1) {
+            if (!permanentAct && g.forgiveness >= 0.5 && g.holds < 0.5 && u < 0.3 * g.forgiveness) reflect(x.id, y, 'resentment', -1.5, `понимает, почему так вышло: ${ep.what}`);
+            else if (g.holds >= 0.5 && u < 0.3 * g.holds) reflect(x.id, y, 'resentment', 1.5, `вспоминает обиду: ${ep.what}`);
+          }
+        }
         if (r.resentment >= 10) {
-          const permanentAct = pairHistory(state, x.id, y).interactions.some(i => i.acts.some(k => g.permanent_on.includes(k)))
-            || activeDecisions(state, x.id, y).some(d => d.reopen?.permanent);
           if (!permanentAct && g.forgiveness >= 0.5 && g.holds < 0.5 && rng() < 0.25 * g.forgiveness) {
             reflect(x.id, y, 'resentment', -round(2 + 3 * g.forgiveness, 2), 'переосмыслил(а) ссору и смягчился(ась)');
             reflect(x.id, y, 'irritation', -3, 'переосмыслил(а) ссору и смягчился(ась)');
@@ -308,70 +428,70 @@ export function socialLife({state, hours, seed}) {
             const close = couple || attachment(x, y) >= 0.3 || now.attraction >= 40;
             decisions.push({kind: close ? 'relationship_ended' : 'no_contact', npc: x.id, subject: y, scope: 'durable', basis: 'life:reflection',
               reopen: decisionReopen(x.personality, g.holds >= 0.85)});
-            events.push({tick, kind: 'npc_resolve', from: x.id, to: y, decision: close ? 'relationship_ended' : 'no_contact'});
+            push({kind: 'npc_resolve', from: x.id, to: y, decision: close ? 'relationship_ended' : 'no_contact'});
             if (couple) {
-              const bond = bondOf(x.id);
-              bonds.push({...bond, status: 'ended', ended_tick: tick, reason: 'решение после долгих обид', ended_by: x.id});
-              events.push({tick, kind: 'npc_breakup', from: x.id, to: y});
+              bonds.push({...bondOf(x.id), status: 'ended', ended_tick: tick, ended_period: period, reason: 'решение после долгих обид', ended_by: x.id});
+              push({kind: 'npc_breakup', from: x.id, to: y});
             }
           }
         }
         const now = cur(x.id, y);
-        if (now.attraction >= 40 && (now.trust < 40 || now.irritation + now.resentment >= 40) && !reflections.get(`${x.id}→${y}`)?.reasons.includes('сомневается в отношениях') && rng() < 0.3)
+        if (now.attraction >= 40 && (now.trust < 40 || now.irritation + now.resentment >= 40) && rng() < 0.3)
           reflect(x.id, y, 'attraction', -3, 'сомневается в отношениях');
       }
     }
+    for (const r of reflections.values()) push({kind: 'npc_reflection', ...r});
   }
-  for (const r of reflections.values()) events.push({tick, kind: 'npc_reflection', ...r});
 
-  // ---------- Обращения к игроку: по собственным чувствам и сведениям NPC ----------
-  const days = hours / 24;
+  // ---------- Обращения к игроку: по собственным чувствам и сведениям NPC; шанс — за период, не за вызов ----------
   for (const npc of npcs) for (const pl of players) {
-    const together = here.has(npc.id) && here.has(pl.id);
+    const isTogether = here.has(npc.id) && here.has(pl.id);
     const known = hasRelation(npc, pl.id);
-    if (!known && !together) continue;
+    if (!known && !isTogether) continue;
     if (state.intentions.some(i => i.status === 'active' && i.npc === npc.id && i.about === pl.id && ['contact_player', 'avoid'].includes(i.kind))) continue;
-    if (!(periods > 0)) continue;
     const S = social(npc), T = npc.personality.temperament;
     const r = cur(npc.id, pl.id);
     const basis = {sympathy: round(r.sympathy, 1), attraction: round(r.attraction, 1), trust: round(r.trust, 1), resentment: round(r.resentment, 1)};
-    const push = (mode, disclosure = 'message') => {
+    const contact = (mode, disclosure = 'message') => {
       intentions.push({npc: npc.id, kind: 'contact_player', about: pl.id, priority: 1, disclosure, mode, basis});
-      events.push({tick, kind: 'npc_contacts_player', from: npc.id, to: pl.id, mode});
+      push({kind: 'npc_contacts_player', from: npc.id, to: pl.id, mode});
     };
     // Только что принятое решение порвать — NPC может сам сообщить об этом.
     const ended = decisions.find(d => d.npc === npc.id && d.subject === pl.id && d.kind === 'relationship_ended');
-    if (ended) { if (!together && T.assertiveness >= 0.4) push('end_relationship'); continue; }
+    if (ended) { if (!isTogether && T.assertiveness >= 0.4) contact('end_relationship'); continue; }
     if (blocked(npc.id, pl.id)) continue;
     if (!known) {
       // Незнакомый игрок: только непринуждённый разговор и только при подтверждённом совместном присутствии в сцене.
-      if (rng() < 0.5 * S.sociability * T.warmth * Math.min(1, periods / 2)) push('small_talk', 'on_encounter');
+      if (rng() < perPeriod(0.5 * S.sociability * T.warmth) * weight) contact('small_talk', 'on_encounter');
       continue;
     }
-    if (together) continue; // знакомые в одной сцене общаются в ходе игры
+    if (isTogether) continue; // знакомые в одной сцене общаются в ходе игры
     const regret = [...state.intentions.filter(i => i.status === 'active'), ...mind.intentions].some(i => i.npc === npc.id && i.about === pl.id && i.kind === 'reconcile');
-    if (regret) { if (rng() < 0.3 + 0.5 * T.warmth) push('apologize'); continue; }
-    const missing = Math.min(1, days / 7) * (0.5 + 0.5 * T.warmth);
+    if (regret) { if (rng() < perPeriod(0.3 + 0.5 * T.warmth) * weight) contact('apologize'); continue; }
+    // Тоска: сколько суток NPC не видел игрока (с начала учёта, без ретроактивных догадок) — по его привязанности и теплоте.
+    const since = L.last_together?.[`${npc.id}|${pl.id}`] ?? L.accounted_from ?? 0;
+    const missing = Math.min(1, Math.max(0, endMinute - since) / (7 * 1440)) * (0.5 + 0.5 * T.warmth);
     const warm = (r.sympathy + 0.7 * r.attraction + 0.3 * r.trust) / 170 * (0.7 + 0.6 * missing);
     const angry = (r.resentment + r.irritation) / 200 * T.assertiveness;
-    const chance = clamp(Math.max(warm, angry) * S.sociability * Math.min(1, periods / 3), 0, 0.9);
-    if (rng() >= chance) continue;
-    const softened = reflections.get(`${npc.id}→${pl.id}`)?.reasons.some(w => w.startsWith('переосмыслил'));
+    if (rng() >= perPeriod(Math.min(0.9, Math.max(warm, angry) * S.sociability)) * weight) continue;
+    const softened = allEvents().some(e => e.kind === 'npc_reflection' && e.from === npc.id && e.to === pl.id && e.period >= period - 3 * DAY_PERIODS
+      && e.reasons.some(w => w.startsWith('переосмыслил') || w.startsWith('понимает')));
     let mode;
     // Был конфликт, и NPC сам его переосмыслил: обращение — попытка помириться (исход решает игрок).
-    const conflict = relation(state, npc.id, pl.id).resentment >= 20;
-    if (softened && conflict && r.sympathy >= 30 && T.warmth >= 0.5) mode = 'reconcile';
+    if (softened && r.sympathy >= 30 && T.warmth >= 0.5) mode = 'reconcile';
     else if (angry > warm) mode = 'confront';
     else if (r.attraction >= 65 && S.romance_openness >= 0.5 && T.assertiveness >= 0.5) mode = 'confess';
     else if (attachment(npc, pl.id) >= 0.5 || r.sympathy >= 70) mode = 'call';
     else if (r.sympathy >= 55 || (r.attraction >= 50 && S.romance_openness > 0.3)) mode = 'invite';
     else mode = 'message';
-    push(mode);
+    contact(mode);
   }
 
-  const cognition = mind.patch();
-  const c = {origin: `life:${tick}`, tick, hours, periods, relation_deltas: Object.values(deltas), social_events: events,
-    intentions: [...mind.intentions, ...intentions], bonds, decisions_created: [...mind.decisions, ...decisions], cognition};
+  const c = {origin: `life:p${period}`, tick, period, weight, relation_deltas: Object.values(deltas), social_events: events,
+    intentions: [...mind.intentions, ...intentions], bonds, decisions_created: [...mind.decisions, ...decisions], cognition: mind.patch(),
+    life_state: {day, met: [...new Set(met)].sort(), reflected, together, reappraised}};
   c.hash = hashOf(c);
   return c;
 }
+
+export {socialLife} from './time.js';

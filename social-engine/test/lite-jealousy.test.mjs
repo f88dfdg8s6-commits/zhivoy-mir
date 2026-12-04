@@ -43,7 +43,8 @@ function live(st, seed, hours) {
   return life;
 }
 const jealous = (life, from = 'alla') => life.social_events.filter(e => e.kind === 'npc_jealousy' && e.from === from);
-const romanceMemories = (st, npc) => st.cognition.memories.filter(m => m.npc === npc && m.claim.predicate === 'romance');
+// Сведения о романе: об интересе (romance) и о поступке — флирте (flirted).
+const romanceMemories = (st, npc) => st.cognition.memories.filter(m => m.npc === npc && ['romance', 'flirted'].includes(m.claim.predicate));
 
 test('скрытое влечение партнёра, которого никто не наблюдал, не вызывает ревности', () => {
   const {st, seed} = world();
@@ -236,7 +237,8 @@ test('без телепатии во всей жизни: каждая ревн�
   }
   // Сцена выяснения отношений: ответ партнёра записан как его слова в памяти ревнующего, а не как истина.
   for (const e of st.social_log.filter(x => x.kind === 'npc_jealous_scene')) {
-    assert.ok(st.cognition.memories.some(m => m.npc === e.from && m.source === e.to && m.claim.predicate === 'romance'));
+    // Отказ отвечать слов не оставляет; иначе — слова отвечающего (об интересе и/или поступке) в памяти спросившего.
+    if (e.answer !== 'refused') assert.ok(st.cognition.memories.some(m => m.npc === e.from && m.source === e.to && ['romance', 'flirted'].includes(m.claim.predicate)));
   }
   const views = [r, ctx.narrator('get_turn_context', {universe_id: u}), ctx.narrator('get_game_brief', {universe_id: u})];
   for (const v of views) {

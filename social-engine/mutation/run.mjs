@@ -50,7 +50,7 @@ async function trial(i) {
   const dir = copy();
   const path = join(dir, file);
   const src = readFileSync(path, 'utf8');
-  if (!src.includes(find)) { rows[i] = [name, 'НЕ ПРИМЕНЁН (шаблон не найден)']; survived++; rmSync(dir, {recursive: true, force: true}); return; }
+  if (!src.includes(find)) { rows[i] = [name, 'НЕ ПРИМЕНЁН (шаблон не найден)']; survived++; console.log(`✗ ${name}: ${rows[i][1]}`); rmSync(dir, {recursive: true, force: true}); return; }
   writeFileSync(path, src.replace(find, replace));
   const r = await runTestsAsync(dir);
   rmSync(dir, {recursive: true, force: true});

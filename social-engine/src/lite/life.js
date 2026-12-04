@@ -25,7 +25,7 @@ import {Mind} from '../cognition/mind.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
 
 export const PERIOD_HOURS = 8;
-export const PERIOD_MINUTES = PERIOD_HOURS * 60;
+export const PERIOD_MS = PERIOD_HOURS * 3_600_000;
 export const DAY_PERIODS = 3;
 const COUPLE = {attraction: 60, sympathy: 55};
 const JEALOUS_AT = 0.5, EASED_AT = 0.35; // порог толкования «измена вероятна» и порог снятия ревности (гистерезис)
@@ -40,7 +40,7 @@ const shared = (a, b) => a.filter(x => b.includes(x));
 const logistic = L => 1 / (1 + Math.exp(-L));
 /** Суточная вероятность → вероятность за один из трёх периодов суток (без зависимости от длины шага). */
 const perPeriod = pDay => 1 - Math.pow(1 - clamp(pDay, 0, 0.95), 1 / DAY_PERIODS);
-const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 function knows(state, a, b) {
   return attachment(a, b.id) >= 0.1 || attachment(b, a.id) >= 0.1 || !!state.relations[a.id]?.[b.id] || !!state.relations[b.id]?.[a.id]
@@ -139,8 +139,8 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   const rng = seededRandom(`${seed}:life:period:${period}`);
   const L = state.life ?? {day: {index: -1, met: []}, last_together: {}, reappraised: {}, accounted_from: 0};
   const day = Math.floor(period / DAY_PERIODS);
-  const endMinute = (period + 1) * PERIOD_MINUTES;
-  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [], met = [], reappraised = [], together = {};
+  const endMs = (period + 1) * PERIOD_MS;
+  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [], met = [], reappraised = [];
   const mind = new Mind(state, {tick, rng});
   mind.deltas = deltas; // последствия выводов Cognition Engine и жизни — в одном наборе изменений
   const npcs = Object.values(state.characters).filter(c => isNpc(c) && isAlive(c) && social(c)).sort((a, b) => a.id.localeCompare(b.id));
@@ -377,7 +377,6 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   for (const c of npcs) jealousy(c);
 
   // Кто из NPC провёл этот период рядом с игроком (для «давно не виделись»).
-  for (const npc of npcs) for (const pl of players) if (here.has(npc.id) && here.has(pl.id)) together[`${npc.id}|${pl.id}`] = endMinute;
 
   // ---------- Суточное переосмысление: в последнем периоде суток, только о тех, с кем за сутки не виделись ----------
   const reflected = period % DAY_PERIODS === DAY_PERIODS - 1;
@@ -470,7 +469,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     if (regret) { if (rng() < perPeriod(0.3 + 0.5 * T.warmth) * weight) contact('apologize'); continue; }
     // Тоска: сколько суток NPC не видел игрока (с начала учёта, без ретроактивных догадок) — по его привязанности и теплоте.
     const since = L.last_together?.[`${npc.id}|${pl.id}`] ?? L.accounted_from ?? 0;
-    const missing = Math.min(1, Math.max(0, endMinute - since) / (7 * 1440)) * (0.5 + 0.5 * T.warmth);
+    const missing = Math.min(1, Math.max(0, endMs - since) / (7 * 24 * 3_600_000)) * (0.5 + 0.5 * T.warmth);
     const warm = (r.sympathy + 0.7 * r.attraction + 0.3 * r.trust) / 170 * (0.7 + 0.6 * missing);
     const angry = (r.resentment + r.irritation) / 200 * T.assertiveness;
     if (rng() >= perPeriod(Math.min(0.9, Math.max(warm, angry) * S.sociability)) * weight) continue;
@@ -489,7 +488,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
 
   const c = {origin: `life:p${period}`, tick, period, weight, relation_deltas: Object.values(deltas), social_events: events,
     intentions: [...mind.intentions, ...intentions], bonds, decisions_created: [...mind.decisions, ...decisions], cognition: mind.patch(),
-    life_state: {day, met: [...new Set(met)].sort(), reflected, together, reappraised}};
+    life_state: {day, met: [...new Set(met)].sort(), reflected, reappraised}};
   c.hash = hashOf(c);
   return c;
 }

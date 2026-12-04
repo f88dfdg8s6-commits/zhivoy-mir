@@ -1,12 +1,17 @@
 // Планировщик социального времени «Живого мира Lite».
 //
-// Отсчёт: абсолютная минута = минута от полуночи дня начала календаря (calendar.start) + прошедшие игровые минуты
-// (clock.social_hours × 60, с округлением до минуты). Период k — интервал [480·k, 480·(k+1)), т. е. 00–08, 08–16,
-// 16–24 игровых часов; сутки — три периода, граница суток — полночь календаря.
+// Отсчёт ведётся в целых игровых миллисекундах: абсолютный момент = миллисекунда от полуночи дня начала календаря
+// (calendar.start) + clock.social_ms. Часы шага переводятся в миллисекунды один раз (округление до 1 мс, для любых
+// шагов с точностью до 10⁻⁶ ч — точно), дальше складываются целые числа: разбиение времени на вызовы не накапливает
+// ошибки. clock.social_hours = social_ms / 3 600 000. Период k — интервал [k·8 ч, (k+1)·8 ч), т. е. 00–08, 08–16,
+// 16–24; сутки — три периода, граница суток — полночь календаря.
 //
-// Устойчивое состояние (state.life): cursor — номер следующего необработанного периода; accounted_from — минута,
-// с которой ведётся учёт (начало вселенной или момент перехода старого состояния на планировщик); day — встречи
-// текущих суток; last_together — когда NPC последний раз был рядом с игроком; reappraised — переосмысленные эпизоды.
+// Устойчивое состояние (state.life, version 2, моменты — в мс): cursor — номер следующего необработанного периода;
+// accounted_from — момент, с которого ведётся учёт (начало вселенной или переход старого состояния на планировщик);
+// day — с кем виделись за текущие сутки (встречи NPC и всё время, проведённое вместе в одной сцене); last_together —
+// когда NPC последний раз был рядом с игроком; reappraised — переосмысленные эпизоды.
+// Совместное присутствие учитывается за каждый отрезок времени (событие clock_advanced) по сцене этого отрезка, а не
+// только по тому, кто рядом в момент границы периода.
 // Дробный остаток не теряется и не округляется случайно: он просто остаётся частью незавершённого периода.
 //
 // Период k обрабатывается ровно один раз — когда часы пересекают его конец, в таком порядке событий журнала:
@@ -16,24 +21,28 @@
 // Обычные ходы, OOC, «перепиши» и чтение контекста часов не двигают: время идёт только через advance_time.
 import {advanceTime} from '../social/tick.js';
 import {cognitionTick} from '../cognition/investigate.js';
-import {relation} from '../social/state.js';
+import {isAlive, relation} from '../social/state.js';
 import {applyConsequences} from '../social/resolve.js';
 import {parseStart} from './calendar.js';
-import {PERIOD_HOURS, PERIOD_MINUTES, lifePeriod} from './life.js';
+import {PERIOD_HOURS, PERIOD_MS, DAY_PERIODS, lifePeriod, pairKey} from './life.js';
 import {hashOf, round} from '../util.js';
 import {reduce} from '../reducer.js';
 
-export function epochMinute(state) {
+export const HOUR_MS = 3_600_000;
+export const toMs = hours => Math.round(hours * HOUR_MS);
+export function epochMs(state) {
   const d = new Date(parseStart(state.calendar?.start ?? '2000-01-01T00:00'));
-  return d.getUTCHours() * 60 + d.getUTCMinutes();
+  return (d.getUTCHours() * 60 + d.getUTCMinutes()) * 60_000;
 }
-export const nowMinute = state => epochMinute(state) + Math.round(state.clock.social_hours * 60);
+/** Прошедшее игровое время в целых мс (для состояний до v3 — из social_hours, один раз). */
+export const elapsedMs = state => state.clock.social_ms ?? toMs(state.clock.social_hours);
+export const nowMs = state => epochMs(state) + elapsedMs(state);
 
 /** Начальное состояние планировщика. Для старых вселенных — с текущего момента, без ретроактивных событий. */
 export function initialLife(state) {
-  const t = nowMinute(state);
-  const cursor = Math.floor(t / PERIOD_MINUTES);
-  return {version: 1, cursor, accounted_from: t, day: {index: Math.floor(cursor / 3), met: []},
+  const t = nowMs(state);
+  const cursor = Math.floor(t / PERIOD_MS);
+  return {version: 2, cursor, accounted_from: t, day: {index: Math.floor(cursor / DAY_PERIODS), met: []},
     periods_processed: 0, days_reflected: 0, last_together: {}, reappraised: {}};
 }
 
@@ -43,14 +52,15 @@ export function initialLife(state) {
  * ограничение — только схема advance_time (не больше года за вызов), время не отбрасывается.
  */
 export function advanceLite({state, hours, seed, emit}) {
-  if (!state.life) emit('life_scheduler_started', {life: initialLife(state), migrated_at_hours: state.clock.social_hours});
-  let t = nowMinute(state);
-  const end = t + Math.round(hours * 60);
+  // version 1 существовала только в разработке v3 (без единиц в мс) и не публиковалась: начинается заново.
+  if (state.life?.version !== 2) emit('life_scheduler_started', {life: initialLife(state), migrated_at_hours: state.clock.social_hours});
+  let t = nowMs(state);
+  const end = t + toMs(hours);
   const processed = [];
-  while ((state.life.cursor + 1) * PERIOD_MINUTES <= end) {
-    const k = state.life.cursor, boundary = (k + 1) * PERIOD_MINUTES;
-    if (boundary > t) { emit('clock_advanced', {minutes: boundary - t}); t = boundary; }
-    const weight = round((boundary - Math.max(k * PERIOD_MINUTES, state.life.accounted_from)) / PERIOD_MINUTES, 6);
+  while ((state.life.cursor + 1) * PERIOD_MS <= end) {
+    const k = state.life.cursor, boundary = (k + 1) * PERIOD_MS;
+    if (boundary > t) { emit('clock_advanced', {ms: boundary - t}); t = boundary; }
+    const weight = round((boundary - Math.max(k * PERIOD_MS, state.life.accounted_from)) / PERIOD_MS, 6);
     const h = PERIOD_HOURS * weight, pseed = `${seed}:period:${k}`;
     const tick = advanceTime({state, hours: h, seed: pseed});
     emit('social_tick', {period: k, consequences: tick});
@@ -60,15 +70,33 @@ export function advanceLite({state, hours, seed, emit}) {
     emit('cognition_updated', {consequences: cognition, period: k});
     processed.push({period: k, tick, life, cognition});
   }
-  if (end > t) emit('clock_advanced', {minutes: end - t});
+  if (end > t) emit('clock_advanced', {ms: end - t});
   return processed;
 }
 
 /** Применение событий планировщика к состоянию (вызывается из reducer). */
 export function reduceLiteTime(state, type, p) {
   switch (type) {
-    case 'life_scheduler_started': state.life = structuredClone(p.life); return true;
-    case 'clock_advanced': state.clock.social_hours = (Math.round(state.clock.social_hours * 60) + p.minutes) / 60; return true;
+    case 'life_scheduler_started':
+      state.life = structuredClone(p.life);
+      state.clock.social_ms = elapsedMs(state);
+      state.clock.social_hours = state.clock.social_ms / HOUR_MS;
+      return true;
+    case 'clock_advanced': {
+      state.clock.social_ms = elapsedMs(state) + p.ms;
+      state.clock.social_hours = state.clock.social_ms / HOUR_MS;
+      // Все, кто был в сцене на протяжении этого отрезка, провели его вместе: это встреча за сутки
+      // (для NPC и игрока одинаково), а для пары «NPC — игрок» — и последнее совместное время.
+      const L = state.life, now = nowMs(state);
+      const day = Math.floor((now - 1) / (PERIOD_MS * DAY_PERIODS));
+      if (L.day.index !== day) L.day = {index: day, met: []};
+      const ids = [...new Set(state.scene.present.map(x => x.id))].filter(id => state.characters[id] && isAlive(state.characters[id])).sort();
+      const pairs = [];
+      for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) pairs.push(pairKey(ids[i], ids[j]));
+      L.day.met = [...new Set([...L.day.met, ...pairs])].sort();
+      for (const a of ids) for (const b of ids) if (state.characters[a].kind !== 'player' && state.characters[b].kind === 'player') L.last_together[`${a}|${b}`] = now;
+      return true;
+    }
     case 'social_tick': applyConsequences(state, p.consequences); return true;
     case 'life_period': {
       applyConsequences(state, p.life);
@@ -80,7 +108,6 @@ export function reduceLiteTime(state, type, p) {
       const L = state.life, s = p.life.life_state;
       if (L.day.index !== s.day) L.day = {index: s.day, met: []};
       L.day.met = [...new Set([...L.day.met, ...s.met])].sort();
-      Object.assign(L.last_together, s.together);
       for (const r of s.reappraised) (L.reappraised[r.key] ??= []).push(r.episode);
       L.cursor = p.period + 1;
       L.periods_processed += 1;

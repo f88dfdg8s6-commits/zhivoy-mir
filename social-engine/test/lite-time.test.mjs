@@ -72,7 +72,7 @@ test('4.1B 23 ч + 1 ч и переход через полночь: грани�
   assert.deepEqual(periodsOf(a.ctx, a.u), [2], 'обработан ровно последний период первых суток');
   assert.equal(state(a.ctx, a.u).life.days_reflected, 1);
   assert.equal(state(a.ctx, a.u).life.cursor, 3);
-  assert.equal(state(a.ctx, a.u).life.day.index, 0, 'новые сутки начнутся с первым периодом');
+  assert.equal(state(a.ctx, a.u).life.day.index, 1, 'с 00:00 идут новые сутки: их встречи учитываются уже в них');
   advance(a.ctx, a.u, 8);   // 08:10 — первый период вторых суток завершён
   assert.deepEqual(periodsOf(a.ctx, a.u), [2, 3]);
   assert.equal(state(a.ctx, a.u).life.day.index, 1);
@@ -131,8 +131,8 @@ test('4.1E+ длинная перемотка (40 суток = 120 период�
   assert.deepEqual(ps, Array.from({length: 120}, (_, i) => i + 2));
   assert.equal(t.st.life.days_reflected, 40);
   assert.equal(t.st.clock.social_hours, 960);
-  const mins = journal(t.ctx, t.u).filter(e => e.type === 'clock_advanced').reduce((s, e) => s + e.payload.minutes, 0);
-  assert.equal(mins, 960 * 60, 'всё время учтено в журнале ровно один раз');
+  const ms = journal(t.ctx, t.u).filter(e => e.type === 'clock_advanced').reduce((s, e) => s + e.payload.ms, 0);
+  assert.equal(ms, 960 * 3_600_000, 'всё время учтено в журнале ровно один раз');
 });
 
 test('4.1F ходы, OOC, «перепиши», чтение контекста и повтор запроса не создают периодов и не двигают часы', () => {
@@ -168,15 +168,54 @@ test('переход старой вселенной Lite на планиров�
   const t = trip([0.5]);
   const old = structuredClone(t.st);
   delete old.life;                          // состояние Lite v2: планировщика ещё нет
+  delete old.clock.social_ms;               // и счёта в миллисекундах тоже
   old.clock.social_hours = 50;              // время уже шло по старым правилам
   const log = old.social_log.length;
   const out = socialLife({state: old, hours: 1, seed: 's'});
   assert.equal(out.periods, 0, 'прошлое не досчитывается задним числом');
   assert.deepEqual(out.social_events, []);
-  assert.equal(out.life.accounted_from, 1180 + 3000);
+  assert.equal(out.life.accounted_from, (1180 + 3000) * 60_000);
   assert.equal(out.life.cursor, Math.floor((1180 + 3000) / 480));
   const next = socialLife({state: old, hours: 24, seed: 's'});
   assert.equal(next.periods, 3);
   assert.ok(next.social_events.every(e => e.period >= Math.floor((1180 + 3000) / 480)));
   assert.equal(old.social_log.length, log, 'исходное состояние не изменено');
+});
+
+test('4.1G дробные шаги не накапливают ошибку округления: 1,1 ч = 10 × 0,11 ч', () => {
+  const one = trip([1.1]), ten = trip(Array(10).fill(0.11));
+  assert.equal(ten.st.clock.social_hours, one.st.clock.social_hours);
+  assert.deepEqual(ten.ctx.narrator('get_turn_context', {universe_id: ten.u}).presentation.stamp, one.ctx.narrator('get_turn_context', {universe_id: one.u}).presentation.stamp);
+  // Неровные дробные шаги на сутки и одно и то же время одним вызовом.
+  const steps = [0.11, 0.13, 0.17, 0.19, 0.23, 1.29, 2.31, 0.37, 4.41, 0.43, 3.47, 0.53, 10.36];
+  const sum = steps.reduce((s, h) => s + Math.round(h * 100), 0) / 100;
+  assert.equal(sum, 24);
+  assert.deepEqual(semantic(trip(steps).st), semantic(trip([24]).st));
+});
+
+test('4.1H совместно проведённое время учитывается, даже если к границе периода игрок уже ушёл', () => {
+  // 19:40 — вечер в баре с Глебом, Лерой и Тимуром, 4 ч; затем игрок уходит; через полчаса — полночь.
+  const ctx = liteSetup();
+  const sc = liteScenario();
+  const u = importLite(ctx, sc);
+  scene(ctx, u, sc.scenes.evening);
+  advance(ctx, u, 4);                  // 23:40 — граница периода ещё не пройдена
+  scene(ctx, u, sc.scenes.road);       // игрок ушёл
+  advance(ctx, u, 0.5);                // 00:10 — обработан период 16–24 и суточное переосмысление
+  const L = state(ctx, u).life;
+  const t2340 = (1180 + 240) * 60000;
+  for (const npc of ['gleb', 'lera', 'timur']) {
+    assert.equal(L.last_together[`${npc}|player`], t2340, `${npc}: вечер с игроком не забыт`);
+  }
+  assert.equal(L.last_together['vera|player'], undefined, 'кого не было рядом — тот не был рядом');
+  // Переосмысление этих суток не считает их «давно не видевшимися».
+  const p2 = journal(ctx, u).find(e => e.type === 'life_period' && e.payload.period === 2).payload.life;
+  for (const r of p2.social_events.filter(e => e.kind === 'npc_reflection' && e.to === 'player'))
+    assert.ok(!['gleb', 'lera', 'timur'].includes(r.from), `${r.from}: «интерес угасает без встреч» после вечера вместе`);
+  // То же самое при другом разбиении: 2 + 2 ч вместе, потом 0,25 + 0,25 ч.
+  const ctx2 = liteSetup();
+  const u2 = importLite(ctx2, sc);
+  scene(ctx2, u2, sc.scenes.evening); advance(ctx2, u2, 2); advance(ctx2, u2, 2);
+  scene(ctx2, u2, sc.scenes.road); advance(ctx2, u2, 0.25); advance(ctx2, u2, 0.25);
+  assert.deepEqual(semantic(state(ctx2, u2)), semantic(state(ctx, u)));
 });

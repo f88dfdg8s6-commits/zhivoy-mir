@@ -98,14 +98,16 @@ export const MUTANTS = [
   ["Перепиши откатывает игровое время", "src/lite/tools.js", "if (t.committed_hours !== state.clock.social_hours) fail(", "if (false) fail("],
   ['Реестр исполнения завышает уровень статьи', 'constitution/enforcement.json', '"aed366291942ee227bbfc9c0e04298aed17e31503765bce368c36f5ebb5b7154",\n      "level": "instruction"', '"aed366291942ee227bbfc9c0e04298aed17e31503765bce368c36f5ebb5b7154",\n      "level": "code_partial"'],
   // ---------- v3: социальное время ----------
-  ["v3: курсор планировщика сбрасывается при каждом вызове", "src/lite/time.js", "if (!state.life) emit('life_scheduler_started'", "emit('life_scheduler_started'"],
-  ["v3: случайное округление числа периодов вместо накопления", "src/lite/time.js", "const end = t + Math.round(hours * 60);", "const end = t + Math.max(0, Math.round(hours / 8 + Math.random() - 0.5)) * 480;"],
+  ["v3: курсор планировщика сбрасывается при каждом вызове", "src/lite/time.js", "if (state.life?.version !== 2) emit('life_scheduler_started'", "emit('life_scheduler_started'"],
+  ["v3: случайное округление числа периодов вместо накопления", "src/lite/time.js", "const end = t + toMs(hours);", "const end = t + Math.max(0, Math.round(hours / 8 + Math.random() - 0.5)) * PERIOD_MS;"],
   ["v3: seed жизни от номера вызова, а не периода", "src/lite/time.js", "const life = lifePeriod({state, seed, period: k, weight});", "const life = lifePeriod({state, seed: `${seed}:call:${processed.length}`, period: k, weight});"],
   ["v3: потеря истории встреч за сутки", "src/lite/time.js", "L.day.met = [...new Set([...L.day.met, ...s.met])].sort();", "L.day.met = [...s.met].sort();"],
   // Курсор после перезапуска или нового вызова откатывается на период назад: последний период обрабатывается повторно.
-  ["v3: повторная обработка периодов (курсор откатывается при новом вызове)", "src/lite/time.js", "  let t = nowMinute(state);\n", "  if (state.life.periods_processed) state.life.cursor -= 1;\n  let t = nowMinute(state);\n"],
-  ["v3: время сверх предела отбрасывается", "src/lite/time.js", "const end = t + Math.round(hours * 60);", "const end = t + Math.round(Math.min(hours, 24 * 30) * 60);"],
+  ["v3: повторная обработка периодов (курсор откатывается при новом вызове)", "src/lite/time.js", "  let t = nowMs(state);\n", "  if (state.life.periods_processed) state.life.cursor -= 1;\n  let t = nowMs(state);\n"],
+  ["v3: время сверх предела отбрасывается", "src/lite/time.js", "const end = t + toMs(hours);", "const end = t + toMs(Math.min(hours, 24 * 30));"],
   ["v3: Lite-отчёт о времени раскрывает деятельность NPC рассказчику", "src/engine.js", "    if (!CAPS[principal.role].includes('read.hidden')) return {...base, note: 'NPC жили своей жизнью; подробности скрыты до появления игрового основания.',\n      incoming_contacts:", "    if (false) return {...base, note: '',\n      incoming_contacts:"],
+  ["v3: шаг времени округляется до минуты в каждом вызове", "src/lite/time.js", "export const toMs = hours => Math.round(hours * HOUR_MS);", "export const toMs = hours => Math.round(hours * 60) * 60_000;"],
+  ["v3: совместное время учитывается только на границе периода", "src/lite/time.js", "      L.day.met = [...new Set([...L.day.met, ...pairs])].sort();\n      for (const a of ids) for (const b of ids) if (state.characters[a].kind !== 'player' && state.characters[b].kind === 'player') L.last_together[`${a}|${b}`] = now;\n", ""],
   // ---------- v3: переосмысление чувств ----------
   ["v3: запрет любого естественного укрепления чувств", "src/lite/life.js", "if (!obstacle && u < 0.3 + 0.4 * T.warmth", "if (false && !obstacle && u < 0.3 + 0.4 * T.warmth"],
   ["v3: рост симпатии без основания (само время)", "src/lite/life.js", "        const r = cur(x.id, y), couple = partnerOf(x.id) === y;\n", "        reflect(x.id, y, 'sympathy', 0.5, 'время лечит');\n        const r = cur(x.id, y), couple = partnerOf(x.id) === y;\n"],

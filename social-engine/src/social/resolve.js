@@ -7,6 +7,11 @@ import {ACTS, REACTION_LABELS} from '../model/acts.js';
 import {applyCognition} from '../cognition/mind.js';
 import {fail, hashOf, seededRandom} from '../util.js';
 
+const ANSWER_LABELS = {
+  service: {granted: 'соглашается выполнить просьбу', declined: 'отказывает в просьбе'},
+  personal: {granted: 'соглашается на личную просьбу', declined: 'отказывает в личной просьбе'}
+};
+
 export function validateActs(state, actorId, acts) {
   const actor = state.characters[actorId];
   if (!actor) fail('UNKNOWN_CHARACTER', `Персонаж ${actorId} не найден.`);
@@ -47,12 +52,28 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
   const witnessResults = witnesses.map(w => appraiseWitness({state, npc: state.characters[w.id], presence: w, actorId,
     acts, targetResults, rng: rngFor('w:' + w.id)}));
 
-  let n = 0;
-  const reactions = [...targetResults, ...witnessResults].map(r => ({
-    id: `${turnId}:r${++n}`, npc: r.npc, npc_name: state.characters[r.npc].name, role: r.role, subject: r.subject,
-    reaction: r.reaction, label: REACTION_LABELS[r.reaction], reasons: r.reasons,
-    ...(r.role === 'witness' ? {perceived: r.perceived, heard: r.heard} : {can_act: r.can_act})
-  }));
+  let n = 0, m = 0;
+  const prevWitness = previousWitnessReactions(state);
+  const reactions = [];
+  for (const r of [...targetResults, ...witnessResults]) {
+    const name = state.characters[r.npc].name;
+    const acted = (r.actions ?? []).map(a => a.label);
+    if (!r.answers_only) {
+      // Неизменная реакция свидетеля (та же, что в прошлом ходе этой сцены, без новых действий) повторно изображать не обязательно.
+      const optional = r.role === 'witness' && !acted.length && prevWitness[r.npc] === r.reaction;
+      reactions.push({
+        id: `${turnId}:r${++n}`, npc: r.npc, npc_name: name, role: r.role, subject: r.subject,
+        reaction: r.reaction, label: [REACTION_LABELS[r.reaction], ...acted].join(' и '), reasons: r.reasons,
+        ...(acted.length ? {actions: r.actions.map(a => a.kind)} : {}), ...(optional ? {optional: true} : {}),
+        ...(r.role === 'witness' ? {perceived: r.perceived, heard: r.heard} : {can_act: r.can_act})
+      });
+    }
+    for (const a of r.answers ?? []) {
+      const label = `${ANSWER_LABELS[a.consent][a.outcome]} «${a.quote}»`;
+      reactions.push({id: `${turnId}:a${++m}`, npc: r.npc, npc_name: name, role: 'answer', subject: r.subject, reaction: a.outcome === 'granted' ? 'grant' : 'decline',
+        act: a.act, act_index: a.act_index, consent: a.consent, quote: a.quote, label: label + (r.answers_only && acted.length ? ' и ' + acted.join(' и ') : ''), reasons: a.reasons});
+    }
+  }
   const all = [...targetResults, ...witnessResults];
   const consequences = {
     turn_id: turnId, turn_seq: turnSeq, actor: actorId, scene_seq: state.clock.scene_seq,
@@ -64,11 +85,20 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
     repairs: targetResults.flatMap(r => r.repairs.map(x => ({...x, npc: r.npc, subject: actorId}))),
     knowledge: all.flatMap(r => r.knowledge ?? []),
     intentions: all.flatMap(r => r.intentions),
-    interactions: targetResults.map(r => ({npc: r.npc, subject: actorId, acts: acts.filter(a => a.target === r.npc).map(a => a.kind), reaction: r.reaction, turn_seq: turnSeq, scene_seq: state.clock.scene_seq})),
-    diagnostics: targetResults.map(r => ({npc: r.npc, ratio: r.ratio, tolerance: r.tolerance, score: r.score, triggers: r.triggers}))
+    interactions: targetResults.map(r => ({npc: r.npc, subject: actorId, acts: acts.filter(a => a.target === r.npc).map(a => a.kind), reaction: r.reaction, turn_seq: turnSeq, scene_seq: state.clock.scene_seq,
+      ...(r.answers?.length ? {answers: r.answers.map(a => ({act: a.act, outcome: a.outcome}))} : {})})),
+    // v3.2: исполняемые действия (уход, отход, прекращение обслуживания, попытка позвать на помощь) — применяются редьюсером.
+    actions: all.flatMap(r => (r.actions ?? []).map(a => ({...a, turn_seq: turnSeq, scene_seq: state.clock.scene_seq}))),
+    diagnostics: targetResults.map(r => ({npc: r.npc, ratio: r.ratio, tolerance: r.tolerance, score: r.score, triggers: r.triggers, repeats: r.repeats}))
   };
   consequences.hash = hashOf({...consequences, hash: undefined});
   return consequences;
+}
+
+/** Реакции свидетелей в последнем сохранённом ходе текущей сцены (для необязательного изображения неизменного бездействия). */
+function previousWitnessReactions(state) {
+  const last = state.turn_order.map(t => state.turns[t]).filter(t => t.status === 'committed' && t.consequences?.scene_seq === state.clock.scene_seq).at(-1);
+  return Object.fromEntries((last?.consequences.reactions ?? []).filter(r => r.role === 'witness').map(r => [r.npc, r.reaction]));
 }
 
 /** Применение запечатанных последствий (общая функция для ходов и самостоятельной жизни NPC). */
@@ -121,6 +151,31 @@ export function applyConsequences(state, c) {
     if (it) Object.assign(it, {status: done.status, outcome: done.outcome});
   }
   for (const s of c.social_events ?? []) state.social_log.push({id: `s${++state.counters.social}`, ...s});
+  for (const a of c.actions ?? []) applyAction(state, a, c);
   if (c.cognition) applyCognition(state, c.cognition);
   for (const f of c.world_facts ?? []) { state.world ??= {facts: [], evidence: []}; state.world.facts.push(f); }
+}
+
+/** Исполнение действия NPC в состоянии сцены. Уход — новое событие; вернуть ушедшего может только явный вход (set_scene.returns). */
+function applyAction(state, a, c) {
+  const sc = state.scene;
+  if (a.kind === 'leave_scene') {
+    if (!sc.present.some(p => p.id === a.npc)) return;
+    sc.present = sc.present.filter(p => p.id !== a.npc);
+    state.departures ??= [];
+    state.departures.push({npc: a.npc, scene_id: sc.id, scene_seq: state.clock.scene_seq, because_of: a.because_of, via: a.via ?? null,
+      turn_seq: c.turn_seq ?? state.turn_seq, origin: c.turn_id ?? c.origin, status: 'away'});
+  } else if (a.kind === 'step_away') {
+    const p = sc.present.find(x => x.id === a.npc);
+    if (p) p.distance = 'far';
+  } else if (a.kind === 'call_for_help') {
+    state.social_log.push({id: `s${++state.counters.social}`, kind: 'call_for_help', npc: a.npc, about: a.about, to: a.to, to_label: a.to_label,
+      outcome: 'attempted', turn_seq: c.turn_seq ?? state.turn_seq, scene_seq: state.clock.scene_seq});
+    // Позванный персонал (если он в сцене) узнаёт о просьбе — это не гарантия, что он придёт или поможет.
+    if (a.to && sc.present.some(p => p.id === a.to)) {
+      state.knowledge[a.to] ??= [];
+      state.knowledge[a.to].push({id: `k${++state.counters.knowledge}`, npc: a.to, kind: 'statement', about: a.about, acts: [], targets: [a.npc],
+        content: `${a.npc} просит помочь из-за ${a.about}`, source: a.npc, confidence: 0.9, accurate: true, severity: 1, origin: c.turn_id ?? c.origin});
+    }
+  }
 }

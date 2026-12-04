@@ -144,7 +144,7 @@ test('4.1F ходы, OOC, «перепиши», чтение контекста 
   const snap = () => { const s = state(ctx, u); return JSON.stringify([s.clock.social_hours, s.life, s.social_log.length]); };
   const before = snap(), n = periodsOf(ctx, u).length;
   const {res} = liteTurn(ctx, u, {turn_id: 't1', player_text: 'Я молча стучу пальцем по стойке и говорю: «Глеб, налей».', acts: [{kind: 'request', target: 'gleb', quote: 'Глеб, налей'}]});
-  assert.throws(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o1', actor_id: 'player',
+  assert.throws(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o1', actor_id: 'player', duration_seconds: 0,
     player_text: '((сколько сейчас времени?))', acts: []}), e => e.code === 'OOC_ONLY');
   const tc = ctx.narrator('get_turn_context', {universe_id: u});
   const spans = Object.fromEntries(res.consequences.reactions.map(r => [r.id, `${r.npc_name} ${r.label}.`]));

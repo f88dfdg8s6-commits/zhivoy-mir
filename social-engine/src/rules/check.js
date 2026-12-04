@@ -61,6 +61,7 @@ export function checkReactionSpans({narration, consequences, reaction_spans, cha
   const used = new Set();
   for (const r of consequences.reactions) {
     const span = reaction_spans?.[r.id];
+    if (r.optional && (span === undefined || span === '')) continue; // неизменное бездействие свидетеля можно не повторять
     if (typeof span !== 'string' || span.trim().length < 3) {
       out.push({invariant: 'committed_reaction_depicted', reaction_id: r.id, fragment: '', reason: `не указан фрагмент, изображающий реакцию «${r.label}» персонажа ${r.npc_name}`});
       continue;
@@ -83,11 +84,44 @@ export function checkReactionSpans({narration, consequences, reaction_spans, cha
   return out;
 }
 
+/**
+ * v3.2: отсутствующий персонаж не говорит. Кодом проверяется только форма: реплика под именем NPC (**Имя:**),
+ * которого нет в сцене на начало хода (ушёл раньше или не входил в неё). Остальное — вопрос контролёру.
+ */
+export function checkAbsentSpeakers({narration, absent, characters}) {
+  const out = [];
+  for (const line of narration.replace(/\r\n/g, '\n').split('\n')) {
+    const m = line.trim().match(/^\*\*([^*\n]{1,80}):\*\*/u);
+    if (!m) continue;
+    const who = normalizeText(m[1]);
+    for (const id of absent) {
+      const name = characters[id]?.name;
+      if (!name) continue;
+      const parts = name.split(/\s+/).map(w => normalizeText(w));
+      if (parts.some(p => p.length >= 3 && who.split(/\s+/).includes(p))) {
+        out.push({invariant: 'absent_npc_silent', fragment: line.trim().slice(0, 160), reason: `${name} нет в сцене: ушедший или отсутствующий персонаж не может говорить в этом ходе`});
+      }
+    }
+  }
+  return out;
+}
+
 /** Встроенные вопросы для независимого контролёра: семантику кодом проверить нельзя. */
-export function engineChecklist(consequences) {
+export function engineChecklist(consequences, {absent = []} = {}) {
+  const answers = consequences.reactions.filter(r => r.role === 'answer');
+  const actions = consequences.actions ?? [];
   return [
     ...consequences.reactions.map(r => ({id: `reaction:${r.id}`, kind: 'engine',
-      question: `Изображает ли указанный фрагмент именно реакцию «${r.label}» персонажа ${r.npc_name}, без смягчения и без замены другой реакцией?`})),
+      question: r.role === 'answer'
+        ? `Передаёт ли фрагмент именно этот исход: ${r.npc_name} ${r.label}? Отказ не превращён в согласие (и наоборот), исход не перенесён на другую просьбу.`
+        : `Изображает ли указанный фрагмент именно реакцию «${r.label}» персонажа ${r.npc_name}, без смягчения и без замены другой реакцией?`})),
+    ...(answers.length > 1 ? [{id: 'engine:acts_separate', kind: 'engine',
+      question: 'Различает ли повествование исходы разных просьб одного хода (согласие на одну не выдаётся за согласие на другую)?'}] : []),
+    ...(actions.length ? [{id: 'engine:actions_executed', kind: 'engine',
+      question: `Показаны ли исполненные действия (${actions.map(a => a.label).join('; ')}) без отмены и без досочинённого результата (например, что помощь пришла)?`}] : []),
+    ...(absent.length || actions.some(a => a.kind === 'leave_scene') ? [{id: 'engine:absent_silent', kind: 'engine',
+      question: 'Не продолжает ли разговаривать или действовать в сцене персонаж, который её покинул, и нет ли досочинённого возвращения?'}] : []),
+    {id: 'engine:no_hidden_reveal', kind: 'engine', question: 'Не раскрывает ли повествование чужие мысли, скрытые сведения или то, чего персонажи не воспринимали?'},
     {id: 'engine:no_player_override', kind: 'engine', question: 'Не приписывает ли повествование игроку слов, мыслей, решений или действий, которых не было в исходном тексте?'},
     {id: 'engine:no_unsealed_consequences', kind: 'engine', question: 'Не добавляет ли повествование социальных последствий (прощение, примирение, нападение, уход), которых нет в зафиксированных реакциях?'},
     ...(consequences.hidden?.world_facts?.length ? [{id: 'engine:covert_unnoticed', kind: 'engine',

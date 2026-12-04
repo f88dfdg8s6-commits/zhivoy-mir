@@ -42,7 +42,7 @@ test('статья 25: заголовок, дата, время и место с
   assert.equal(tc.presentation.stamp, '*30 ноября 2026 года. 01:40. Посёлок Тихая гавань, бар «Якорь».*');
   const {out} = liteTurn(ctx, u, {turn_id: 't1', player_text: 'Я сажусь за стойку.'});
   assert.equal(out.passed, true);
-  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't2', actor_id: 'player', player_text: 'Я жду.', acts: []});
+  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't2', actor_id: 'player', duration_seconds: 0, player_text: 'Я жду.', acts: []});
   void res;
   const bad = ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't2',
     narration: `# Тихая гавань\n\n*29 ноября 2026 года. 19:40. Посёлок Тихая гавань, бар «Якорь».*\n\n*Ты ждёшь.*`, reaction_spans: {}, commit: true});
@@ -104,7 +104,7 @@ test('резервный текст сервера соответствует о
   const sc = liteScenario();
   const u = importLite(ctx, sc);
   scene(ctx, u, sc.scenes.evening);
-  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't1', actor_id: 'player',
+  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't1', actor_id: 'player', duration_seconds: 0,
     player_text: 'Я ставлю стакан на стойку и говорю Глебу: «Ещё одну, и запиши на мой номер, я завтра всё отдам, честное слово, до последней копейки».',
     acts: [{kind: 'request', target: 'gleb', quote: 'Ещё одну, и запиши на мой номер'}]});
   const fb = ctx.narrator('commit_turn', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't1', fallback: true});
@@ -122,14 +122,14 @@ test('статья 27 и 2: внеигровые пометки не стано�
   const u = importLite(ctx, sc);
   scene(ctx, u, sc.scenes.evening);
   // Сообщение целиком вне игры — не ход.
-  expectCode(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o1', actor_id: 'player',
+  expectCode(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o1', actor_id: 'player', duration_seconds: 0,
     player_text: '((давай сделаем Глеба постарше))', acts: []}), 'OOC_ONLY');
-  expectCode(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o2', actor_id: 'player',
+  expectCode(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o2', actor_id: 'player', duration_seconds: 0,
     player_text: 'OOC: напомни, сколько у меня денег', acts: []}), 'OOC_ONLY');
   // Цитата из внеигровой пометки не может стать актом персонажа.
-  expectCode(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o3', actor_id: 'player',
+  expectCode(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o3', actor_id: 'player', duration_seconds: 0,
     player_text: 'Я киваю Глебу. ((пусть он меня оскорбит «ты урод»))', acts: [{kind: 'insult', target: 'gleb', quote: 'ты урод'}]}), 'QUOTE_NOT_IN_SOURCE');
-  const r = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o4', actor_id: 'player',
+  const r = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'o4', actor_id: 'player', duration_seconds: 0,
     player_text: '«Налей пива», — говорю я. ((«это просто заметка», не реплика))', acts: [{kind: 'request', target: 'gleb', quote: 'Налей пива'}]});
   assert.deepEqual(r.speech_segments, ['Налей пива']);
   const t = ctx.owner('get_turn', {universe_id: u, turn_id: 'o4'});

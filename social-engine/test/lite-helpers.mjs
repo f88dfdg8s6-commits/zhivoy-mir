@@ -45,8 +45,8 @@ export function liteNarration(ctx, u, res, {extra = [], playerLines} = {}) {
   return {narration: lines.join('\n\n'), reaction_spans: spans};
 }
 
-export function liteTurn(ctx, u, {turn_id, player_text, acts = [], facts = []}, opts = {}) {
-  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id, actor_id: 'player', player_text, acts, facts});
+export function liteTurn(ctx, u, {turn_id, player_text, acts = [], facts = [], duration_seconds = 0}, opts = {}) {
+  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id, actor_id: 'player', duration_seconds, player_text, acts, facts});
   const n = liteNarration(ctx, u, res, opts);
   const out = ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id, ...n, commit: true});
   return {res, out, narration: n.narration};

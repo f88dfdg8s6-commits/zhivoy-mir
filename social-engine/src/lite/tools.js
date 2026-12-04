@@ -195,8 +195,14 @@ export const liteHandlers = {
       const t = state.turns[input.turn_id] ?? fail('TURN_NOT_FOUND', 'Ход не найден.');
       const last = state.turn_order.map(x => state.turns[x]).filter(x => x.status === 'committed').at(-1);
       if (t !== last) fail('INVALID_STATE', 'Переписать можно только последний сохранённый ход: более ранние события уже стали каноном.');
-      if (t.committed_hours !== state.clock.social_hours) fail('INVALID_STATE', 'После этого хода уже прошло игровое время: переписывание не должно его откатывать.');
-      const result = this.evaluateNarration(state, t, input.narration, input.reaction_spans);
+      // С v3.2 ход сам занимает время (duration_seconds): сравнивается момент конца хода, а не момент сохранения.
+      const endsAt = t.ends_ms ?? null;
+      if (endsAt !== null ? (state.clock.social_ms ?? Math.round(state.clock.social_hours * 3_600_000)) !== endsAt : t.committed_hours !== state.clock.social_hours) {
+        fail('INVALID_STATE', 'После этого хода уже прошло игровое время: переписывание не должно его откатывать.');
+      }
+      // Новая редакция описывает тот же ход: строка оформления сверяется с временем начала хода, время не прибавляется.
+      const view = t.started_ms !== undefined ? {...state, clock: {...state.clock, social_ms: t.started_ms, social_hours: t.started_ms / 3_600_000}} : state;
+      const result = this.evaluateNarration(view, t, input.narration, input.reaction_spans);
       if (!result.passed) return {turn_id: t.turn_id, rewritten: false, violations: result.violations, next: 'Исправьте указанные фрагменты и повторите.'};
       emit('narration_rewritten', {turn_id: t.turn_id, narration: input.narration, reaction_spans: input.reaction_spans, by: principal.id,
         unverified_constitution: result.constitution_unverified?.map(x => x.article) ?? []});
@@ -223,6 +229,9 @@ export const liteHandlers = {
       game_time: gameTime(state), presentation: stampFor(state),
       constitution: constitutionSummary(c),
       incoming_contacts: contacts,
+      // v3.2: длительность хода и смысл строки оформления.
+      turn_time: {stamp_means: 'начало хода', duration: 'submit_action.duration_seconds (обязательно; 0 — мгновенно; OOC, «перепиши», отозванные и несохранённые ходы времени не занимают)',
+        manual: 'advance_time — только время вне хода (перемотка, сон, дорога); время хода туда не добавляйте'},
       present_bonds: (state.bonds ?? []).filter(b => b.status === 'active' && here.has(b.a) && here.has(b.b)).map(b => ({kind: b.kind, a: b.a, b: b.b})),
       canon_recent: (state.canon ?? []).slice(-20).map(e => ({id: e.id, text: e.text, kind: e.kind, holder: e.holder ?? null}))
     };

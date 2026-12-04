@@ -5,15 +5,16 @@ import {cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os';
 import {join, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 import {MUTANTS} from './mutants.mjs';
 export {MUTANTS};
 
+const TEST_FILES = ['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty', 'lite-action', 'lite-v32'].map(f => `test/${f}.test.mjs`);
+const ARGS = ['--disable-warning=ExperimentalWarning', '--test', ...TEST_FILES];
 function runTests(dir) {
-  const r = spawnSync(process.execPath, ['--disable-warning=ExperimentalWarning', '--test', ...['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty'].map(f => `test/${f}.test.mjs`)],
-    {cwd: dir, encoding: 'utf8', timeout: 300000});
+  const r = spawnSync(process.execPath, ARGS, {cwd: dir, encoding: 'utf8', timeout: 300000});
   const pass = Number(r.stdout.match(/# pass (\d+)/)?.[1] ?? 0), fail = Number(r.stdout.match(/# fail (\d+)/)?.[1] ?? 0);
   return {ok: r.status === 0, pass, fail};
 }
@@ -28,19 +29,38 @@ const baseline = runTests(base);
 rmSync(base, {recursive: true, force: true});
 console.log(`Базовый прогон: ${baseline.pass} пройдено, ${baseline.fail} упало`);
 if (!baseline.ok) { console.error('Базовый прогон должен быть зелёным.'); process.exit(2); }
+// MUTATION_JOBS=N — сколько мутантов испытывать одновременно (каждый в своей копии; процедура та же).
+// Тайм-аут (300 с) — не обнаружение: такой мутант помечается отдельно и считается выжившим.
+function runTestsAsync(dir) {
+  return new Promise(resolve => {
+    const child = spawn(process.execPath, ARGS, {cwd: dir});
+    let out = '', timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 300000);
+    child.stdout.on('data', d => { out += d; });
+    child.on('close', code => {
+      clearTimeout(timer);
+      resolve({ok: code === 0, timedOut, pass: Number(out.match(/# pass (\d+)/)?.[1] ?? 0), fail: Number(out.match(/# fail (\d+)/)?.[1] ?? 0)});
+    });
+  });
+}
 let survived = 0;
-const rows = [];
-for (const [name, file, find, replace] of MUTANTS) {
+const rows = new Array(MUTANTS.length);
+async function trial(i) {
+  const [name, file, find, replace] = MUTANTS[i];
   const dir = copy();
   const path = join(dir, file);
   const src = readFileSync(path, 'utf8');
-  if (!src.includes(find)) { rows.push([name, 'НЕ ПРИМЕНЁН (шаблон не найден)']); survived++; rmSync(dir, {recursive: true, force: true}); continue; }
+  if (!src.includes(find)) { rows[i] = [name, 'НЕ ПРИМЕНЁН (шаблон не найден)']; survived++; rmSync(dir, {recursive: true, force: true}); return; }
   writeFileSync(path, src.replace(find, replace));
-  const r = runTests(dir);
+  const r = await runTestsAsync(dir);
   rmSync(dir, {recursive: true, force: true});
-  if (r.ok) survived++;
-  rows.push([name, r.ok ? 'ВЫЖИЛ' : `обнаружен (упало тестов: ${r.fail})`]);
-  console.log(`${r.ok ? '✗' : '✓'} ${name}: ${rows.at(-1)[1]}`);
+  const caught = !r.ok && !r.timedOut && r.fail > 0;
+  if (!caught) survived++;
+  rows[i] = [name, r.timedOut ? 'ТАЙМ-АУТ (не считается обнаружением)' : caught ? `обнаружен (упало тестов: ${r.fail})` : 'ВЫЖИЛ'];
+  console.log(`${caught ? '✓' : '✗'} ${name}: ${rows[i][1]}`);
 }
+const jobs = Math.max(1, Number(process.env.MUTATION_JOBS ?? 1));
+let next = 0;
+await Promise.all(Array.from({length: jobs}, async () => { while (next < MUTANTS.length) await trial(next++); }));
 console.log(`\nОбнаружено мутантов: ${MUTANTS.length - survived}/${MUTANTS.length}`);
 process.exit(survived ? 1 : 0);

@@ -39,6 +39,10 @@ export function reduce(state, {type, payload: p}) {
       state.turns[p.turn_id] = {turn_id: p.turn_id, seq: state.turn_seq, status: 'recorded', actor: p.actor, player_text: p.player_text,
         speech: p.speech, facts: p.facts ?? [], submitted_by: p.submitted_by, ruleset: p.ruleset, rules: p.rules, scene_id: state.scene.id,
         ...(p.constitution ? {constitution: p.constitution, ooc: p.ooc ?? []} : {}),
+        // v3.2 (только новые ходы Lite, прежние журналы воспроизводятся без изменений): длительность, начало хода
+        // и кто отсутствует на его начало — такие персонажи не могут говорить в повествовании этого хода.
+        ...(p.duration_ms !== undefined ? {duration_ms: p.duration_ms, started_ms: state.clock.social_ms ?? Math.round(state.clock.social_hours * 3_600_000),
+          absent: Object.values(state.characters).filter(c => c.kind === 'npc' && !state.scene.present.some(x => x.id === c.id)).map(c => c.id)} : {}),
         interpretations: [], reviews: [], attempts: [], consequences: null, final: null};
       state.turn_order.push(p.turn_id);
       state.pending_turn = p.turn_id;
@@ -94,8 +98,15 @@ export function reduce(state, {type, payload: p}) {
       t.status = 'committed';
       t.final = {attempt: p.attempt, source: p.source, narration: p.narration, unverified: p.unverified};
       if (t.constitution) t.committed_hours = state.clock.social_hours; // Lite: для «перепиши» без сдвига времени
+      if (t.duration_ms !== undefined) t.ends_ms = (state.clock.social_ms ?? Math.round(state.clock.social_hours * 3_600_000)) + t.duration_ms;
       state.turn_seq += 1;
       state.pending_turn = null;
+      return state;
+    }
+    case 'npc_returned': {
+      // Возвращение — новое событие; принятые решения (обиды, прекращённое обслуживание) им не отменяются.
+      const d = (state.departures ?? []).filter(x => x.npc === p.npc && x.status === 'away');
+      for (const x of d) Object.assign(x, {status: 'returned', returned: {reason: p.reason, via: p.via, turn_seq: state.turn_seq, scene_seq: state.clock.scene_seq}});
       return state;
     }
     case 'turn_withdrawn': {

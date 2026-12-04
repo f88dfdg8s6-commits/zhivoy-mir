@@ -140,7 +140,7 @@ test('контекст хода содержит все 30 статей с ур�
   }
   assert.equal(tc.constitution.levels.instruction, LEVELS.instruction);
   // Ход записывает редакцию конституции, при которой он сыгран; непроверенные статьи перечисляются честно.
-  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't1', actor_id: 'player',
+  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't1', actor_id: 'player', duration_seconds: 0,
     player_text: '«Привет», — киваю я Глебу.', acts: [{kind: 'greet', target: 'gleb', quote: 'Привет'}]});
   const out = ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't1',
     narration: `${tc.presentation.heading}\n\n${tc.presentation.stamp}\n\n**Ты:**\n\n— Привет.\n\n*Глеб ${res.consequences.reactions[0].label}.*`,

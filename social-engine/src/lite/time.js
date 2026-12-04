@@ -18,7 +18,8 @@
 //   clock_advanced (до границы) → social_tick (слухи, жалобы, конфликты) → life_period (жизнь NPC; курсор, тик)
 //   → cognition_updated (расследования). Каждое событие сразу применяется к состоянию, поэтому следующий шаг
 //   и следующий период видят последствия предыдущих. Случайность — от seed вселенной и номера периода.
-// Обычные ходы, OOC, «перепиши» и чтение контекста часов не двигают: время идёт только через advance_time.
+// v3.2: время идёт через advance_time и через длительность сохранённого хода (submit_action.duration_seconds, прибавляется
+// при сохранении в той же транзакции). OOC, «перепиши», отозванные и несохранённые ходы, чтение контекста часов не двигают.
 import {advanceTime} from '../social/tick.js';
 import {cognitionTick} from '../cognition/investigate.js';
 import {isAlive, relation} from '../social/state.js';
@@ -51,11 +52,11 @@ export function initialLife(state) {
  * Возвращает обработанные периоды. Длинная перемотка обрабатывается последовательно, период за периодом:
  * ограничение — только схема advance_time (не больше года за вызов), время не отбрасывается.
  */
-export function advanceLite({state, hours, seed, emit}) {
+export function advanceLite({state, hours, ms, seed, emit}) {
   // version 1 существовала только в разработке v3 (без единиц в мс) и не публиковалась: начинается заново.
   if (state.life?.version !== 2) emit('life_scheduler_started', {life: initialLife(state), migrated_at_hours: state.clock.social_hours});
   let t = nowMs(state);
-  const end = t + toMs(hours);
+  const end = t + (ms ?? toMs(hours)); // ms — целое число миллисекунд (длительность хода), hours — advance_time
   const processed = [];
   while ((state.life.cursor + 1) * PERIOD_MS <= end) {
     const k = state.life.cursor, boundary = (k + 1) * PERIOD_MS;

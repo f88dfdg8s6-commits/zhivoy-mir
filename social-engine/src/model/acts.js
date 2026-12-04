@@ -52,6 +52,10 @@ export const TARGET_REACTIONS = Object.freeze(['comply', 'refuse', 'warn', 'igno
 export const WITNESS_REACTIONS = Object.freeze(['ignore', 'disapprove', 'laugh', 'intervene', 'support_target',
   'support_actor', 'leave']);
 export const ALL_REACTIONS = Object.freeze([...new Set([...TARGET_REACTIONS, ...WITNESS_REACTIONS])]);
+// v3.2: реакции, которые доступны только при явных возможностях сцены (scene.help или присутствующий персонал).
+// Склонность к ним в личности необязательна: прежние персонажи остаются корректными, при её отсутствии
+// склонность выводится из темперамента (см. appraise.js, callHelpTendency), а не задаётся единым числом.
+export const SCENE_REACTIONS = Object.freeze(['call_help']);
 
 // Как свидетель «читает» реакцию адресата в терминах актов (для оценки по своим ценностям).
 export const REACTION_AS_ACT = Object.freeze({
@@ -73,5 +77,14 @@ export const REACTION_LABELS = Object.freeze({
   confront: 'вступает в открытую конфронтацию', physical_resistance: 'оказывает физическое сопротивление',
   stop_cooperation: 'прекращает сотрудничество', break_relationship: 'разрывает отношения',
   disapprove: 'выражает неодобрение', laugh: 'смеётся', intervene: 'вмешивается',
-  support_target: 'встаёт на сторону пострадавшего', support_actor: 'поддерживает зачинщика', leave: 'покидает место'
+  support_target: 'встаёт на сторону пострадавшего', support_actor: 'поддерживает зачинщика', leave: 'покидает место',
+  call_help: 'зовёт на помощь'
 });
+
+// v3.2: исполняемые действия NPC — результат решения, который меняет сцену или дальнейшее взаимодействие.
+export const ACTION_LABELS = Object.freeze({
+  leave_scene: 'уходит из сцены', step_away: 'отходит в сторону', stop_service: 'перестаёт обслуживать',
+  call_for_help: 'пытается позвать на помощь'
+});
+// Акты, требующие согласия адресата: у каждого свой ответ (служебная просьба и личная — разные вещи).
+export const CONSENT_ACTS = Object.freeze({request: 'service', ask_personal: 'personal'});

@@ -23,7 +23,7 @@ test('канон: запись только из сохранённого ход
   expectCode(() => rec({id: 'c-origin', kind: 'fact', text: 'Максим из Сочи.'}, 'я из Мурманска'), 'CANON_EXISTS');
   expectCode(() => rec({id: 'c-x', kind: 'fact', text: 'x'}, 'Мурманска', 't-none'), 'TURN_NOT_FOUND');
   // Ход, который ещё не сохранён, не может установить канон.
-  ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't2', actor_id: 'player', player_text: 'Я говорю: «Я убил человека».', acts: []});
+  ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't2', actor_id: 'player', duration_seconds: 0, player_text: 'Я говорю: «Я убил человека».', acts: []});
   expectCode(() => rec({id: 'c-kill', kind: 'fact', text: 'Максим убил человека.'}, 'Я убил человека', 't2'), 'INVALID_STATE');
   const c = ctx.narrator('get_canon', {universe_id: u, about: 'player'});
   assert.deepEqual(c.entries.map(e => e.id), ['c-alla', 'c-past', 'c-origin']);
@@ -98,7 +98,7 @@ test('новый чат: get_game_brief восстанавливает игру'
   const u = importLite(ctx, sc);
   scene(ctx, u, sc.scenes.evening);
   liteTurn(ctx, u, {turn_id: 't1', player_text: '«Привет, Глеб», — говорю я.', acts: [{kind: 'greet', target: 'gleb', quote: 'Привет, Глеб'}]});
-  ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't2', actor_id: 'player', player_text: 'Я заказываю пиво.', acts: []});
+  ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't2', actor_id: 'player', duration_seconds: 0, player_text: 'Я заказываю пиво.', acts: []});
   // «Новый чат» — новый процесс с той же базой.
   ctx.engine.close();
   const engine = SocialEngine.open(ctx.path, {secret: 'test-secret-not-for-production-0123456789abcdef'});
@@ -133,7 +133,7 @@ test('следы скрытого действия указывают тольк
   assert.equal(ev[0].source, 'turn:t-cash');
   // Рассказчик не может «оставить следы» за другого персонажа: скрытый факт — только о действующем.
   scene(ctx, u, sc.scenes.night);
-  expectCode(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't-frame', actor_id: 'player',
+  expectCode(() => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't-frame', actor_id: 'player', duration_seconds: 0,
     player_text: 'Я подбрасываю нож Тимура к кассе.', acts: [],
     facts: [{mode: 'covert', quote: 'подбрасываю нож Тимура', proposition: {...sc.covert_turn.facts[0].proposition, subject: 'timur'}, traces: {strength: 0.9, difficulty: 0}}]}), 'INVALID_INPUT');
   // Никто из присутствующих не видел скрытого действия: знание NPC не изменилось.

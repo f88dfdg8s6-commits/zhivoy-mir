@@ -1,12 +1,63 @@
 // Расчёт социальной реакции одного NPC. Чистые функции: вход — состояние, личность,
 // воспринятые акты и секретный генератор; выход — предложенные последствия.
 // Решение принимается ДО художественного повествования и затем запечатывается.
-import {ACTS, PHYSICAL, REACTION_AS_ACT, REACTION_LABELS} from '../model/acts.js';
-import {activeDecisions, addDelta, attachment, pairHistory, relation} from './state.js';
+import {ACTS, ACTION_LABELS, CONSENT_ACTS, PHYSICAL, REACTION_AS_ACT, REACTION_LABELS} from '../model/acts.js';
+import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, relation} from './state.js';
 import {clamp, round} from '../util.js';
 
 const HUMILIATING = new Set(['mock', 'insult', 'provoke', 'touch_unwanted', 'spit', 'strike', 'shove', 'tease']);
 const SOCIAL_BLOCKING = new Set(['no_contact', 'relationship_ended', 'conversation_ended']);
+// Явный ответ NPC: после него продолжение — это уже игнорирование отказа или предупреждения.
+export const EXPLICIT = new Set(['refuse', 'warn', 'confront', 'end_conversation', 'withdraw', 'physical_resistance', 'irritation',
+  'stop_cooperation', 'break_relationship', 'call_help']);
+const SERVICE_STOPPING = new Set(['refuse', 'end_conversation', 'withdraw', 'stop_cooperation', 'break_relationship', 'physical_resistance', 'confront', 'call_help']);
+const hostileKinds = kinds => (kinds ?? []).some(k => (ACTS[k]?.severity ?? 0) >= 2);
+
+/**
+ * v3.2: возможности сцены, заданные доверенным слоем мира (set_scene). Ничего не придумывается:
+ * персонал — только присутствующие с role 'staff', выходы — scene.exits, внешняя помощь — scene.help.
+ */
+export function sceneAffordances(state, npcId, actorId) {
+  const sc = state.scene;
+  const me = sc.present.find(p => p.id === npcId);
+  const staff = sc.present.filter(p => p.id !== npcId && p.id !== actorId && p.role === 'staff' && isNpc(state.characters[p.id]) && isAlive(state.characters[p.id]))
+    .map(p => ({to: p.id, kind: 'staff'}));
+  const declared = (sc.help ?? []).filter(h => h.id !== npcId && h.id !== actorId).map(h => ({to: h.id ?? null, label: h.label, kind: 'declared'}));
+  return {staff: me?.role === 'staff', exits: sc.exits ?? [], help: [...staff, ...declared]};
+}
+/** Склонность звать на помощь: из личности, если задана; иначе выводится из темперамента (не единое число). */
+const callHelpTendency = p => p.reaction_tendencies.call_help ?? round(0.6 * (1 - p.temperament.assertiveness) + 0.2 * (1 - p.conflict_tolerance), 3);
+
+/**
+ * Повторы в текущей сцене: сколько раз действующий уже был враждебен, сколько явных ответов NPC
+ * проигнорировано и какие реакции уже были испробованы против продолжающейся враждебности.
+ */
+export function sceneRepeats(hist, sceneSeq) {
+  const here = hist.interactions.filter(i => i.scene_seq === sceneSeq && hostileKinds(i.acts));
+  const tried = {};
+  for (const i of here) tried[i.reaction] = (tried[i.reaction] ?? 0) + 1;
+  return {hostile: here.length, signals: here.filter(i => EXPLICIT.has(i.reaction)).length, tried};
+}
+
+/** Исполняемые действия, которые следуют из выбранной реакции, — только в пределах возможностей сцены. */
+export function actionsFor({npcId, actorId, reaction, aff, role}) {
+  const out = [];
+  const leave = role === 'witness' ? reaction === 'leave' : reaction === 'withdraw';
+  if (leave) {
+    // Персонал на смене не покидает рабочее место: он отходит. Уйти совсем можно только через заданный выход.
+    if (aff.exits.length && !aff.staff) out.push({kind: 'leave_scene', npc: npcId, because_of: actorId, via: aff.exits[0]});
+    else out.push({kind: 'step_away', npc: npcId, because_of: actorId});
+  }
+  if (role === 'target' && aff.staff && ['end_conversation', 'stop_cooperation', 'withdraw', 'physical_resistance', 'break_relationship'].includes(reaction)) {
+    out.push({kind: 'stop_service', npc: npcId, subject: actorId});
+  }
+  if (reaction === 'call_help') {
+    const h = aff.help[0];
+    // Попытка, а не результат: придёт ли помощь, движок не решает.
+    out.push({kind: 'call_for_help', npc: npcId, about: actorId, to: h?.to ?? null, to_label: h?.label ?? null, outcome: 'attempted'});
+  }
+  return out.map(a => ({...a, label: ACTION_LABELS[a.kind]}));
+}
 
 function pick(candidates, tendencies, rng, impulsivity) {
   let best = null;
@@ -64,6 +115,8 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
   const actPressures = [];
   let publicFactor = 1;
   const before = {...rel};
+  const rep = sceneRepeats(hist, state.clock.scene_seq);
+  const aff = sceneAffordances(state, npc.id, actorId);
 
   for (const act of acts) {
     const def = ACTS[act.kind];
@@ -149,15 +202,24 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
   // Давление хода: самый тяжёлый акт полностью, остальные частично; публичность — один раз.
   actPressures.sort((a, b) => b - a);
   pressure = actPressures.length ? (actPressures[0] + 0.3 * actPressures.slice(1).reduce((x, y) => x + y, 0)) * publicFactor : 0;
+  // Повтор в той же сцене: давление растёт с каждым повтором, а не начинается заново.
+  if (pressure > 0 && rep.hostile) {
+    pressure *= 1 + 0.25 * rep.hostile;
+    reasons.push(`враждебность в этой сцене повторяется (${rep.hostile + 1}-й раз)`);
+  }
   const accumulated = rel.irritation / 20 + rel.resentment / 25 + rel.dislike / 40;
   const tolerance = 3 * Math.max(0.5, 1 + 4 * p.conflict_tolerance + 3 * T.patience - 2 * T.volatility);
   const ratio = (pressure + (pressure > 0 ? accumulated : 0)) / tolerance;
   const warningsGiven = violated.reduce((m, v) => Math.max(m, v.prior.warnings), 0);
   // Действовать можно, когда по какой-либо границе исчерпан индивидуальный запас предупреждений
   // либо давление чрезмерно для этой личности (импульсивные срываются раньше).
+  // Проигнорированные явные ответы (отказ, предупреждение, раздражение): терпение у каждого своё.
+  const signalsBefore = 1 + Math.round(2 * T.patience);
+  const ignoredSignals = pressure > 0 && rep.signals >= signalsBefore;
+  if (pressure > 0 && rep.signals) reasons.push(`прежние ответы (${rep.signals}) проигнорированы`);
   const canAct = violated.length
-    ? violated.some(v => v.prior.warnings >= v.boundary.warnings_before_action) || ratio >= 3.2 - T.impulsivity
-    : ratio >= 1.2 || blocked && pressure > 0;
+    ? violated.some(v => v.prior.warnings >= v.boundary.warnings_before_action) || ratio >= 3.2 - T.impulsivity || ignoredSignals
+    : ratio >= 1.2 || blocked && pressure > 0 || ignoredSignals;
   const resentmentAfter = rel.resentment + (Object.values(deltas)[0]?.delta.resentment ?? 0);
   const bond = before.sympathy >= 60 || before.attraction >= 50 || attachment(npc, actorId) >= 0.5;
   const hostile = pressure > 0;
@@ -183,6 +245,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
       fit.confront = 0.6 + 0.4 * T.assertiveness;
       fit.physical_resistance = physical ? 1.2 * (1 - p.restraint.physical) : ratio > 2.5 && triggers.has('threatened') ? 0.4 * (1 - p.restraint.physical) : 0;
       if (selfDefense) fit.physical_resistance = Math.max(fit.physical_resistance, 0.9 * (1 - 0.6 * p.restraint.physical));
+      if (aff.help.length) fit.call_help = 0.5 + 0.3 * fearHit;
       fit.stop_cooperation = before.cooperation > 20 && resentmentAfter >= 35 ? 0.7 : 0;
       fit.break_relationship = bond && resentmentAfter >= 50 ? 0.8 : bond && (permanentHit || triggers.has('betrayed')) ? 0.9 : 0;
       fit.ignore = 0; fit.refuse = 0.2;
@@ -190,12 +253,15 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
       fit.confront = 0.3 * T.assertiveness;
     }
     if (triggers.has('betrayed')) fit.stop_cooperation = Math.max(fit.stop_cooperation ?? 0, 0.8);
+    // Реакция, уже испробованная против продолжающейся враждебности, теряет вес («не помогло»), но не запрещена:
+    // несколько словесных ответов подряд возможны, бесконечный выбор одного и того же по весу — нет.
+    for (const k of Object.keys(fit)) if (rep.tried[k]) fit[k] *= 0.55 ** rep.tried[k];
   }
-  const chosen = pick(fit, p.reaction_tendencies, rng, T.impulsivity) ?? {kind: 'ignore', score: 0, fit: 0};
+  const chosen = pick(fit, {...p.reaction_tendencies, call_help: callHelpTendency(p)}, rng, T.impulsivity) ?? {kind: 'ignore', score: 0, fit: 0};
   const reaction = chosen.kind;
 
   // Учёт границ: если NPC явно отказал/предупредил/ответил, следующее нарушение — это игнорирование отказа.
-  const explicit = ['refuse', 'warn', 'confront', 'end_conversation', 'withdraw', 'physical_resistance', 'irritation', 'stop_cooperation', 'break_relationship'].includes(reaction);
+  const explicit = EXPLICIT.has(reaction);
   for (const v of violated) {
     boundaryUpdates.push({npc: npc.id, subject: actorId, boundary: v.boundary.id, violations: 1, warnings: explicit ? 1 : 0});
   }
@@ -217,13 +283,59 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
     if (!hasDurable('no_cooperation') && before.cooperation > 20) decisions.push(mk('no_cooperation', 'durable'));
   }
 
+  const actions = actionsFor({npcId: npc.id, actorId, reaction, aff, role: 'target'});
+  if (actions.some(a => a.kind === 'stop_service') && !hasDurable('no_service')) decisions.push(mk('no_service', 'scene'));
+  if (actions.some(a => a.kind === 'leave_scene') && !hasDurable('conversation_ended') && !decisions.some(d => d.kind === 'conversation_ended')) decisions.push(mk('conversation_ended', 'scene'));
+
+  // Ответы на просьбы: у каждого акта, требующего согласия, свой исход. Согласие на одно не есть согласие на другое.
+  const relAfter = applyRel(rel, deltas);
+  const answers = [];
+  const hostileOther = acts.some(a => !CONSENT_ACTS[a.kind] && ACTS[a.kind].severity >= 2);
+  // Ранее принятое решение (прекращённый разговор, обслуживание, сотрудничество) простой просьбой не отменяется.
+  const stoppedBefore = blocked || noCoop || priorDecisions.some(d => d.kind === 'no_service');
+  for (const [i, act] of acts.entries()) {
+    const kind = CONSENT_ACTS[act.kind];
+    if (!kind) continue;
+    const why = [];
+    if (stoppedBefore) why.push(`ранее принятое решение в силе: ${priorDecisions.map(d => d.kind).join(', ')}`);
+    if (decisions.some(d => SOCIAL_BLOCKING.has(d.kind))) why.push('прекращает общение в этом ходе');
+    if (kind === 'service') {
+      if (actions.some(a => a.kind === 'stop_service' || a.kind === 'leave_scene')) why.push('прекращает обслуживание сейчас');
+      if (SERVICE_STOPPING.has(reaction) && hostileOther) why.push(`его ответ на ход — «${REACTION_LABELS[reaction]}»`);
+      // Готовность выполнить просьбу: сотрудничество за вычетом накопленной обиды и раздражения (оскорбления сами
+      // сотрудничество не меняют, но после них человеку не хочется помогать).
+      const willing = round(relAfter.cooperation - 0.5 * relAfter.resentment - 0.25 * relAfter.irritation, 1);
+      if (willing < 30) why.push(`готовность помочь ${willing} ниже 30 (сотрудничество ${round(relAfter.cooperation, 1)}, обида ${round(relAfter.resentment, 1)}, раздражение ${round(relAfter.irritation, 1)})`);
+    } else {
+      const close = (relAfter.trust >= 60 && relAfter.sympathy >= 60) || relAfter.attraction >= 40 || attachment(npc, actorId) >= 0.5;
+      if (!close) why.push('недостаточно близки для личной просьбы');
+      if (hostileOther) why.push('в том же ходе прозвучала враждебность');
+    }
+    answers.push({act_index: i, act: act.kind, consent: kind, quote: act.quote, outcome: why.length ? 'declined' : 'granted',
+      reasons: why.length ? why : [kind === 'service' ? 'готов выполнить просьбу' : 'достаточно близки и расположен(а)']});
+  }
+  // Ответ, противоречащий исходам просьб, исправляется: «соглашается» не может стоять рядом с отказом во всём.
+  let main = reaction;
+  if (answers.length && main === 'comply' && answers.every(a => a.outcome === 'declined')) main = 'refuse';
+  if (answers.length && main === 'refuse' && answers.every(a => a.outcome === 'granted')) main = 'comply';
+  // Только просьбы и без устойчивых действий — ответ целиком выражен исходами просьб.
+  const answersOnly = answers.length === acts.length && ['comply', 'refuse', 'ignore'].includes(main) && !actions.length && !decisions.length;
+
   const intentions = goalIntentions({npc, triggers, about: actorId, rng});
   return {
-    npc: npc.id, role: 'target', subject: actorId, reaction, label: REACTION_LABELS[reaction],
+    npc: npc.id, role: 'target', subject: actorId, reaction: main, label: REACTION_LABELS[main],
     score: chosen.score, ratio: round(ratio, 3), tolerance: round(tolerance, 3), can_act: canAct,
     reasons: [...new Set(reasons)], deltas: Object.values(deltas), boundary_updates: boundaryUpdates,
-    decisions, repairs, triggers: [...triggers], intentions
+    decisions, repairs, triggers: [...triggers], intentions, actions, answers, answers_only: answersOnly,
+    repeats: {hostile: rep.hostile, ignored_signals: rep.signals, tried: rep.tried}
   };
+}
+
+function applyRel(rel, deltas) {
+  const d = Object.values(deltas)[0]?.delta ?? {};
+  const out = {...rel};
+  for (const [k, v] of Object.entries(d)) out[k] = clamp((out[k] ?? 0) + v, 0, 100);
+  return out;
 }
 
 export function goalIntentions({npc, triggers, about, rng}) {
@@ -313,8 +425,12 @@ export function appraiseWitness({state, npc, presence, actorId, acts, targetResu
     fit.support_target = maxAttach > 0.2 || valueScore < 0 ? 0.5 + 0.4 * maxAttach : 0;
     fit.support_actor = actorAttach > 0.3 || (valueScore > 0 && likesConflict) ? 0.6 : 0;
     fit.leave = fearHit > 0 ? 0.6 + 0.4 * fearHit : 0;
+    // Позвать на помощь свидетель может, только если сам что-то воспринял и помощь в сцене действительно есть.
+    const aff = sceneAffordances(state, npc.id, actorId);
+    if (perceived.length && aff.help.length && worst >= 2 && (valueScore < 0 || maxAttach > 0.2)) fit.call_help = 0.4 + 0.3 * Math.min(1, -valueScore) + 0.3 * fearHit;
   } else fit.ignore = 1;
-  const chosen = pick(fit, p.reaction_tendencies, rng, T.impulsivity) ?? {kind: 'ignore', score: 0, fit: 0};
+  const chosen = pick(fit, {...p.reaction_tendencies, call_help: callHelpTendency(p)}, rng, T.impulsivity) ?? {kind: 'ignore', score: 0, fit: 0};
+  const actions = actionsFor({npcId: npc.id, actorId, reaction: chosen.kind, aff: sceneAffordances(state, npc.id, actorId), role: 'witness'});
 
   // Знания: увиденное — наблюдение; неуслышанное — предположение, которое может быть ошибочным.
   const knowledge = [];
@@ -340,6 +456,6 @@ export function appraiseWitness({state, npc, presence, actorId, acts, targetResu
   return {
     npc: npc.id, role: 'witness', subject: actorId, reaction: chosen.kind, label: REACTION_LABELS[chosen.kind],
     score: chosen.score, perceived: perceived.map(a => a.kind), heard: hears,
-    reasons: [...new Set(reasons)], deltas: Object.values(deltas), knowledge, triggers: [...triggers], intentions
+    reasons: [...new Set(reasons)], deltas: Object.values(deltas), knowledge, triggers: [...triggers], intentions, actions
   };
 }

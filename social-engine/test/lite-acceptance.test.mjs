@@ -50,7 +50,7 @@ test('приёмка: 10 NPC через MCP по HTTP — тайный пост�
   };
   const npcSays = async key => {
     const t = sc.npc_turns[key];
-    const res = await gm.call('submit_action', {operation_id: id(), universe_id: u, expected_revision: await R(), turn_id: t.turn_id, actor_id: t.actor, player_text: t.player_text, acts: [], facts: t.facts});
+    const res = await gm.call('submit_action', {operation_id: id(), universe_id: u, expected_revision: await R(), turn_id: t.turn_id, actor_id: t.actor, duration_seconds: 0, player_text: t.player_text, acts: [], facts: t.facts});
     const name = sc.characters.find(c => c.id === t.actor).name.split(' ')[0];
     const out = await narrate(res, t.turn_id, [`**${name}:**`, `— ${t.player_text.replace(/^— /, '')}`]);
     assert.equal(out.committed, true, JSON.stringify(out.violations));
@@ -75,7 +75,7 @@ test('приёмка: 10 NPC через MCP по HTTP — тайный пост�
   await advance(4);
   await scene('night');
   const covert = sc.covert_turn;
-  const res = await gm.call('submit_action', {operation_id: id(), universe_id: u, expected_revision: await R(), turn_id: covert.turn_id, actor_id: 'player', player_text: covert.player_text, acts: [], facts: covert.facts});
+  const res = await gm.call('submit_action', {operation_id: id(), universe_id: u, expected_revision: await R(), turn_id: covert.turn_id, actor_id: 'player', duration_seconds: 0, player_text: covert.player_text, acts: [], facts: covert.facts});
   assert.deepEqual(res.consequences.reactions, [], 'никто не видел');
   const c1 = await narrate(res, covert.turn_id, ['*Ты дожидаешься, пока в холле погаснет свет, поддеваешь ножом крышку кассы, вытаскиваешь все деньги и тихо поднимаешься к себе.*']);
   assert.equal(c1.committed, true, JSON.stringify(c1.violations));

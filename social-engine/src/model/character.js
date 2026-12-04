@@ -1,6 +1,6 @@
 // Персонаж и его индивидуальная личность. Значений «по умолчанию» для личности нет:
 // NPC без полностью заданной личности не принимается, чтобы не появлялся единый шаблон поведения.
-import {ACT_KINDS, ALL_REACTIONS, GOAL_TRIGGERS, INTENTION_KINDS, RELATION_DIMS} from './acts.js';
+import {ACT_KINDS, ALL_REACTIONS, SCENE_REACTIONS, GOAL_TRIGGERS, INTENTION_KINDS, RELATION_DIMS} from './acts.js';
 import {arr, bool, check, id, int, map, num, obj, oneOf, str} from '../schema.js';
 import {fail} from '../util.js';
 
@@ -22,7 +22,7 @@ export const personalitySchema = obj({
   fears: arr(obj({id, triggers: arr(oneOf(ACT_KINDS), 20, 1), weight: unit, text: str(300)}, ['id', 'triggers', 'weight']), 20),
   attachments: arr(obj({to: id, kind: str(60), strength: unit}, ['to', 'kind', 'strength']), 30),
   goals: arr(obj({id, text: str(300), priority: int(1, 5)}, ['id', 'text', 'priority']), 20),
-  reaction_tendencies: obj(Object.fromEntries(ALL_REACTIONS.map(r => [r, unit])), ALL_REACTIONS),
+  reaction_tendencies: obj(Object.fromEntries([...ALL_REACTIONS, ...SCENE_REACTIONS].map(r => [r, unit])), ALL_REACTIONS),
   grudge: obj({holds: unit, forgiveness: unit, permanent_on: actList}, ['holds', 'forgiveness', 'permanent_on']),
   plan_flexibility: unit,
   restraint: obj({physical: unit, code: str(300)}, ['physical']),

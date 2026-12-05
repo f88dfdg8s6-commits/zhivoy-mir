@@ -752,7 +752,8 @@ export class SocialEngine {
       decisions_created: processed.flatMap(p => [...p.tick.decisions_created, ...p.life.decisions_created, ...p.cognition.decisions_created]),
       knowledge_added: processed.reduce((n, p) => n + p.tick.knowledge.length, 0), cognition_log: processed.flatMap(p => p.cognition.cognition.log),
       life: {periods: processed.length, days_reflected: processed.filter(p => p.life.life_state.reflected).length, cursor: state.life.cursor,
-        events: processed.flatMap(p => p.life.social_events), bonds: processed.flatMap(p => p.life.bonds)}};
+        events: processed.flatMap(p => p.life.social_events), bonds: processed.flatMap(p => p.life.bonds),
+        ...(isV34(state) ? {agenda: processed.flatMap(p => p.agenda?.social_events ?? []), intentions_closed: processed.flatMap(p => p.agenda?.intentions_done ?? [])} : {})}};
   }
 
   // ---------- Объективный слой мира и скрытое познание ----------

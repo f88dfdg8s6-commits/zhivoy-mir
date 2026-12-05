@@ -13,11 +13,12 @@ export {ALL as MUTANTS};
 // MUTATION_ONLY=«v3.3:» — прогнать только мутанты с этим префиксом имени (для быстрой проверки новой части).
 const MUTANTS = process.env.MUTATION_ONLY ? ALL.filter(m => m[0].startsWith(process.env.MUTATION_ONLY)) : ALL;
 
-const TEST_FILES = ['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty', 'lite-action', 'lite-v32', 'lite-memory'].map(f => `test/${f}.test.mjs`);
+const TEST_FILES = ['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty', 'lite-action', 'lite-v32', 'lite-memory', 'lite-v34-privacy', 'lite-v34-life', 'lite-v34-scene', 'lite-v34-mcp'].map(f => `test/${f}.test.mjs`);
 const ARGS = ['--disable-warning=ExperimentalWarning', '--test', ...TEST_FILES];
 // Временные базы тестов каждого прогона живут внутри его копии и удаляются вместе с ней
 // (иначе сотни тысяч каталогов social-engine-* остаются в общем /tmp и переполняют диск).
-const envFor = dir => { const tmp = join(dir, '.tmp'); mkdirSync(tmp, {recursive: true}); return {...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp}; };
+// Регрессионный набор v3.3 идёт на правилах v3.3 (как npm test); тесты v3.4 задают правила явно.
+const envFor = dir => { const tmp = join(dir, '.tmp'); mkdirSync(tmp, {recursive: true}); return {...process.env, SOCIAL_LITE_RULES: 'lite-3.3', TMPDIR: tmp, TMP: tmp, TEMP: tmp}; };
 function runTests(dir) {
   const r = spawnSync(process.execPath, ARGS, {cwd: dir, encoding: 'utf8', timeout: 300000, env: envFor(dir)});
   const pass = Number(r.stdout.match(/# pass (\d+)/)?.[1] ?? 0), fail = Number(r.stdout.match(/# fail (\d+)/)?.[1] ?? 0);

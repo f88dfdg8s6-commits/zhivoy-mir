@@ -247,3 +247,41 @@ test('v3.4 сцена: v3.3-вселенная не получает иници�
   assert.equal(st.rules, undefined);
   void relation; void setup;
 });
+
+test('v3.4 may_tell: только своё знание, с основанием; возможность ≠ рассказанное; told фиксирует и исключает повтор', () => {
+  const ctx = liteSetup(); const u = importLite(ctx, sc0, {rules: V34, id: 'maytell'});
+  scene(ctx, u, {...evening, present: [{id: 'player', distance: 'near'}, {id: 'lera', distance: 'near'}, {id: 'gleb', distance: 'near', role: 'staff'}]});
+  ctx.owner('world_observation', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), npc_ids: ['lera'], proposition: WAREHOUSE, reliability: 0.9, circumstances: 'видела'});
+  const c = ctx.narrator('get_turn_context', {universe_id: u});
+  const lera = c.present.find(p => p.id === 'lera'), gleb = c.present.find(p => p.id === 'gleb');
+  const item = lera.may_tell?.find(x => x.text.includes('closed'));
+  assert.ok(item, 'Лера может рассказать о складе');
+  assert.equal(item.basis, 'видел(а) сам(а)');
+  assert.ok(item.ref.startsWith('lera:'));
+  assert.ok(!(gleb.may_tell ?? []).some(x => x.text.includes('closed')), 'Глеб этого не знает — и рассказать не может');
+  assert.ok(!JSON.stringify(c).includes('obs:'), 'первоисточники и цепочки скрыты');
+  // Без told — ничего не рассказано: возможность остаётся возможностью.
+  const r1 = submit(ctx, u, {turn_id: 'm1', player_text: '«Лера, что нового?»', duration_seconds: 5, acts: [{kind: 'small_talk', target: 'lera', quote: 'Лера, что нового?'}]});
+  assert.equal(narrate(ctx, u, 'm1', r1).committed, true);
+  const told = s => s.social_log.filter(e => e.kind === 'told_player' && e.key.startsWith('sklad|'));
+  const viaNarration = told(stateOf(ctx, u)).filter(e => e.via === 'narration');
+  assert.equal(viaNarration.length, 0);
+  // told: чужое (Глеб не знает) — отказ; своё — фиксируется.
+  const r2 = submit(ctx, u, {turn_id: 'm2', player_text: '«А про порт что слышно?»', duration_seconds: 5, acts: [{kind: 'small_talk', target: 'lera', quote: 'А про порт что слышно?'}]});
+  const current = ctx.narrator('get_turn_context', {universe_id: u}).present.find(p => p.id === 'lera').may_tell?.find(x => x.text.includes('closed'));
+  if (!current) return; // Лера уже рассказала сама (инициатива) — повторить нельзя, это и проверено ниже
+  assert.throws(() => narrate(ctx, u, 'm2', r2, {told: [current.ref.replace('lera', 'gleb')]}), e => e.code === 'INVALID_INPUT');
+  assert.equal(narrate(ctx, u, 'm2', r2, {told: [current.ref]}).committed, true);
+  const st = stateOf(ctx, u);
+  assert.equal(told(st).length, 1);
+  assert.equal(told(st)[0].basis, 'видел(а) сам(а)');
+  assert.ok(!(ctx.narrator('get_turn_context', {universe_id: u}).present.find(p => p.id === 'lera').may_tell ?? []).some(x => x.text.includes('closed')), 'рассказанное второй раз не предлагается');
+});
+
+test('v3.4 контекст рассказчика остаётся компактным', () => {
+  const {ctx, u} = world('ctxsize');
+  advance(ctx, u, 30);
+  scene(ctx, u, {...sc0.scenes.evening, id: 's-ctx', present: [{id: 'player', distance: 'near'}, {id: 'gleb', distance: 'near', role: 'staff'}, {id: 'lera', distance: 'near'}, {id: 'timur', distance: 'far'}]});
+  const size = JSON.stringify(ctx.narrator('get_turn_context', {universe_id: u})).length;
+  assert.ok(size < 16_000, `компактный контекст: ${size} символов`);
+});

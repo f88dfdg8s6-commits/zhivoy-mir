@@ -293,6 +293,20 @@ test('v3.4 без ответа обращения не повторяются б
     for (let k = 1; k < list.length; k++) assert.ok(list[k].created_ms > (list[k - 1].closed_ms ?? Infinity) || list[k - 1].status === 'superseded', `${npc}: новое — после закрытия прежнего`);
   }
   assert.ok([...byNpc.values()].every(l => l.length <= 15), 'не каждый период');
+  // Без нового основания (взаимодействий нет, чувства не сдвинулись на 10) — пауза 48 ч × 2^(безответных подряд).
+  let checked = 0;
+  for (const list of byNpc.values()) {
+    let ignored = 0;
+    for (let k = 1; k < list.length; k++) {
+      const prev = list[k - 1], next = list[k];
+      ignored = prev.status === 'expired' ? ignored + 1 : 0;
+      if (prev.status === 'superseded' || !prev.basis || !next.basis) continue;
+      if (Object.keys(next.basis).some(d => Math.abs(next.basis[d] - (prev.basis[d] ?? 0)) >= 10)) continue;
+      assert.ok(next.created_ms - prev.closed_ms >= 48 * 3_600_000 * 2 ** ignored, `${prev.npc}: повтор без основания раньше паузы`);
+      checked++;
+    }
+  }
+  assert.ok(checked > 0, 'проверка паузы была применена');
 });
 
 test('v3.4 перевод правил: только владелец, добровольно; прошлое не пересчитывается; журнал сходится', () => {

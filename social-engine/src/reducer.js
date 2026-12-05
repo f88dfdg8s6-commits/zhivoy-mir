@@ -5,6 +5,7 @@ import {emptyUniverse} from './social/state.js';
 import {applyConsequences} from './social/resolve.js';
 import {emptyCognition} from './social/state.js';
 import {reduceLite} from './lite/reduce.js';
+import {absMs, isV34} from './lite/rules.js';
 
 export function reduce(state, {type, payload: p}) {
   switch (type) {
@@ -13,6 +14,7 @@ export function reduce(state, {type, payload: p}) {
       // Профиль «Живой мир Lite» и изолированные тестовые вселенные; прежние вселенные не меняются.
       if (p.profile) Object.assign(u, {profile: p.profile, calendar: p.calendar, genre: p.genre, constitution: p.constitution, canon: [], bonds: []});
       if (p.sandbox) u.sandbox = true;
+      if (p.rules) u.rules = p.rules; // v3.4: версия правил Lite (без поля — v3.3)
       return u;
     }
     case 'character_upserted': {
@@ -31,6 +33,11 @@ export function reduce(state, {type, payload: p}) {
       if (p.scene.id !== state.scene.id) {
         state.clock.scene_seq += 1;
         for (const d of state.decisions) if (d.status === 'active' && d.scope === 'scene') Object.assign(d, {status: 'expired', expired_reason: 'сцена сменилась'});
+      }
+      // v3.4: с какого момента персонаж находится в сцене (для ухода по своим делам при долгом ожидании).
+      if (isV34(state)) {
+        const at = absMs(state), before = state.scene_entered ?? {};
+        state.scene_entered = Object.fromEntries(p.scene.present.map(x => [x.id, p.scene.id === state.scene.id && before[x.id] !== undefined ? before[x.id] : at]));
       }
       state.scene = p.scene;
       return state;

@@ -27,6 +27,7 @@ import {applyConsequences} from '../social/resolve.js';
 import {parseStart} from './calendar.js';
 import {PERIOD_HOURS, PERIOD_MS, DAY_PERIODS, lifePeriod, pairKey} from './life.js';
 import {hashOf, round} from '../util.js';
+import {isV34} from './rules.js';
 import {reduce} from '../reducer.js';
 
 export const HOUR_MS = 3_600_000;
@@ -96,6 +97,12 @@ export function reduceLiteTime(state, type, p) {
       for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) pairs.push(pairKey(ids[i], ids[j]));
       L.day.met = [...new Set([...L.day.met, ...pairs])].sort();
       for (const a of ids) for (const b of ids) if (state.characters[a].kind !== 'player' && state.characters[b].kind === 'player') L.last_together[`${a}|${b}`] = now;
+      // v3.4: сколько времени текущего периода каждый провёл в сцене — это время он не мог провести где-то ещё.
+      if (isV34(state)) {
+        const k = Math.floor((now - 1) / PERIOD_MS);
+        if (L.presence?.period !== k) L.presence = {period: k, ms: {}};
+        for (const id of ids) L.presence.ms[id] = (L.presence.ms[id] ?? 0) + p.ms;
+      }
       return true;
     }
     case 'social_tick': applyConsequences(state, p.consequences); return true;

@@ -14,6 +14,12 @@ import {validateCharacter} from './model/character.js';
 import {ACT_KINDS} from './model/acts.js';
 import {arr, bool, check, id, int, num, obj, oneOf, str} from './schema.js';
 import {EngineError, deepFreeze, detached, fail, hashOf, normalizeText, nowIso, seededRandom} from './util.js';
+/**
+ * Намерение в виде для рассказчика: без основания (basis — чувства и сведения NPC) и без topic — формального
+ * предмета подозрения из скрытой гипотезы (найдено при проверке v3.4: topic раскрывал содержание подозрения).
+ * Открытое поведение при встрече рассказчик получает в encounter_briefs.
+ */
+const intentionView = ({basis, topic, ...i}) => i;
 /** v3.4: фрагмент целиком лежит внутри непроизнесённого или скрытого текста. */
 const isPrivate = (privateText, x) => { const n = normalizeText(x); return n.length > 0 && privateText.some(p => normalizeText(p).includes(n)); };
 import {characterSchema} from './model/character.js';
@@ -33,6 +39,7 @@ import {gameTime, parseStart} from './lite/calendar.js';
 import {stripOoc} from './lite/ooc.js';
 import {mannerOf, manifestationsFor} from './lite/voice.js';
 import {memoryView} from './social/memory.js';
+import {RULES, RULES_V34, defaultLiteRules, isV34} from './lite/rules.js';
 
 /** Компактный контекст Lite: сколько символов последних повествований повторять (полный текст уже есть в чате и в get_turn). */
 const RECENT_CHARS = 800;
@@ -80,7 +87,7 @@ const scopeSchema = {type: 'string', maxLength: 120, pattern: '^(global|universe
 export const TOOLS = [
   ['list_universes', 'read.public', obj({}), false, 'Список доступных вселенных.'],
   ['create_universe', 'universe.create', obj({...op, ...uni, title: str(200, 1), mode: oneOf(['standard', 'strict']), profile: oneOf(['engine', 'lite']),
-    calendar: obj({start: str(16, 16)}, ['start']), sandbox: bool, genre: str(200)}, ['operation_id', 'universe_id', 'title', 'mode']), true,
+    calendar: obj({start: str(16, 16)}, ['start']), sandbox: bool, genre: str(200), rules: oneOf(RULES)}, ['operation_id', 'universe_id', 'title', 'mode']), true,
     'Создать вселенную. strict — повествование публикуется только после проверки независимым контролёром через шлюз. profile=lite — «Живой мир Lite» (конституция, календарь, оформление ответа); sandbox — изолированная тестовая вселенная.'],
   ['upsert_character', 'character.manage', obj({...op, ...uni, ...rev, character: characterSchema}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
     'Создать или изменить персонажа. Для NPC обязательна полная индивидуальная личность.'],
@@ -259,8 +266,12 @@ export class SocialEngine {
     if (lite && !input.calendar) fail('INVALID_INPUT', 'Для профиля lite нужен calendar.start (ГГГГ-ММ-ДДTЧЧ:ММ).');
     if (lite) parseStart(input.calendar.start);
     const constitution = lite ? (this.constitution.ref() ?? fail('CONSTITUTION_NOT_ADOPTED', 'Режим «Живой мир Lite» требует принятой автором конституции.')) : null;
+    if (!lite && input.rules) fail('INVALID_INPUT', 'rules относится к профилю lite.');
+    // v3.4: новые вселенные Lite живут по новым правилам; прежние — только по явному переводу владельцем.
+    const rules = lite ? input.rules ?? defaultLiteRules() : null;
     const payload = {id: input.universe_id, title: input.title, mode: input.mode, owner: principal.id, created_at: nowIso(),
-      ...(lite ? {profile: 'lite', calendar: {start: input.calendar.start}, genre: input.genre ?? '', constitution} : {}), ...(sandbox ? {sandbox: true} : {})};
+      ...(lite ? {profile: 'lite', calendar: {start: input.calendar.start}, genre: input.genre ?? '', constitution} : {}), ...(sandbox ? {sandbox: true} : {}),
+      ...(rules === RULES_V34 ? {rules} : {})};
     const state = reduce({}, {type: 'universe_created', payload});
     const revision = this.store.append(input.universe_id, {expectedRevision: 0, events: [{type: 'universe_created', payload}], state, stateHash: hashOf(state), principal, owner: principal.id});
     this.store.grantUniverse(principal.id, input.universe_id);
@@ -342,7 +353,7 @@ export class SocialEngine {
         ...(compact && t.final.narration.length > RECENT_CHARS ? {narration: t.final.narration.slice(0, RECENT_CHARS) + '…', narration_truncated: true} : {narration: t.final.narration})})),
       ...(full ? {departures: this.departuresView(s), recent_actions: this.recentActions(s)} : {}),
       ...(full ? {active_intentions: s.intentions.filter(i => i.status === 'active' && i.disclosure !== 'hidden' && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about)))
-          .map(({basis, ...i}) => i), // основание (чувства и сведения NPC) — скрытое
+          .map(intentionView), // основание и предмет подозрения (чувства и сведения NPC) — скрытые
         encounter_briefs: this.encounterBriefs(s)} : {}),
       ...(this.isLite(s) ? this.liteContext(s, full, compact) : {}),
       ...(compact ? {detail: 'compact'} : {}),
@@ -385,13 +396,14 @@ export class SocialEngine {
       // Компактно: портрет для изображения вместо числовой личности (реакции считает сервер, не рассказчик).
       ...(compact ? {portrait: portraitOf(c)} : {personality: c.personality}),
       relations: Object.fromEntries([...subjects].map(x => [x, relation(s, cid, x)])),
-      decisions: s.decisions.filter(d => d.npc === cid && d.status === 'active'),
+      // Решение видно (это поведение NPC), его основание (расследование, гипотеза) — нет.
+      decisions: s.decisions.filter(d => d.npc === cid && d.status === 'active').map(d => sceneOnly ? (({basis, ...x}) => x)(d) : d),
       // Компактно: только то, что персонаж помнит сейчас (значимое и свежее); полный журнал — get_character.
       ...(compact ? memoryView(s, cid) : {knowledge: s.knowledge[cid] ?? []}),
       // Скрытые намерения не показываются; «при встрече» — только если адресат сейчас в сцене.
       intentions: s.intentions.filter(i => i.npc === cid && i.status === 'active' && i.disclosure !== 'hidden'
         && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about)))
-          .map(({basis, ...i}) => i), // основание (чувства и сведения NPC) — скрытое
+          .map(intentionView), // основание и предмет подозрения (чувства и сведения NPC) — скрытые
       goals: s.goals[cid] ?? c.personality.goals.map(g => ({...g, status: 'active'})),
       ...(this.isLite(s) ? {manner: mannerOf(c)} : {}),
       boundary_history: s.history[cid] ? Object.fromEntries(Object.entries(s.history[cid]).map(([k, v]) => [k, v.boundary])) : {}

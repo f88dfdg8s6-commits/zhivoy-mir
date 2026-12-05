@@ -6,6 +6,7 @@ import {applyDelta, isAlive, isNpc, presentNpcs, relation} from './state.js';
 import {ACTS, REACTION_LABELS} from '../model/acts.js';
 import {applyCognition} from '../cognition/mind.js';
 import {fail, hashOf, seededRandom} from '../util.js';
+import {absMs, isV34} from '../lite/rules.js';
 
 const ANSWER_LABELS = {
   service: {granted: 'соглашается выполнить просьбу', declined: 'отказывает в просьбе'},
@@ -130,10 +131,13 @@ export function applyConsequences(state, c) {
     state.knowledge[k.npc] ??= [];
     state.knowledge[k.npc].push({id: `k${++state.counters.knowledge}`, ...k, origin: c.turn_id ?? c.origin});
   }
+  const v34 = isV34(state), now = v34 ? absMs(state) : null;
   for (const i of c.intentions ?? []) {
     const dup = state.intentions.find(x => x.status === 'active' && x.npc === i.npc && x.kind === i.kind && x.about === i.about);
     if (dup) { dup.priority = Math.max(dup.priority, i.priority); continue; }
-    state.intentions.push({id: `i${++state.counters.intention}`, ...i, status: 'active', origin: c.turn_id ?? c.origin ?? i.origin});
+    // v3.4: момент создания — для срока действия и пересмотра основания; источник (расследование, цель) сохраняется отдельно.
+    state.intentions.push({id: `i${++state.counters.intention}`, ...i, status: 'active', origin: c.turn_id ?? c.origin ?? i.origin,
+      ...(v34 ? {created_ms: now} : {})});
     const npc = state.characters[i.npc];
     // Способность менять планы: гибкий персонаж откладывает текущую цель ради нового намерения.
     if (npc?.personality && npc.personality.plan_flexibility >= 0.5) {
@@ -148,8 +152,14 @@ export function applyConsequences(state, c) {
   }
   for (const done of c.intentions_done ?? []) {
     const it = state.intentions.find(x => x.id === done.id);
-    if (it) Object.assign(it, {status: done.status, outcome: done.outcome});
+    if (it) Object.assign(it, {status: done.status, outcome: done.outcome, ...(v34 ? {closed_ms: now, closed_turn_seq: state.turn_seq, ...(done.reason ? {reason: done.reason} : {})} : {})});
   }
+  // v3.4: пересмотр намерений и целей (поля появляются только в новых событиях).
+  for (const u of c.intentions_updated ?? []) {
+    const it = state.intentions.find(x => x.id === u.id);
+    if (it) Object.assign(it, u.patch);
+  }
+  for (const [npc, list] of Object.entries(c.goals_set ?? {})) state.goals[npc] = structuredClone(list);
   for (const s of c.social_events ?? []) state.social_log.push({id: `s${++state.counters.social}`, ...s});
   for (const a of c.actions ?? []) applyAction(state, a, c);
   if (c.cognition) applyCognition(state, c.cognition);
@@ -162,6 +172,7 @@ function applyAction(state, a, c) {
   if (a.kind === 'leave_scene') {
     if (!sc.present.some(p => p.id === a.npc)) return;
     sc.present = sc.present.filter(p => p.id !== a.npc);
+    if (state.scene_entered) delete state.scene_entered[a.npc];
     state.departures ??= [];
     state.departures.push({npc: a.npc, scene_id: sc.id, scene_seq: state.clock.scene_seq, because_of: a.because_of, via: a.via ?? null,
       turn_seq: c.turn_seq ?? state.turn_seq, origin: c.turn_id ?? c.origin, status: 'away'});

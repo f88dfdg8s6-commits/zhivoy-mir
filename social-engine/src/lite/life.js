@@ -23,10 +23,17 @@ import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, rela
 import {ACTS} from '../model/acts.js';
 import {Mind} from '../cognition/mind.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
+import {isV34} from './rules.js';
+import {hear, shareCandidates, shareChance, toldKey, toldSet} from './share.js';
+import {propKey} from '../cognition/props.js';
 
 export const PERIOD_HOURS = 8;
 export const PERIOD_MS = PERIOD_HOURS * 3_600_000;
 export const DAY_PERIODS = 3;
+/** v3.4: встречи внутри периода — тактами по 2 часа: сведение может пройти по цепочке за вечер, а не за сутки. */
+export const BEATS = 4;
+/** v3.4: повторное обращение к игроку без нового основания — не раньше, чем через это время после прежнего. */
+export const CONTACT_COOLDOWN_MS = 48 * 3_600_000;
 const COUPLE = {attraction: 60, sympathy: 55};
 const JEALOUS_AT = 0.5, EASED_AT = 0.35; // порог толкования «измена вероятна» и порог снятия ревности (гистерезис)
 const BLOCKING = ['no_contact', 'no_cooperation', 'relationship_ended'];
@@ -136,7 +143,9 @@ export function episodesOf(state, x, y, log) {
  */
 export function lifePeriod({state, seed, period, weight = 1}) {
   const tick = state.clock.tick_seq + 1;
-  const rng = seededRandom(`${seed}:life:period:${period}`);
+  const baseRng = seededRandom(`${seed}:life:period:${period}`);
+  let rng = baseRng;
+  const v34 = isV34(state);
   const L = state.life ?? {day: {index: -1, met: []}, last_together: {}, reappraised: {}, accounted_from: 0};
   const day = Math.floor(period / DAY_PERIODS);
   const endMs = (period + 1) * PERIOD_MS;
@@ -162,6 +171,11 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   const hasRelation = (npc, id) => !!state.relations[npc.id]?.[id] || !!npc.initial_relations?.[id] || !!deltas[`${npc.id}→${id}`];
   const blocked = (npcId, id) => activeDecisions(state, npcId, id).some(d => BLOCKING.includes(d.kind))
     || decisions.some(d => d.npc === npcId && d.subject === id && BLOCKING.includes(d.kind));
+  // v3.4: занятость. Время периода, проведённое в сцене, персонаж не мог провести где-то ещё (встречи, дела).
+  const P = state.life?.presence;
+  const freeOf = id => v34 ? clamp(1 - (P?.period === period ? P.ms[id] ?? 0 : 0) / (PERIOD_MS * Math.max(weight, 1e-6)), 0, 1) : 1;
+  const avoiding = (a, b) => state.intentions.some(i => i.status === 'active' && i.kind === 'avoid' && ((i.npc === a && i.about === b) || (i.npc === b && i.about === a)));
+  const told = v34 ? toldSet(state.social_log) : null;
   const reflections = new Map();
   const reflect = (x, y, dim, v, why) => {
     if (!v) return;
@@ -239,18 +253,30 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     .filter(x => lastJealousy(c, t, x)?.kind === 'npc_jealousy');
 
   // ---------- Встречи NPC между собой ----------
-  for (let i = 0; i < npcs.length; i++) for (let j = i + 1; j < npcs.length; j++) {
-    const a = npcs[i], b = npcs[j];
+  // v3.4: такты внутри периода; встреча только в свободное от сцены время обоих; за такт — не больше одной встречи
+  // у каждого; избегающие видятся реже. v3.3 — один проход в прежнем порядке и с прежней случайностью.
+  const pairs = [];
+  for (let i = 0; i < npcs.length; i++) for (let j = i + 1; j < npcs.length; j++) pairs.push([npcs[i], npcs[j]]);
+  for (let beat = 0; beat < (v34 ? BEATS : 1); beat++) {
+  if (v34) rng = seededRandom(`${seed}:life:period:${period}:beat:${beat}`);
+  const order = v34 ? pairs.map(p => [rng(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]) : pairs;
+  const busy = new Set();
+  for (const [a, b] of order) {
+    if (v34 && (busy.has(a.id) || busy.has(b.id))) continue;
     const circle = shared(social(a).circles, social(b).circles).length > 0;
     const acquainted = knows(state, a, b) || allEvents().some(e => e.kind === 'npc_met' && [e.from, e.to].includes(a.id) && [e.from, e.to].includes(b.id));
     if (!acquainted && !circle) continue;
-    const meet = ((0.1 + 0.5 * (social(a).sociability + social(b).sociability) / 2) * (acquainted ? 1 : 0.35)
+    let meet = ((0.1 + 0.5 * (social(a).sociability + social(b).sociability) / 2) * (acquainted ? 1 : 0.35)
       + 0.25 * Math.max(attachment(a, b.id), attachment(b, a.id))) * weight;
+    // Такт не меняет частоты общения: ожидаемое число встреч за период прежнее, точнее только время встречи.
+    if (v34) meet = clamp(meet, 0, 0.95) / BEATS * freeOf(a.id) * freeOf(b.id) * (avoiding(a.id, b.id) ? 0.2 : 1);
     if (rng() >= meet) continue;
+    if (v34) { busy.add(a.id); busy.add(b.id); }
     met.push(pairKey(a.id, b.id));
     if (!acquainted) push({kind: 'npc_met', from: a.id, to: b.id});
     const comp = compatibility(a, b);
     const moods = {};
+    const ab0 = cur(a.id, b.id), ba0 = cur(b.id, a.id);
     for (const [x, y] of [[a, b], [b, a]]) {
       const r = cur(x.id, y.id), T = x.personality.temperament;
       const mood = comp * 0.5 + (T.warmth - 0.5) + (r.sympathy - r.resentment - r.dislike) / 100 + (rng() - 0.5) * (0.4 + 0.8 * T.volatility);
@@ -264,7 +290,11 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       if (interested(x, y) && social(x).romance_openness > 0.25 && r.sympathy >= 40 && mood > 0) change(x.id, y.id, 'attraction', round(4 * social(x).romance_openness * (1 + comp), 2));
     }
     const ab = cur(a.id, b.id), ba = cur(b.id, a.id);
-    const kind = (ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) ? 'npc_quarrel' : ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null;
+    // v3.4: ссора — только если в этой встрече кто-то и правда был не в духе; сближение — событие перехода порога, а не метка каждой встречи.
+    const kind = v34
+      ? ((ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) && Math.min(moods[a.id], moods[b.id]) < -0.25 ? 'npc_quarrel'
+        : ab0.sympathy + ba0.sympathy <= 120 && ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null)
+      : (ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) ? 'npc_quarrel' : ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null;
     if (kind && !allEvents().some(e => e.kind === kind && e.from === a.id && e.to === b.id && Math.floor(e.period / DAY_PERIODS) === day)) push({kind, from: a.id, to: b.id});
 
     for (const [x, y] of [[a, b], [b, a]]) {
@@ -323,6 +353,15 @@ export function lifePeriod({state, seed, period, weight = 1}) {
           }
         }
       }
+      // v3.4: обычные сведения — из собственной памяти x, по его характеру и доверию к y; y верит в меру доверия к x.
+      if (v34 && x.personality.cognition && y.personality.cognition) {
+        const m = shareCandidates({mind, x, listenerId: y.id, told, knowsSubject: z => hasRelation(x, z) && hasRelation(y, z)})[0];
+        if (m && rng() < shareChance(x, m, cur(x.id, y.id).trust)) {
+          hear(mind, {teller: x.id, listener: y.id, m, trust: cur(y.id, x.id).trust, circumstances: `рассказал(а) ${nameOf(x.id)} при встрече`});
+          told.add(toldKey(x.id, y.id, m.claim));
+          push({kind: 'npc_told', from: x.id, to: y.id, key: propKey(m.claim), subject: m.claim.subject, predicate: m.claim.predicate});
+        }
+      }
       // Ревнующий выясняет отношения при встрече. Ответ — решение y по его характеру и его собственной памяти
       // о своих поступках и чувствах; сказанное становится словами y в памяти x, а не фактом.
       if (x.personality.temperament.assertiveness >= 0.4 && x.personality.cognition) {
@@ -374,6 +413,8 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       }
     }
   }
+  }
+  rng = baseRng;
   for (const c of npcs) jealousy(c);
 
   // Кто из NPC провёл этот период рядом с игроком (для «давно не виделись»).
@@ -442,6 +483,20 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     for (const r of reflections.values()) push({kind: 'npc_reflection', ...r});
   }
 
+  /**
+   * v3.4: актуальное основание для нового обращения. После прежнего обращения (выполненного, отменённого или истёкшего)
+   * новое возможно, если с тех пор было новое взаимодействие, заметно изменились чувства (≥ 10 по любому измерению
+   * основания) или прошло CONTACT_COOLDOWN_MS. Иначе это повтор того же самого.
+   */
+  const freshBasis = (npcId, plId, basis) => {
+    const last = state.intentions.filter(i => i.kind === 'contact_player' && i.npc === npcId && i.about === plId && i.status !== 'active').at(-1);
+    if (!last) return true;
+    const since = last.closed_ms ?? last.created_ms;
+    if (since === undefined || endMs - since >= CONTACT_COOLDOWN_MS) return true;
+    if (pairHistory(state, npcId, plId).interactions.some(x => x.turn_seq >= (last.closed_turn_seq ?? state.turn_seq))) return true;
+    return Object.keys(basis).some(k => Math.abs(basis[k] - (last.basis?.[k] ?? 0)) >= 10);
+  };
+
   // ---------- Обращения к игроку: по собственным чувствам и сведениям NPC; шанс — за период, не за вызов ----------
   for (const npc of npcs) for (const pl of players) {
     const isTogether = here.has(npc.id) && here.has(pl.id);
@@ -452,6 +507,8 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     const r = cur(npc.id, pl.id);
     const basis = {sympathy: round(r.sympathy, 1), attraction: round(r.attraction, 1), trust: round(r.trust, 1), resentment: round(r.resentment, 1)};
     const contact = (mode, disclosure = 'message') => {
+      // v3.4: без нового основания то же обращение не повторяется (см. freshBasis).
+      if (v34 && !freshBasis(npc.id, pl.id, basis)) return;
       intentions.push({npc: npc.id, kind: 'contact_player', about: pl.id, priority: 1, disclosure, mode, basis});
       push({kind: 'npc_contacts_player', from: npc.id, to: pl.id, mode});
     };
@@ -461,7 +518,8 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     if (blocked(npc.id, pl.id)) continue;
     if (!known) {
       // Незнакомый игрок: только непринуждённый разговор и только при подтверждённом совместном присутствии в сцене.
-      if (rng() < perPeriod(0.5 * S.sociability * T.warmth) * weight) contact('small_talk', 'on_encounter');
+      // v3.4: это инициатива в самой сцене (scene.js), а не отложенное обращение.
+      if (!v34 && rng() < perPeriod(0.5 * S.sociability * T.warmth) * weight) contact('small_talk', 'on_encounter');
       continue;
     }
     if (isTogether) continue; // знакомые в одной сцене общаются в ходе игры

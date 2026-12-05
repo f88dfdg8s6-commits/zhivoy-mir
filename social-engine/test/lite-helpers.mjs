@@ -22,8 +22,9 @@ export function reattach(ctx) { Object.assign(ctx, roles(ctx.engine, ctx.tokens)
 
 export const liteScenario = () => scenario('lite-acceptance');
 
-export function importLite(ctx, sc = liteScenario(), {id, sandbox} = {}) {
-  const universe = {...sc.universe, ...(id ? {universe_id: id} : {}), ...(sandbox !== undefined ? {sandbox} : {})};
+/** Импорт сценария. rules — версия правил Lite; без неё — версия движка для новых вселенных (SOCIAL_LITE_RULES). */
+export function importLite(ctx, sc = liteScenario(), {id, sandbox, rules} = {}) {
+  const universe = {...sc.universe, ...(id ? {universe_id: id} : {}), ...(sandbox !== undefined ? {sandbox} : {}), ...(rules ? {rules} : {})};
   ctx.owner('import_universe', {operation_id: op(), universe, characters: sc.characters, canon: sc.canon});
   return universe.universe_id;
 }

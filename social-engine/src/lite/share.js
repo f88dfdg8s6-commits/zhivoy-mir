@@ -1,0 +1,55 @@
+// v3.4: передача обычных сведений между персонажами (не только слухов о романах).
+//
+// Рассказчик выбирает, ЧТО рассказать, только из собственной памяти (Cognition Engine): чужая память не читается,
+// поэтому он не знает, известно ли это слушателю. Решает его характер (болтливость, скрытность), доверие к
+// слушателю и значимость сведения. Слушатель запоминает сказанное как слова рассказчика (statement + relay):
+// первоисточники сохраняются, пересказ пересказа не считается независимым подтверждением; достоверность —
+// по доверию слушателя к рассказчику и по надёжности сведения у самого рассказчика.
+import {propKey} from '../cognition/props.js';
+import {clamp, round} from '../util.js';
+
+const ROMANCE = new Set(['romance', 'flirted']); // слухи о романах — отдельная механика life.js
+const OWN_DEEDS = new Set(['did', 'romance', 'flirted']);
+export const SHARE = Object.freeze({MIN_RELIABILITY: 0.3, SHOWN: 3});
+
+export const toldKey = (from, to, claim) => `${from}>${to}:${propKey(claim)}`;
+/** Уже рассказанное (по журналу): одно и то же одному и тому же второй раз не пересказывают. */
+export function toldSet(log) {
+  const out = new Set();
+  for (const e of log) if (e.kind === 'npc_told' || e.kind === 'told_player') out.add(`${e.from}>${e.to}:${e.key}`);
+  return out;
+}
+
+/** Значимость сведения для рассказчика при разговоре с этим слушателем (без знания памяти слушателя). */
+function salience(m, listenerId, knowsSubject) {
+  const c = m.claim;
+  const concerns = c.value === listenerId || (c.concerns ?? []).includes(listenerId);
+  const relevance = concerns ? 1.5 : knowsSubject(c.subject) ? 1 : 0.5;
+  return (1 + (c.severity ?? 1)) * m.reliability * relevance;
+}
+
+/**
+ * Что x готов рассказать слушателю: собственные (не отозванные) сведения, кроме романов, своих поступков и
+ * сведений о самом слушателе; уже рассказанное ему не повторяется. Самое значимое первым.
+ */
+export function shareCandidates({mind, x, listenerId, told, knowsSubject = () => false}) {
+  const withdrawn = mind.retracted(x.id);
+  return mind.memoriesOf(x.id).filter(m => !withdrawn.has(m.id) && m.reliability >= SHARE.MIN_RELIABILITY && !ROMANCE.has(m.claim.predicate)
+    && m.claim.subject !== listenerId && !(m.claim.subject === x.id && OWN_DEEDS.has(m.claim.predicate))
+    && !told.has(toldKey(x.id, listenerId, m.claim)))
+    .map(m => ({m, s: salience(m, listenerId, knowsSubject)}))
+    .sort((a, b) => b.s - a.s || a.m.id.localeCompare(b.m.id, 'en', {numeric: true})).map(e => e.m);
+}
+
+/** Склонность x рассказать сведение m при встрече: болтливость, скрытность (обвинения третьих — деликатнее), доверие к слушателю. */
+export function shareChance(x, m, trustInListener) {
+  const cog = x.personality.cognition;
+  const sensitive = m.claim.predicate === 'did' ? 1 : 0.3;
+  return round(clamp((0.15 + 0.5 * cog.gossip) * (1 - 0.6 * cog.discretion * sensitive) * (trustInListener / 100 + 0.3) / 1.3, 0, 0.9), 4);
+}
+
+/** Слушатель запоминает услышанное: слова рассказчика, с цепочкой передачи. */
+export function hear(mind, {teller, listener, m, trust, circumstances, factor = 1}) {
+  return mind.remember(listener, {kind: 'statement', claim: m.claim, source: teller, relay: m,
+    reliability: round(trust / 100 * m.reliability * factor, 3), circumstances});
+}

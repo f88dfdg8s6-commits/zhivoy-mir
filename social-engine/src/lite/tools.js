@@ -7,6 +7,8 @@ import {characterSchema, validateCharacter} from '../model/character.js';
 import {LEVELS, enforcementRegistry} from '../constitution/store.js';
 import {stampFor} from './presentation.js';
 import {gameTime, parseStart} from './calendar.js';
+import {RULES, RULES_V34, isV34} from './rules.js';
+import {nowMs} from './time.js';
 
 const op = {operation_id: id};
 const uni = {universe_id: id};
@@ -15,7 +17,7 @@ const canonEntry = obj({id, text: str(2000, 1), kind: oneOf(['fact', 'assumption
 
 export function liteToolDefs({sceneSchema}) {
   const universeSpec = obj({universe_id: id, title: str(200, 1), mode: oneOf(['standard', 'strict']), profile: oneOf(['lite']),
-    calendar: obj({start: str(16, 16)}, ['start']), sandbox: bool, genre: str(200)}, ['universe_id', 'title', 'calendar']);
+    calendar: obj({start: str(16, 16)}, ['start']), sandbox: bool, genre: str(200), rules: oneOf(RULES)}, ['universe_id', 'title', 'calendar']);
   return [
     ['get_constitution', 'rules.read', obj({article_id: str(8, 2), include_text: bool}), false,
       'Конституция «Живого мира»: полный авторский текст статей, версия, хеш и честный уровень исполнения каждой статьи. Вызывайте в начале каждого нового чата.'],
@@ -42,6 +44,8 @@ export function liteToolDefs({sceneSchema}) {
       reaction_spans: {type: 'object', properties: {}, required: [], additionalProperties: str(5000), maxProperties: 200}},
       ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'narration', 'reaction_spans']), true,
       'Игрок написал «перепиши» (или указал, что срезаны его действия или слова): новая редакция последнего сохранённого хода. Последствия, канон и игровое время не меняются; проверки те же, что для обычного ответа.'],
+    ['upgrade_rules', 'universe.manage', obj({...op, ...uni, ...rev, rules: oneOf([RULES_V34])}, ['operation_id', 'universe_id', 'expected_revision', 'rules']), true,
+      'Только владелец: добровольно перевести вселенную Lite на правила v3.4 (присутствие и занятость NPC, жизненный цикл намерений, цели-проекты, обмен сведениями, инициатива в сцене). Прошлое не пересчитывается; обратного перевода нет — для отката восстановите резервную копию.'],
     ['mark_contact', 'turn.narrate', obj({...op, ...uni, ...rev, intention_id: id, outcome: oneOf(['delivered', 'expired'])}, ['operation_id', 'universe_id', 'expected_revision', 'intention_id', 'outcome']), true,
       'Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл.']
   ];
@@ -150,7 +154,7 @@ export const liteHandlers = {
     if (input.scene && !input.scene.location) problems.push('сцена: нужно место (location)');
     if (problems.length) fail('IMPORT_INCOMPLETE', 'Импорт отклонён целиком: исправьте исходные данные. Отсутствующие сведения не придумываются.', {details: {problems}});
     const created = this.t_create_universe(principal, {universe_id: spec.universe_id, title: spec.title, mode: spec.mode ?? 'standard', profile: 'lite',
-      calendar: spec.calendar, ...(spec.sandbox !== undefined ? {sandbox: spec.sandbox} : {}), genre: spec.genre ?? ''});
+      calendar: spec.calendar, ...(spec.sandbox !== undefined ? {sandbox: spec.sandbox} : {}), genre: spec.genre ?? '', ...(spec.rules ? {rules: spec.rules} : {})});
     const u = spec.universe_id;
     const r = () => this.store.universe(u).revision;
     for (const c of input.characters) this.t_upsert_character(principal, {universe_id: u, expected_revision: r(), character: c});
@@ -214,6 +218,17 @@ export const liteHandlers = {
       emit('narration_rewritten', {turn_id: t.turn_id, narration: input.narration, reaction_spans: input.reaction_spans, by: principal.id,
         unverified_constitution: result.constitution_unverified?.map(x => x.article) ?? []});
       return {turn_id: t.turn_id, rewritten: true, revision_note: 'Последствия, канон и время не изменены.', constitution_unverified: result.constitution_unverified};
+    });
+  },
+
+  t_upgrade_rules(principal, input) {
+    return this.mutate(principal, input, (state, emit) => {
+      if (!this.isLite(state)) fail('INVALID_STATE', 'Версия правил относится к профилю «Живой мир Lite».');
+      if (!this.owns(principal, input.universe_id)) this.deny(principal, 'upgrade_rules', 'перевод правил выполняет только владелец вселенной', input.universe_id);
+      this.noPendingTurn(state);
+      if (isV34(state)) fail('INVALID_STATE', 'Вселенная уже живёт по правилам v3.4.');
+      emit('rules_upgraded', {rules: input.rules, at_ms: nowMs(state), from: 'lite-3.3'});
+      return {universe_id: input.universe_id, rules: input.rules, note: 'Новые правила действуют с этого момента; прошлые события не пересчитываются.'};
     });
   },
 

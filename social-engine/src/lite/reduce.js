@@ -1,4 +1,6 @@
 import {reduceLiteTime} from './time.js';
+import {applyConsequences} from '../social/resolve.js';
+import {absMs, isV34} from './rules.js';
 // Чистые изменения состояния для событий режима «Живой мир Lite» (без времени, случайности и сети).
 /** Изменения редьюсера для событий режима Lite. */
 export function reduceLite(state, type, p) {
@@ -16,7 +18,23 @@ export function reduceLite(state, type, p) {
     }
     case 'contact_marked': {
       const i = state.intentions.find(x => x.id === p.intention_id);
-      Object.assign(i, {status: p.outcome === 'delivered' ? 'done' : 'abandoned', outcome: p.outcome, closed_turn_seq: p.turn_seq});
+      Object.assign(i, {status: p.outcome === 'delivered' ? 'done' : 'abandoned', outcome: p.outcome, closed_turn_seq: p.turn_seq, ...(isV34(state) ? {closed_ms: absMs(state)} : {})});
+      return true;
+    }
+    case 'rules_upgraded': {
+      // v3.4: добровольный перевод. Действующим намерениям — момент начала учёта их срока; присутствующим — время входа в сцену.
+      state.rules = p.rules;
+      for (const i of state.intentions) if (i.status === 'active' && i.created_ms === undefined) i.created_ms = p.at_ms;
+      state.scene_entered = Object.fromEntries(state.scene.present.map(x => [x.id, p.at_ms]));
+      return true;
+    }
+    case 'agenda_period': applyConsequences(state, p.agenda); return true;
+    case 'goal_set': {
+      const npc = state.characters[p.npc];
+      const list = (state.goals[p.npc] ??= structuredClone(npc.personality.goals).map(g => ({...g, status: 'active'})));
+      const i = list.findIndex(g => g.id === p.goal.id);
+      const g = {...p.goal, status: 'active', set_by: p.source};
+      if (i >= 0) list[i] = {...list[i], ...g, progress: undefined}; else list.push(g);
       return true;
     }
     case 'narration_rewritten': {

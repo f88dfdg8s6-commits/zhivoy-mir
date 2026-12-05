@@ -273,7 +273,7 @@ test('v3.4 may_tell: только своё знание, с основанием
   // told: чужое (Глеб не знает) — отказ; своё — фиксируется.
   const r2 = submit(ctx, u, {turn_id: 'm2', player_text: '«А про порт что слышно?»', duration_seconds: 5, acts: [{kind: 'small_talk', target: 'lera', quote: 'А про порт что слышно?'}]});
   const current = ctx.narrator('get_turn_context', {universe_id: u}).present.find(p => p.id === 'lera').may_tell?.find(x => x.text.includes('closed'));
-  if (!current) return; // Лера уже рассказала сама (инициатива) — повторить нельзя, это и проверено ниже
+  assert.ok(current, 'в этом мире Лера ещё не рассказала сама: проверка told не должна пропускаться');
   assert.throws(() => narrate(ctx, u, 'm2', r2, {told: [current.ref.replace('lera', 'gleb')]}), e => e.code === 'INVALID_INPUT');
   assert.equal(narrate(ctx, u, 'm2', r2, {told: [current.ref]}).committed, true);
   const st = stateOf(ctx, u);

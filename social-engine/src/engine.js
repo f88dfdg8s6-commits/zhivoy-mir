@@ -13,7 +13,9 @@ import {activeDecisions, isNpc, relation} from './social/state.js';
 import {validateCharacter} from './model/character.js';
 import {ACT_KINDS} from './model/acts.js';
 import {arr, bool, check, id, int, num, obj, oneOf, str} from './schema.js';
-import {EngineError, deepFreeze, detached, fail, hashOf, normalizeText, nowIso} from './util.js';
+import {EngineError, deepFreeze, detached, fail, hashOf, normalizeText, nowIso, seededRandom} from './util.js';
+/** v3.4: фрагмент целиком лежит внутри непроизнесённого или скрытого текста. */
+const isPrivate = (privateText, x) => { const n = normalizeText(x); return n.length > 0 && privateText.some(p => normalizeText(p).includes(n)); };
 import {characterSchema} from './model/character.js';
 import {CODE_CONDITIONS} from './rules/compile.js';
 import {Mind, normalizeCognition} from './cognition/mind.js';
@@ -22,7 +24,7 @@ import {Mind, normalizeCognition} from './cognition/mind.js';
 const interpretationHash = t => hashOf({acts: t.acts ?? [], facts: t.facts ?? []});
 import {cognitionTick} from './cognition/investigate.js';
 import {contradicts, propositionSchema, render, sameFact} from './cognition/props.js';
-import {perceive} from './social/appraise.js';
+import {audible, perceive} from './social/appraise.js';
 import {ConstitutionStore} from './constitution/store.js';
 import {constitutionUnverifiedList, controllerChecklist, liteHandlers, liteToolDefs} from './lite/tools.js';
 import {checkPresentation, liteFallback} from './lite/presentation.js';
@@ -58,15 +60,19 @@ export const CAPS = deepFreeze({
 const op = {operation_id: id};
 const uni = {universe_id: id};
 const rev = {expected_revision: int(0, 1e9)};
-const actSchema = obj({kind: oneOf(ACT_KINDS), target: id, quote: str(5000, 1), check_success: bool}, ['kind', 'target', 'quote']);
+// v3.4: volume — громкость реплики (whisper|quiet|normal|loud); без неё действует прежнее правило слышимости.
+const VOLUMES = ['whisper', 'quiet', 'normal', 'loud'];
+const actSchema = obj({kind: oneOf(ACT_KINDS), target: id, quote: str(5000, 1), check_success: bool, volume: oneOf(VOLUMES)}, ['kind', 'target', 'quote']);
 const sceneSchema = obj({id, title: str(300), publicness: oneOf(['public', 'private']), noise: num(0, 1),
   present: arr(obj({id, distance: oneOf(['near', 'far']), concealed: bool, role: oneOf(['staff', 'guest'])}, ['id', 'distance']), 100), tags: arr(str(60), 20),
   place: str(120, 1), time_slot: str(60, 1), location: str(200, 1),
   // v3.2: явные возможности сцены. Без них движок не придумывает выходов и помощи.
   exits: arr(str(120, 1), 10), help: arr(obj({id, label: str(200, 1)}, ['label']), 10)}, ['id', 'publicness', 'noise', 'present']);
 // traces (только «Живой мир Lite»): следы, которые оставило само действие; улика указывает только на этот факт.
+// v3.4: для said — адресат (to) и громкость (volume): тихое слышит адресат и лишь случайно стоящий рядом.
 const factSchema = obj({mode: oneOf(['said', 'visible', 'covert']), quote: str(5000, 1), proposition: propositionSchema,
-  traces: obj({strength: num(0.05, 0.9), difficulty: num(0, 1), description: str(1000)}, ['strength', 'difficulty'])}, ['mode', 'quote', 'proposition']);
+  traces: obj({strength: num(0.05, 0.9), difficulty: num(0, 1), description: str(1000)}, ['strength', 'difficulty']),
+  to: id, volume: oneOf(VOLUMES)}, ['mode', 'quote', 'proposition']);
 const conditionSchema = obj({kind: oneOf(CODE_CONDITIONS), phrase: str(200, 1), n: int(1, 1e6)}, ['kind']);
 const scopeSchema = {type: 'string', maxLength: 120, pattern: '^(global|universe:[A-Za-z0-9_.:-]+)$'};
 
@@ -85,9 +91,9 @@ export const TOOLS = [
   ['get_turn_context', 'read.public', obj({...uni, detail: oneOf(['compact', 'full'])}, ['universe_id']), false,
     'Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC. Lite: по умолчанию компактно (detail=compact) — память NPC только помнящаяся и значимая, портрет вместо числовой личности, конституция — уровни статей (полный текст — get_constitution, полная карточка — get_character); detail=full — всё целиком.'],
   ['submit_action', 'turn.submit', obj({...op, ...uni, ...rev, turn_id: id, actor_id: id, player_text: str(100000, 1), acts: arr(actSchema, 30), facts: arr(factSchema, 30), extra_speech: arr(str(20000, 1), 50),
-    duration_seconds: int(0, 86400)},
+    duration_seconds: int(0, 86400), unspoken: arr(str(20000, 1), 50)},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'actor_id', 'player_text', 'acts']), true,
-    'Записать исходный текст действия дословно и его интерпретацию. Каждый акт ссылается на дословный фрагмент текста. В обычном режиме сервер сразу рассчитывает и запечатывает реакции NPC. Lite: duration_seconds (обязательно, 0 — мгновенно) — сколько игрового времени занимает ход; время прибавляется атомарно при сохранении хода и только один раз.'],
+    'Записать исходный текст действия дословно и его интерпретацию. Каждый акт ссылается на дословный фрагмент текста. Мысли, личные заметки, непроизнесённое — в unspoken (дословные фрагменты): они не становятся речью и никому не слышны; цитаты скрытых фактов (covert) тоже не считаются речью. Тихая речь — volume (whisper|quiet) у акта или факта said с адресатом. В обычном режиме сервер сразу рассчитывает и запечатывает реакции NPC. Lite: duration_seconds (обязательно, 0 — мгновенно) — сколько игрового времени занимает ход; время прибавляется атомарно при сохранении хода и только один раз.'],
   ['review_interpretation', 'turn.review', obj({...op, ...uni, ...rev, turn_id: id, approved: bool, notes: str(2000), interpretation_hash: str(64, 64)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'approved']), true,
     'Строгий режим: контролёр утверждает или отклоняет интерпретацию до расчёта реакций.'],
   ['revise_interpretation', 'turn.interpret', obj({...op, ...uni, ...rev, turn_id: id, acts: arr(actSchema, 30), facts: arr(factSchema, 30)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'acts']), true,
@@ -454,12 +460,18 @@ export class SocialEngine {
       if (lite && !ic.trim()) fail('OOC_ONLY', 'Сообщение целиком внеигровое: это не ход персонажа. Ответьте вне игры, ход не записывается.');
       if (lite && input.duration_seconds === undefined) fail('INVALID_INPUT', 'Lite: укажите duration_seconds — сколько игрового времени занимает ход (0 — мгновенное действие). Время не подставляется по умолчанию.');
       if (!lite && input.duration_seconds !== undefined) fail('INVALID_INPUT', 'duration_seconds относится к профилю lite.');
-      this.validateInterpretation(state, input.actor_id, ic, input.acts, facts);
-      for (const extra of input.extra_speech ?? []) if (!normalizeText(ic).includes(normalizeText(extra))) fail('QUOTE_NOT_IN_SOURCE', 'Дополнительная реплика не найдена в исходном тексте.');
-      const speech = [...new Set([...extractSpeech(ic), ...(input.extra_speech ?? [])])];
+      // v3.4: непроизнесённое (мысли, заметки, скрытые действия) не является речью и не слышно окружающим.
+      for (const u of input.unspoken ?? []) if (!normalizeText(ic).includes(normalizeText(u))) fail('QUOTE_NOT_IN_SOURCE', 'Фрагмент unspoken не найден в исходном тексте.');
+      const privateText = [...(input.unspoken ?? []), ...facts.filter(f => f.mode === 'covert').map(f => f.quote)];
+      this.validateInterpretation(state, input.actor_id, ic, input.acts, facts, privateText);
+      for (const extra of input.extra_speech ?? []) {
+        if (!normalizeText(ic).includes(normalizeText(extra))) fail('QUOTE_NOT_IN_SOURCE', 'Дополнительная реплика не найдена в исходном тексте.');
+        if (isPrivate(privateText, extra)) fail('INVALID_INPUT', 'Дополнительная реплика взята из непроизнесённого или скрытого текста: мысли и заметки не являются речью.');
+      }
+      const speech = [...new Set([...extractSpeech(ic).filter(x => !isPrivate(privateText, x)), ...(input.extra_speech ?? [])])];
       const {ruleset, rules} = this.rules.active(input.universe_id); // загружается из базы для каждого хода
       emit('turn_action_recorded', {turn_id: input.turn_id, actor: input.actor_id, player_text: input.player_text, speech,
-        submitted_by: {id: principal.id, role: principal.role}, ruleset, rules,
+        submitted_by: {id: principal.id, role: principal.role}, ruleset, rules, ...(input.unspoken?.length ? {unspoken: input.unspoken} : {}),
         ...(lite ? {ooc, constitution: this.constitution.ref(), duration_ms: input.duration_seconds * 1000} : {})});
       const strict = state.mode === 'strict';
       emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, facts, by: principal.id, needs_review: strict});
@@ -482,7 +494,8 @@ export class SocialEngine {
       for (const pres of state.scene.present) {
         if (pres.id === t.actor) continue;
         if (f.mode === 'said') {
-          if (!perceive({state, presence: pres, acts: [{kind: 'small_talk'}]}).hears) continue;
+          if (f.to && f.volume && f.volume !== 'normal' ? !audible({state, presence: pres, volume: f.volume, addressee: f.to, witness: state.characters[pres.id],
+            rng: seededRandom(`${this.store.seed(state.id)}:${state.turn_seq}:said:${pres.id}`)}) : !perceive({state, presence: pres, acts: [{kind: 'small_talk', ...(f.volume ? {volume: f.volume} : {})}]}).hears) continue;
           // Говорящий NPC пересказывает то, что знает сам: происхождение сведения сохраняется (служебно).
           const relay = mind.knowledgeOf(t.actor, f.proposition);
           mind.remember(pres.id, {kind: 'statement', claim: f.proposition, source: t.actor, relay, reliability: relation(state, pres.id, t.actor).trust / 100 * (relay ? relay.reliability : 1),
@@ -532,16 +545,33 @@ export class SocialEngine {
       const actor = state.characters[t.actor];
       if (actor?.kind === 'npc' && !['narrator', 'owner', 'server'].includes(principal.role)) this.deny(principal, 'revise_interpretation', 'действия NPC задаёт только рассказчик', t.actor);
       // Атомарная замена: новые акты и новые факты целиком заменяют прежние; те же проверки, что при первой подаче.
-      this.validateInterpretation(state, t.actor, t.player_text, input.acts, input.facts);
-      emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, facts: input.facts, by: principal.id, needs_review: true});
+      const privateText = [...(t.unspoken ?? []), ...input.facts.filter(f => f.mode === 'covert').map(f => f.quote)];
+      this.validateInterpretation(state, t.actor, t.player_text, input.acts, input.facts, privateText);
+      // v3.4: если исправление объявило часть текста скрытой, она перестаёт быть речью игрока.
+      const speech = t.speech.filter(x => !isPrivate(privateText, x));
+      emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, facts: input.facts, by: principal.id, needs_review: true,
+        ...(speech.length !== t.speech.length ? {speech} : {})});
       return {turn_id: input.turn_id, status: 'awaiting_review', interpretation_hash: interpretationHash(state.turns[input.turn_id])};
     });
   }
-  validateInterpretation(state, actorId, playerText, acts, facts) {
+  validateInterpretation(state, actorId, playerText, acts, facts, privateText = []) {
     validateActs(state, actorId, acts);
     this.checkQuotes(playerText, acts);
     this.checkQuotes(playerText, facts);
     for (const f of facts) if (f.mode === 'covert' && f.proposition.subject !== actorId) fail('INVALID_INPUT', 'Скрытое действие можно записать только за действующего персонажа.');
+    // v3.4: мысль, заметка или скрытое действие — не обращение к персонажу и не сказанное вслух.
+    for (const a of acts) if (isPrivate(privateText, a.quote)) fail('INVALID_INPUT', `Акт ${a.kind} опирается на непроизнесённый или скрытый текст: окружающие его не воспринимают.`, {details: {quote: a.quote.slice(0, 200)}});
+    for (const f of facts) if (f.mode !== 'covert' && isPrivate(privateText, f.quote)) fail('INVALID_INPUT', 'Факт said/visible опирается на непроизнесённый или скрытый текст.', {details: {quote: f.quote.slice(0, 200)}});
+    for (const f of facts) {
+      if (f.to && !state.characters[f.to]) fail('UNKNOWN_CHARACTER', `Адресат ${f.to} не найден.`);
+      if (f.mode !== 'said' && (f.to || f.volume)) fail('INVALID_INPUT', 'Адресат и громкость указываются только для сказанного (said).');
+      if (f.volume && ['whisper', 'quiet'].includes(f.volume) && !f.to) fail('INVALID_INPUT', 'Для тихой речи укажите адресата (to).');
+    }
+    for (const x of [...acts.map(a => ({volume: a.volume, to: a.target})), ...facts.map(f => ({volume: f.volume, to: f.to}))]) {
+      if (!['whisper', 'quiet'].includes(x.volume) || !x.to) continue;
+      const p = state.scene.present.find(q => q.id === x.to);
+      if (!p || p.distance !== 'near') fail('INVALID_INPUT', 'Шёпотом и вполголоса можно говорить только с тем, кто рядом (distance=near).');
+    }
   }
   checklistFor(t) {
     return [...engineChecklist(t.consequences, {absent: t.absent ?? []}), ...t.rules.filter(r => r.category === 'llm' && !r.overridden_by)

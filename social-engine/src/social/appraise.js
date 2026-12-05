@@ -351,15 +351,34 @@ export function goalIntentions({npc, triggers, about, rng}) {
   return [...unique.values()];
 }
 
-export function perceive({state, witness, presence, acts}) {
+/**
+ * v3.4: слышимость реплики для одного слушателя. Громкость и адресат задаёт интерпретация хода (volume, адресат —
+ * цель акта или fact.to); без них — прежнее правило (рядом или тихо вокруг — слышно). Адресат шёпота и тихой речи
+ * слышит её; посторонний — только рядом и только случайно (естественное подслушивание): шанс зависит от шума,
+ * громкости и внимательности самого слушателя (любопытство). Далеко шёпот и тихую речь не слышно.
+ */
+export const EAVESDROP = Object.freeze({quiet: 0.45, whisper: 0.12});
+export function audible({state, presence, volume, addressee, rng, witness}) {
+  const noise = state.scene.noise;
+  const near = presence.distance === 'near';
+  if (!volume || volume === 'normal') return near || noise < 0.5;
+  if (volume === 'loud') return near || noise < 0.9;
+  if (addressee && presence.id === addressee) return near;
+  if (!near || !rng) return false;
+  const attention = 0.5 + 0.5 * (witness?.personality?.cognition?.curiosity ?? 0.5);
+  return rng() < EAVESDROP[volume] * (1 - noise) * attention;
+}
+
+export function perceive({state, witness, presence, acts, rng}) {
   const hears = presence.distance === 'near' || state.scene.noise < 0.5;
-  const perceived = acts.filter(a => PHYSICAL.has(a.kind) || hears);
+  const perceived = acts.filter(a => PHYSICAL.has(a.kind) || (a.volume && a.volume !== 'normal'
+    ? audible({state, presence, volume: a.volume, addressee: a.target, rng, witness}) : hears));
   return {hears, perceived, missed: acts.filter(a => !perceived.includes(a))};
 }
 
 export function appraiseWitness({state, npc, presence, actorId, acts, targetResults, rng}) {
   const p = npc.personality, T = p.temperament;
-  const {hears, perceived, missed} = perceive({state, witness: npc, presence, acts});
+  const {hears, perceived, missed} = perceive({state, witness: npc, presence, acts, rng});
   const deltas = {}, triggers = new Set(), reasons = [];
   const likesConflict = p.preferences.likes.some(x => ['conflict', 'drama', 'scandal'].includes(x));
   const actorAttach = attachment(npc, actorId);
@@ -439,8 +458,15 @@ export function appraiseWitness({state, npc, presence, actorId, acts, targetResu
       targets: [...new Set(perceived.map(a => a.target))], content: perceived.map(a => `${a.kind} → ${a.target}: «${a.quote}»`).join('; '),
       source: 'witness', confidence: 0.95, accurate: true, severity: worst});
   }
-  if (missed.length) {
-    const target = missed[0].target;
+  // v3.4: тихо сказанное посторонний не расслышал — он видел только, что говорили вполголоса; содержания и догадок о ссоре нет.
+  const hushed = missed.filter(a => a.volume === 'quiet' || a.volume === 'whisper');
+  for (const a of hushed.slice(0, 1)) {
+    knowledge.push({npc: npc.id, kind: 'observation', about: actorId, acts: [], targets: [a.target],
+      content: `видел(а), что ${actorId} что-то тихо сказал(а) ${a.target}; слов не расслышал(а)`, source: 'witness', confidence: 0.9, accurate: true, severity: 0});
+  }
+  const unheard = missed.filter(a => !hushed.includes(a));
+  if (unheard.length) {
+    const target = unheard[0].target;
     const favorsActor = relation(state, npc.id, actorId).sympathy > relation(state, npc.id, target).sympathy;
     knowledge.push(favorsActor
       ? {npc: npc.id, kind: 'false_belief', about: target, acts: ['provoke'], targets: [actorId],

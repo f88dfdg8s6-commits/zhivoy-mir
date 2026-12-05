@@ -37,7 +37,7 @@ export function reduce(state, {type, payload: p}) {
     }
     case 'turn_action_recorded':
       state.turns[p.turn_id] = {turn_id: p.turn_id, seq: state.turn_seq, status: 'recorded', actor: p.actor, player_text: p.player_text,
-        speech: p.speech, facts: p.facts ?? [], submitted_by: p.submitted_by, ruleset: p.ruleset, rules: p.rules, scene_id: state.scene.id,
+        speech: p.speech, facts: p.facts ?? [], submitted_by: p.submitted_by, ...(p.unspoken ? {unspoken: p.unspoken} : {}), ruleset: p.ruleset, rules: p.rules, scene_id: state.scene.id,
         ...(p.constitution ? {constitution: p.constitution, ooc: p.ooc ?? []} : {}),
         // v3.2 (только новые ходы Lite, прежние журналы воспроизводятся без изменений): длительность, начало хода
         // и кто отсутствует на его начало — такие персонажи не могут говорить в повествовании этого хода.
@@ -52,6 +52,7 @@ export function reduce(state, {type, payload: p}) {
       t.interpretations.push({acts: p.acts, ...(p.facts ? {facts: p.facts} : {}), by: p.by});
       t.acts = p.acts;
       if (p.facts) t.facts = p.facts; // исправленная интерпретация целиком заменяет и акты, и факты
+      if (p.speech) t.speech = p.speech; // v3.4: исправление объявило часть текста непроизнесённой
       t.status = p.needs_review ? 'awaiting_review' : 'interpreted';
       return state;
     }

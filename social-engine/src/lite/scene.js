@@ -110,7 +110,7 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
       // Разговор — с тем, кто в той же части сцены (оба рядом с игроком или оба поодаль).
       if (y === id || !isNpc(C[y]) || !isAlive(C[y]) || !C[y].personality || busy.has(y) || (cool[y] ?? -1) > t || present.get(y).distance !== me.distance || present.get(y).concealed) continue;
       const m = shareCandidates({mind, x: npc, listenerId: y, told})[0];
-      if (m) list.push({kind: 'talk', about: y, rate: 2 * shareChance(npc, m, trust(id, y)) * (0.5 + soc), m, label: `заговаривает с ${nameOf(y)}`});
+      if (m) list.push({kind: 'talk', about: y, rate: 2 * shareChance(npc, m, trust(id, y)) * (0.5 + soc), m, label: `заводит разговор (собеседник — ${nameOf(y)})`});
     }
     if (me.role !== 'staff') {
       const stayed = (t - (entered[id] ?? L.cursor * MIN)) / MIN;
@@ -161,7 +161,7 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
         // Оба собеседника видят, что игрок рядом и слышал: пересказывать ему это ни тот, ни другой не станет.
         told.add(toldKey(id, player, c.m.claim)); told.add(toldKey(y, player, c.m.claim));
         out.social_events.push({kind: 'player_overheard', from: id, to: player, also: y, key: propKey(c.m.claim), subject: c.m.claim.subject, predicate: c.m.claim.predicate, at_ms: t});
-      } else rec.label += ' (слов не слышно)';
+      } else rec.label = rec.label.replace(/\)$/, '; слов не слышно)');
       cool[y] = t + coolMs(C[y]);
     }
     if (c.kind === 'leave') {
@@ -237,7 +237,7 @@ export function applyScene(state, s, cognition = null) {
 /** Реакции для обязательного изображения: сводка ожидания (recap) и инициативы окна хода. */
 export function sceneReactions(turnId, recap, s) {
   const out = [];
-  recap.forEach((r, j) => out.push({id: `${turnId}:w${j + 1}`, npc: r.npc, npc_name: r.npc_name, role: 'recap', reaction: r.kind, label: `пока шло время: ${r.label}`,
+  recap.forEach((r, j) => out.push({id: `${turnId}:w${j + 1}`, npc: r.npc, npc_name: r.npc_name, role: 'recap', reaction: r.kind, label: `${r.label}, пока шло время`,
     ...(r.reveal ? {reveal: r.reveal} : {})}));
   for (const i of s?.initiatives ?? []) out.push({id: i.id, npc: i.npc, npc_name: i.npc_name, role: 'initiative', reaction: i.kind, subject: i.about, label: i.label,
     ...(i.reveal ? {reveal: i.reveal} : {}), ...(i.volume ? {volume: i.volume} : {})});

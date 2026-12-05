@@ -19,10 +19,26 @@ export const INSTRUCTIONS = [
   'Lite: каждый ответ начинайте строками presentation.heading и presentation.stamp из контекста; время двигайте только advance_time (поездки, сон, перемотка — одним вызовом, NPC за это время живут сами); «перепиши» — rewrite_narration; внеигровые сообщения не записывайте как ход.',
   'Lite: в submit_action обязательно duration_seconds — сколько игрового времени занимает этот ход (реплика — секунды, ожидание — минуты; 0 — мгновенно). Сервер прибавит его один раз при сохранении; не дублируйте его через advance_time. Строка оформления показывает время начала хода.',
   'Lite: у каждой просьбы свой ответ (reactions с role=answer): согласие на одну не делает согласия на другую. Исполненные действия NPC (уход, отход, прекращение обслуживания, попытка позвать на помощь) уже произошли: ушедший не говорит и не возвращается без нового события (set_scene.returns); помощь — только попытка, результат не досочиняйте. Помеченное optional неизменное бездействие свидетеля можно не повторять.',
+  'Lite, скорость: после ответа submit_narration с committed=true контекст следующего хода уже лежит в next_context — не вызывайте get_turn_context повторно. Контекст компактный: память NPC — то, что персонаж помнит сейчас (times — сколько раз повторялось; забытые мелочи не показываются, их не воскрешайте), portrait — вкусы, опасения, привязанности. Полная карточка — get_character, полный контекст — detail=full; нужны редко.',
   'Lite: по умолчанию не добавляйте технический отчёт после хода. Никогда не сообщайте, что ход сохранён, без ответа сервера committed=true, и не изображайте вызовы инструментов, которых не было. Если сервер недоступен — так и скажите. Пункты llm_checklist без независимого контролёра остаются непроверенными.',
   'Lite: установленное в игре заносите в канон (record_canon с цитатой). Изменить канон может только владелец по распоряжению автора. Входящие обращения NPC (incoming_contacts) покажите естественно и отметьте mark_contact.',
   'Ограничение: сервер контролирует только сохранение состояния. Он не может помешать клиенту (например, обычному ChatGPT) показать пользователю текст, не прошедший проверку. Гарантированная публикация только проверенного текста возможна лишь через внешний строгий шлюз.'
 ].join('\n');
+/**
+ * Текст ответа инструмента. Клиенты вроде ChatGPT передают модели и content, и structuredContent,
+ * поэтому полная копия JSON в content удваивает объём каждого хода. По умолчанию: короткий результат
+ * целиком, длинный — краткая сводка со ссылкой на structuredContent. SOCIAL_MCP_CONTENT=full — прежнее поведение
+ * (для клиентов, не читающих structuredContent).
+ */
+export const CONTENT_INLINE_MAX = 1200;
+export function contentText(name, result, mode = process.env.SOCIAL_MCP_CONTENT) {
+  const json = JSON.stringify(result);
+  if (mode === 'full' || json.length <= CONTENT_INLINE_MAX) return json;
+  const pick = ['universe_id', 'turn_id', 'revision', 'committed', 'passed', 'status', 'game_time'].filter(k => result?.[k] !== undefined)
+    .map(k => `${k}=${typeof result[k] === 'object' ? JSON.stringify(result[k].iso ?? result[k]) : result[k]}`);
+  const v = Array.isArray(result?.violations) ? [`violations=${result.violations.length}`] : [];
+  return `${name}: ${[...pick, ...v].join(', ')}. Полные данные — в structuredContent (поля: ${Object.keys(result ?? {}).join(', ')}).`;
+}
 function toolsFor(principal) {
   return TOOLS.filter(t => CAPS[principal.role]?.includes(t.cap)).map(t => ({
     name: t.name, description: t.description, inputSchema: t.schema,
@@ -48,7 +64,7 @@ export function handleRpc(engine, principal, msg) {
       const args = msg.params?.arguments ?? {};
       try {
         const result = engine.call(principal, name, args);
-        return reply({content: [{type: 'text', text: JSON.stringify(result)}], structuredContent: result, isError: false});
+        return reply({content: [{type: 'text', text: contentText(name, result)}], structuredContent: result, isError: false});
       } catch (e) {
         const err = e instanceof EngineError ? e.toJSON()
           : {code: 'INTERNAL', message: 'Внутренняя техническая ошибка.', technical: true, retryable: true, counts_against_player: false};

@@ -66,10 +66,15 @@ test('приёмка: 10 NPC через MCP по HTTP — тайный пост�
   await scene('evening');
 
   // 10. Все 30 статей — в игровом контексте, с честным уровнем исполнения.
+  // v3.3: по умолчанию контекст компактный (уровни статей), detail=full — с пояснениями для рассказчика.
   const ctx0 = await gm.call('get_turn_context', {universe_id: u});
-  assert.equal(ctx0.constitution.articles.length, 30);
-  assert.ok(ctx0.constitution.articles.every(a => ['code', 'code_partial', 'controller', 'instruction'].includes(a.level) && a.narrator));
-  assert.equal(ctx0.constitution.articles.find(a => a.id === 'K22').level, 'instruction');
+  const ctx0full = await gm.call('get_turn_context', {universe_id: u, detail: 'full'});
+  for (const c of [ctx0, ctx0full]) {
+    assert.equal(c.constitution.articles.length, 30);
+    assert.ok(c.constitution.articles.every(a => ['code', 'code_partial', 'controller', 'instruction'].includes(a.level)));
+    assert.equal(c.constitution.articles.find(a => a.id === 'K22').level, 'instruction');
+  }
+  assert.ok(ctx0full.constitution.articles.every(a => a.narrator));
 
   // 1. Игрок совершает тайный поступок: ночью один в холле вскрывает кассу.
   await advance(4);
@@ -129,7 +134,8 @@ test('приёмка: 10 NPC через MCP по HTTP — тайный пост�
   const tc = await gm.call('get_turn_context', {universe_id: u});
   const brief = await gm.call('get_game_brief', {universe_id: u});
   const veraCard = await gm.call('get_character', {universe_id: u, character_id: 'vera'});
-  for (const view of [tc, brief, veraCard]) {
+  const tcFull = await gm.call('get_turn_context', {universe_id: u, detail: 'full'});
+  for (const view of [tc, tcFull, brief, veraCard]) {
     const s = JSON.stringify(view);
     for (const secret of ['cash-theft', 'hypothes', 'credence', 'investigat', 'trace1', 'bolnica', 'truth-']) assert.ok(!s.includes(secret), `рассказчику видно «${secret}»`);
   }

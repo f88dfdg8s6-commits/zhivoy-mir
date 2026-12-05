@@ -251,12 +251,12 @@ test('14.12 игрок и рассказчик не видят скрытых п
   }
   // Игрока нет рядом с Ильёй: ни следа подозрений в контексте рассказчика.
   setScene(ctx, u, {id: 's-office', title: 'Контора', publicness: 'private', noise: 0, present: [{id: 'ilya', distance: 'near'}, {id: 'marta', distance: 'near'}]});
-  const away = JSON.stringify(ctx.narrator('get_turn_context', {universe_id: u}));
+  const away = JSON.stringify([ctx.narrator('get_turn_context', {universe_id: u}), ctx.narrator('get_turn_context', {universe_id: u, detail: 'full'})]);
   for (const leak of ['theft-c17', '"investigate"', 'hypothes', 'ledger-c17', 'confront_later']) assert.ok(!away.includes(leak), 'утечка: ' + leak);
   const turn = ctx.narrator('get_turn', {universe_id: u, turn_id: 't-theft'});
   assert.equal(turn.consequences.hidden, undefined, 'скрытая часть хода не выдаётся');
   assert.ok(ctx.owner('get_turn', {universe_id: u, turn_id: 't-theft'}).consequences.hidden.world_facts.length === 1);
-  const playerView = JSON.stringify(ctx.player('get_turn_context', {universe_id: u}));
+  const playerView = JSON.stringify([ctx.player('get_turn_context', {universe_id: u}), ctx.player('get_turn_context', {universe_id: u, detail: 'full'})]);
   assert.ok(!playerView.includes('theft-c17') && !playerView.includes('investigat'));
   // MCP: инструменты скрытого слоя не предлагаются этим ролям вовсе.
   for (const who of ['narrator', 'player']) {

@@ -237,7 +237,7 @@ test('без телепатии во всей жизни: каждая ревн�
     // Отказ отвечать слов не оставляет; иначе — слова отвечающего (об интересе и/или поступке) в памяти спросившего.
     if (e.answer !== 'refused') assert.ok(st.cognition.memories.some(m => m.npc === e.from && m.source === e.to && ['romance', 'flirted'].includes(m.claim.predicate)));
   }
-  const views = [r, ctx.narrator('get_turn_context', {universe_id: u}), ctx.narrator('get_game_brief', {universe_id: u})];
+  const views = [r, ctx.narrator('get_turn_context', {universe_id: u}), ctx.narrator('get_turn_context', {universe_id: u, detail: 'full'}), ctx.narrator('get_game_brief', {universe_id: u})];
   for (const v of views) {
     const s = JSON.stringify(v);
     for (const secret of ['romance', 'npc_jealousy', 'npc_flirt', 'npc_rumor', 'npc_reflection', 'belief', 'basis', 'resentment', 'attraction']) assert.ok(!s.includes(secret), `рассказчику видно «${secret}»`);

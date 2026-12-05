@@ -201,6 +201,7 @@ test('7. исправление said → covert не раскрывает тай
   advance(ctx, u, 48);
   assert.ok(!stateOf(ctx, u).cognition.memories.some(m => m.claim.value === 'theft-c17'));
   assert.ok(!JSON.stringify(ctx.narrator('get_turn_context', {universe_id: u})).includes('theft-c17'));
+  assert.ok(!JSON.stringify(ctx.narrator('get_turn_context', {universe_id: u, detail: 'full'})).includes('theft-c17'));
 });
 
 test('9. контролёр проверяет актуальные facts (шлюз), устаревшее утверждение отклоняется', async () => {
@@ -408,7 +409,7 @@ test('16. рассказчик не получает скрытого через
   assert.deepEqual(busy, calm);
   // Поля контекста и хода.
   scene(ctx, u, sc, 'shop');
-  const raw = JSON.stringify(ctx.narrator('get_turn_context', {universe_id: u}));
+  const raw = JSON.stringify([ctx.narrator('get_turn_context', {universe_id: u}), ctx.narrator('get_turn_context', {universe_id: u, detail: 'full'})]);
   for (const leak of ['provenance', 'status_history', 'also_heard_from', 'informant_basis', 'chain', 'counted_support', 'obs:m', 'claim:marta', 'echo_ignored', 'retraction_noticed', 'belief_revised', 'regret', 'independent_agents'])
     assert.ok(!raw.includes(leak), 'утечка: ' + leak);
   const t = ctx.narrator('get_turn', {universe_id: u, turn_id: stateOf(ctx, u).turn_order.at(-1)});

@@ -135,4 +135,15 @@ export const MUTANTS = [
   ["v3.2: персонал уходит со смены", "src/social/appraise.js", "if (aff.exits.length && !aff.staff) out.push", "if (aff.exits.length) out.push"],
   ["v3.2: помощь придумывается без возможностей сцены", "src/social/appraise.js", "return {staff: me?.role === 'staff', exits: sc.exits ?? [], help: [...staff, ...declared]};", "return {staff: me?.role === 'staff', exits: sc.exits ?? [], help: [...staff, ...declared, {to: null, label: 'кто-нибудь', kind: 'invented'}]};"],
   ["v3.2: неизменная реакция свидетеля всегда необязательна", "src/social/resolve.js", "const optional = r.role === 'witness' && !acted.length && prevWitness[r.npc] === r.reaction;", "const optional = r.role === 'witness';"],
+  // ---------- v3.3: память и скорость ----------
+  ["v3.3: забывания нет (всё помнится вечно)", "src/social/memory.js", "remembered: retention >= MEMORY.KEEP};", "remembered: true};"],
+  ["v3.3: обида самому NPC весит как увиденная со стороны", "src/social/memory.js", "k.source === 'direct' ? 2 : 1;", "k.source === 'direct' ? 1 : 1;"],
+  ["v3.3: повторы не усиливают память", "src/social/memory.js", "return severity * personal * Math.min(3, 1 + 0.5 * (repeats - 1));", "return severity * personal;"],
+  ["v3.3: давность в игровом времени не стирает", "src/social/memory.js", "const hours = at === null ? 0 : Math.max(0, now - at) / HOUR;", "const hours = 0;"],
+  ["v3.3: забытое пересказывается другим", "src/social/tick.js", "    const src = recalls(teller.id, subject).at(-1);", "    const src = knowsAbout(teller.id, subject).at(-1);"],
+  ["v3.3: компактный контекст показывает забытое", "src/social/memory.js", "const kept = r.filter(x => x.remembered);", "const kept = r;"],
+  ["v3.3: одинаковые записи не схлопываются", "src/social/memory.js", "const key = JSON.stringify(rest);", "const key = JSON.stringify(x.entry);"],
+  ["v3.3: контекст следующего хода и при несохранённой попытке", "src/engine.js", "if (result?.committed && NEXT_CONTEXT_AFTER.has(name)", "if (result && NEXT_CONTEXT_AFTER.has(name)"],
+  ["v3.3: компактный контекст повторяет числовую личность", "src/engine.js", "...(compact ? {portrait: portraitOf(c)} : {personality: c.personality}),", "...(compact ? {portrait: portraitOf(c), personality: c.personality} : {personality: c.personality}),"],
+  ["v3.3: ответ MCP снова дублирует JSON в content", "src/mcp/server.js", "if (mode === 'full' || json.length <= CONTENT_INLINE_MAX) return json;", "return json;"],
 ];

@@ -30,6 +30,18 @@ import {HOUR_MS, advanceLite, elapsedMs} from './lite/time.js';
 import {gameTime, parseStart} from './lite/calendar.js';
 import {stripOoc} from './lite/ooc.js';
 import {mannerOf, manifestationsFor} from './lite/voice.js';
+import {memoryView} from './social/memory.js';
+
+/** Компактный контекст Lite: сколько символов последних повествований повторять (полный текст уже есть в чате и в get_turn). */
+const RECENT_CHARS = 800;
+/** Инструменты, после которых сохранённый ход Lite сразу возвращает контекст следующего хода. */
+const NEXT_CONTEXT_AFTER = new Set(['submit_narration', 'commit_turn']);
+/** Портрет NPC для изображения (манера — отдельным полем manner): вкусы, опасения (fears), привязанности — без числовых параметров расчёта. */
+const portraitOf = c => {
+  const p = c.personality ?? {};
+  return {likes: p.preferences?.likes ?? [], dislikes: p.preferences?.dislikes ?? [],
+    fears: (p.fears ?? []).map(f => f.id), attachments: (p.attachments ?? []).map(a => ({to: a.to, kind: a.kind}))};
+};
 
 export const ROLES = ['owner', 'narrator', 'controller', 'player', 'server', 'author'];
 export const CAPS = deepFreeze({
@@ -70,8 +82,8 @@ export const TOOLS = [
     ['operation_id', 'universe_id', 'expected_revision', 'character_id', 'status', 'reason']), true, 'Изменить статус персонажа (только владелец или доверенный сервер мира).'],
   ['set_scene', 'scene.set', obj({...op, ...uni, ...rev, scene: sceneSchema, returns: arr(obj({id, reason: str(500, 1)}, ['id', 'reason']), 50)}, ['operation_id', 'universe_id', 'expected_revision', 'scene']), true,
     'Задать социальный контекст сцены: кто присутствует, публичность, шум, роли (staff), выходы (exits) и доступная помощь (help). Новая id сцены — смена сцены; устойчивые последствия сохраняются. Персонаж, ушедший из этой же сцены, возвращается только явным returns с причиной (это новое событие).'],
-  ['get_turn_context', 'read.public', obj({...uni}, ['universe_id']), false,
-    'Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC.'],
+  ['get_turn_context', 'read.public', obj({...uni, detail: oneOf(['compact', 'full'])}, ['universe_id']), false,
+    'Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC. Lite: по умолчанию компактно (detail=compact) — память NPC только помнящаяся и значимая, портрет вместо числовой личности, конституция — уровни статей (полный текст — get_constitution, полная карточка — get_character); detail=full — всё целиком.'],
   ['submit_action', 'turn.submit', obj({...op, ...uni, ...rev, turn_id: id, actor_id: id, player_text: str(100000, 1), acts: arr(actSchema, 30), facts: arr(factSchema, 30), extra_speech: arr(str(20000, 1), 50),
     duration_seconds: int(0, 86400)},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'actor_id', 'player_text', 'acts']), true,
@@ -80,9 +92,9 @@ export const TOOLS = [
     'Строгий режим: контролёр утверждает или отклоняет интерпретацию до расчёта реакций.'],
   ['revise_interpretation', 'turn.interpret', obj({...op, ...uni, ...rev, turn_id: id, acts: arr(actSchema, 30), facts: arr(factSchema, 30)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'acts']), true,
     'Исправить отклонённую контролёром интерпретацию (до расчёта реакций). Обязательны и acts, и facts: они целиком заменяют прежние (facts: [] удаляет все факты). Повторно проверяются цитаты, субъект скрытого действия и права.'],
-  ['submit_narration', 'turn.narrate', obj({...op, ...uni, ...rev, turn_id: id, narration: str(200000, 1), reaction_spans: {type: 'object', properties: {}, required: [], additionalProperties: str(5000), maxProperties: 200}, commit: bool},
+  ['submit_narration', 'turn.narrate', obj({...op, ...uni, ...rev, turn_id: id, narration: str(200000, 1), reaction_spans: {type: 'object', properties: {}, required: [], additionalProperties: str(5000), maxProperties: 200}, commit: bool, detail: oneOf(['compact', 'full'])},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'narration', 'reaction_spans']), true,
-    'Передать повествование на проверку. reaction_spans: для каждой запечатанной реакции — точный фрагмент повествования. commit=true сохраняет ход, если проверка пройдена (обычный режим).'],
+    'Передать повествование на проверку. reaction_spans: для каждой запечатанной реакции — точный фрагмент повествования. commit=true сохраняет ход, если проверка пройдена (обычный режим). Lite: после committed=true ответ содержит next_context — контекст следующего хода (get_turn_context вызывать не нужно); пункты llm_checklist и непроверенные статьи — кратко (detail=full — с текстами вопросов).'],
   ['submit_verdict', 'turn.review', obj({...op, ...uni, ...rev, turn_id: id, attempt: int(1, 1000), verdicts: arr(obj({id: str(200, 1), pass: bool, fragment: str(2000), reason: str(2000)}, ['id', 'pass']), 300, 1)},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'attempt', 'verdicts']), true,
     'Независимый контролёр: вердикты по пунктам проверки, которые код проверить не может.'],
@@ -169,7 +181,13 @@ export class SocialEngine {
     if (input.universe_id && name !== 'create_universe') this.requireAccess(principal, input.universe_id, name);
     const handler = this['t_' + name].bind(this);
     if (!tool.write) return detached(handler(principal, input));
-    return detached(this.idempotent(principal, name, input, () => handler(principal, input)));
+    const result = this.idempotent(principal, name, input, () => handler(principal, input));
+    // Lite: после сохранения хода сразу отдаём контекст следующего — на ход нужно на один вызов меньше.
+    // Это чтение текущего состояния после записи; в журнал операции оно не входит.
+    if (result?.committed && NEXT_CONTEXT_AFTER.has(name) && this.isLite(this.store.universe(input.universe_id).state)) {
+      return detached({...result, next_context: this.t_get_turn_context(principal, {universe_id: input.universe_id})});
+    }
+    return detached(result);
   }
 
   deny(principal, action, reason, target) {
@@ -304,8 +322,9 @@ export class SocialEngine {
     const u = this.store.universe(input.universe_id);
     const s = u.state;
     const full = CAPS[principal.role].includes('read.full');
+    const compact = this.isLite(s) && input.detail !== 'full';
     const {ruleset, rules} = this.rules.active(input.universe_id);
-    const present = s.scene.present.map(p => ({...p, ...(full ? this.npcFull(s, p.id, this.sceneOnly(s, principal)) : this.publicView(s, p.id))}));
+    const present = s.scene.present.map(p => ({...p, ...(full ? this.npcFull(s, p.id, this.sceneOnly(s, principal), compact) : this.publicView(s, p.id))}));
     const pending = s.pending_turn ? this.turnView(s.turns[s.pending_turn], full) : null;
     return {
       universe_id: s.id, mode: s.mode, revision: u.revision, turn_seq: s.turn_seq, scene: s.scene, clock: s.clock,
@@ -313,19 +332,22 @@ export class SocialEngine {
         code: rules.filter(r => r.category === 'code'), llm: rules.filter(r => r.category === 'llm'), artistic: rules.filter(r => r.category === 'artistic')
       },
       present, pending_turn: pending,
-      recent_turns: s.turn_order.slice(-5).map(t => s.turns[t]).filter(t => t.status === 'committed').map(t => ({turn_id: t.turn_id, player_text: t.player_text, narration: t.final.narration})),
+      recent_turns: s.turn_order.slice(compact ? -2 : -5).map(t => s.turns[t]).filter(t => t.status === 'committed').map(t => ({turn_id: t.turn_id, player_text: t.player_text,
+        ...(compact && t.final.narration.length > RECENT_CHARS ? {narration: t.final.narration.slice(0, RECENT_CHARS) + '…', narration_truncated: true} : {narration: t.final.narration})})),
       ...(full ? {departures: this.departuresView(s), recent_actions: this.recentActions(s)} : {}),
       ...(full ? {active_intentions: s.intentions.filter(i => i.status === 'active' && i.disclosure !== 'hidden' && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about)))
           .map(({basis, ...i}) => i), // основание (чувства и сведения NPC) — скрытое
         encounter_briefs: this.encounterBriefs(s)} : {}),
-      ...(this.isLite(s) ? this.liteContext(s, full) : {}),
-      protocol: [
+      ...(this.isLite(s) ? this.liteContext(s, full, compact) : {}),
+      ...(compact ? {detail: 'compact'} : {}),
+      // Компактно протокол не повторяется: он есть в инструкции сервера (initialize.instructions).
+      ...(compact ? {} : {protocol: [
         '1. submit_action: исходный текст игрока дословно + акты с дословными цитатами.',
         '2. Сервер рассчитывает реакции NPC и запечатывает их; изменить их нельзя.',
         '3. submit_narration: повествование, где каждая запечатанная реакция изображена фрагментом из reaction_spans; речь игрока — дословно, если действует такое правило.',
         '4. При отказе исправьте повествование и повторите; если исправить не удаётся — commit_turn с fallback=true.',
         'Ограничение: MCP контролирует сохранение состояния, но не может помешать клиенту показать непроверенный текст. Строгий режим — только через внешний шлюз.'
-      ]
+      ]})
     };
   }
   /** Ушедшие персонажи: кто, из какой сцены, из-за кого; вернувшиеся — как отдельное событие. */
@@ -346,17 +368,20 @@ export class SocialEngine {
   }
   /** Lite: рассказчик видит чувства NPC только там, где их можно сейчас изобразить, — к присутствующим, если сам NPC в сцене. */
   sceneOnly(s, principal) { return this.isLite(s) && !CAPS[principal.role].includes('read.hidden'); }
-  npcFull(s, cid, sceneOnly = false) {
+  npcFull(s, cid, sceneOnly = false, compact = false) {
     const c = s.characters[cid];
     if (!c) fail('UNKNOWN_CHARACTER', 'Персонаж не найден.');
     if (!isNpc(c)) return this.publicView(s, cid);
     const here = s.scene.present.map(p => p.id);
     const subjects = new Set((sceneOnly ? (here.includes(cid) ? here : []) : [...Object.keys(s.relations[cid] ?? {}), ...here]).filter(x => x !== cid));
     return {
-      id: c.id, name: c.name, kind: c.kind, status: c.status, public_description: c.public_description, personality: c.personality,
+      id: c.id, name: c.name, kind: c.kind, status: c.status, public_description: c.public_description,
+      // Компактно: портрет для изображения вместо числовой личности (реакции считает сервер, не рассказчик).
+      ...(compact ? {portrait: portraitOf(c)} : {personality: c.personality}),
       relations: Object.fromEntries([...subjects].map(x => [x, relation(s, cid, x)])),
       decisions: s.decisions.filter(d => d.npc === cid && d.status === 'active'),
-      knowledge: s.knowledge[cid] ?? [],
+      // Компактно: только то, что персонаж помнит сейчас (значимое и свежее); полный журнал — get_character.
+      ...(compact ? memoryView(s, cid) : {knowledge: s.knowledge[cid] ?? []}),
       // Скрытые намерения не показываются; «при встрече» — только если адресат сейчас в сцене.
       intentions: s.intentions.filter(i => i.npc === cid && i.status === 'active' && i.disclosure !== 'hidden'
         && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about)))
@@ -554,10 +579,13 @@ export class SocialEngine {
           committed = true;
         }
       }
+      // Lite: по умолчанию кратко — номера пунктов и статей без текстов вопросов (они не меняются от хода к ходу).
+      const brief = !!t.constitution && input.detail !== 'full';
       return {turn_id: input.turn_id, attempt, passed: result.passed, committed, violations: result.violations,
-        llm_checklist: result.llm_checklist, artistic_unverified: result.artistic_unverified,
+        llm_checklist: brief ? result.llm_checklist.map(c => ({id: c.id})) : result.llm_checklist, artistic_unverified: result.artistic_unverified,
         ...(result.passed ? {} : {next: 'Исправьте указанные фрагменты и отправьте новую попытку, либо commit_turn с fallback=true.'}),
-        ...(result.constitution_unverified ? {constitution_unverified: result.constitution_unverified} : {}),
+        ...(result.constitution_unverified ? {constitution_unverified: brief ? result.constitution_unverified.map(({article, level}) => ({article, level})) : result.constitution_unverified} : {}),
+        ...(brief ? {detail: 'compact'} : {}),
         ...(committed && state.mode !== 'strict' && result.llm_checklist.length ? {warning: 'Пункты для независимой модели не проверены: в обычном режиме MCP это не гарантирует их исполнения.'} : {})};
     });
   }

@@ -69,6 +69,13 @@ export function constitutionSummary(constitution) {
     })};
 }
 
+/** Краткая ссылка на конституцию для каждого хода: версия, хеш и уровень каждой статьи. */
+export function constitutionBrief(constitution) {
+  const s = constitutionSummary(constitution);
+  return s && {version: s.version, hash: s.hash, levels: s.levels, articles: s.articles.map(a => ({id: a.id, level: a.level, ...(a.enforcement_review_required ? {enforcement_review_required: true} : {})})),
+    full: 'get_constitution — полный текст и пояснения для рассказчика'};
+}
+
 /** Статьи, которые в обычном режиме никто не проверил: уровень «контролёр» без вердикта и «только инструкция». */
 export function constitutionUnverifiedList(constitution) {
   if (!constitution) return [];
@@ -218,7 +225,7 @@ export const liteHandlers = {
     });
   },
 
-  liteContext(state, full) {
+  liteContext(state, full, compact = false) {
     const c = this.constitution.current();
     const contacts = full ? state.intentions.filter(i => i.status === 'active' && i.kind === 'contact_player').map(i => ({
       intention_id: i.id, from: i.npc, from_name: state.characters[i.npc]?.name, to: i.about, mode: i.mode,
@@ -227,11 +234,12 @@ export const liteHandlers = {
     return {
       profile: 'lite', genre: state.genre ?? '', sandbox: !!state.sandbox,
       game_time: gameTime(state), presentation: stampFor(state),
-      constitution: constitutionSummary(c),
+      // Компактно: уровни исполнения статей без пояснений — полный текст и пояснения в get_constitution (читается в начале чата).
+      constitution: compact ? constitutionBrief(c) : constitutionSummary(c),
       incoming_contacts: contacts,
       // v3.2: длительность хода и смысл строки оформления.
-      turn_time: {stamp_means: 'начало хода', duration: 'submit_action.duration_seconds (обязательно; 0 — мгновенно; OOC, «перепиши», отозванные и несохранённые ходы времени не занимают)',
-        manual: 'advance_time — только время вне хода (перемотка, сон, дорога); время хода туда не добавляйте'},
+      ...(compact ? {} : {turn_time: {stamp_means: 'начало хода', duration: 'submit_action.duration_seconds (обязательно; 0 — мгновенно; OOC, «перепиши», отозванные и несохранённые ходы времени не занимают)',
+        manual: 'advance_time — только время вне хода (перемотка, сон, дорога); время хода туда не добавляйте'}}), // компактно: это есть в инструкции сервера
       present_bonds: (state.bonds ?? []).filter(b => b.status === 'active' && here.has(b.a) && here.has(b.b)).map(b => ({kind: b.kind, a: b.a, b: b.b})),
       canon_recent: (state.canon ?? []).slice(-20).map(e => ({id: e.id, text: e.text, kind: e.kind, holder: e.holder ?? null}))
     };

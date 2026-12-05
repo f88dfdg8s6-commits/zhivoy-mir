@@ -8,10 +8,12 @@ import {fileURLToPath} from 'node:url';
 import {spawn, spawnSync} from 'node:child_process';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-import {MUTANTS} from './mutants.mjs';
-export {MUTANTS};
+import {MUTANTS as ALL} from './mutants.mjs';
+export {ALL as MUTANTS};
+// MUTATION_ONLY=«v3.3:» — прогнать только мутанты с этим префиксом имени (для быстрой проверки новой части).
+const MUTANTS = process.env.MUTATION_ONLY ? ALL.filter(m => m[0].startsWith(process.env.MUTATION_ONLY)) : ALL;
 
-const TEST_FILES = ['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty', 'lite-action', 'lite-v32'].map(f => `test/${f}.test.mjs`);
+const TEST_FILES = ['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty', 'lite-action', 'lite-v32', 'lite-memory'].map(f => `test/${f}.test.mjs`);
 const ARGS = ['--disable-warning=ExperimentalWarning', '--test', ...TEST_FILES];
 function runTests(dir) {
   const r = spawnSync(process.execPath, ARGS, {cwd: dir, encoding: 'utf8', timeout: 300000});

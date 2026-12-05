@@ -162,9 +162,9 @@ test('4.3L за игрока не отвечают; причины и честн
   const r = advance(ctx, u, 24 * 30);
   scene(ctx, u, sc.scenes.evening);
   const present = ctx.narrator('get_turn_context', {universe_id: u}).scene.present.map(p => p.id).filter(id => id !== 'player');
-  const views = [r, ctx.narrator('get_turn_context', {universe_id: u}), ctx.narrator('get_game_brief', {universe_id: u}),
+  const views = [r, ctx.narrator('get_turn_context', {universe_id: u}), ctx.narrator('get_turn_context', {universe_id: u, detail: 'full'}), ctx.narrator('get_game_brief', {universe_id: u}),
     ...present.map(id => ctx.narrator('get_character', {universe_id: u, character_id: id})),
-    ctx.player('get_turn_context', {universe_id: u})];
+    ctx.player('get_turn_context', {universe_id: u}), ctx.player('get_turn_context', {universe_id: u, detail: 'full'})];
   for (const v of views) {
     const s = JSON.stringify(v);
     // Черты личности (в т. ч. скрытность) рассказчик знает по карточке — он играет NPC; скрыты основания конкретных ответов.

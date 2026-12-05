@@ -132,13 +132,18 @@ test('контекст хода содержит все 30 статей с ур�
   const u = importLite(ctx);
   ctx.narrator('set_scene', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u),
     scene: {id: 's1', publicness: 'public', noise: 0.2, location: 'Бар «Якорь»', present: [{id: 'player', distance: 'near'}, {id: 'gleb', distance: 'near'}]}});
+  // v3.3: компактный контекст (по умолчанию) — уровень каждой статьи; полный (detail=full) — ещё и пояснение для рассказчика.
   const tc = ctx.narrator('get_turn_context', {universe_id: u});
+  const full = ctx.narrator('get_turn_context', {universe_id: u, detail: 'full'});
   assert.equal(tc.constitution.articles.length, 30);
-  for (const a of tc.constitution.articles) {
+  assert.equal(full.constitution.articles.length, 30);
+  for (const a of full.constitution.articles) {
     assert.ok(a.level && a.narrator, a.id);
     assert.ok(Object.keys(LEVELS).includes(a.level));
+    assert.equal(tc.constitution.articles.find(x => x.id === a.id).level, a.level, `${a.id}: краткий уровень совпадает с полным`);
   }
   assert.equal(tc.constitution.levels.instruction, LEVELS.instruction);
+  assert.equal(full.constitution.levels.instruction, LEVELS.instruction);
   // Ход записывает редакцию конституции, при которой он сыгран; непроверенные статьи перечисляются честно.
   const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't1', actor_id: 'player', duration_seconds: 0,
     player_text: '«Привет», — киваю я Глебу.', acts: [{kind: 'greet', target: 'gleb', quote: 'Привет'}]});

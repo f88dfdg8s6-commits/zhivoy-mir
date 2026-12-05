@@ -101,7 +101,8 @@ test('обращение NPC к игроку только из уже сложи
   // Рассказчик узнаёт об обращениях, а не о скрытой жизни.
   assert.deepEqual(r.incoming_contacts.map(c => c.intention_id).sort(), contacts.map(c => c.id).sort());
   // Основание обращения (чувства NPC) рассказчику не выдаётся.
-  assert.ok(!JSON.stringify(r).includes('basis') && !JSON.stringify(ctx.narrator('get_turn_context', {universe_id: u})).includes('basis'));
+  assert.ok(!JSON.stringify(r).includes('basis') && !JSON.stringify(ctx.narrator('get_turn_context', {universe_id: u})).includes('basis')
+    && !JSON.stringify(ctx.narrator('get_turn_context', {universe_id: u, detail: 'full'})).includes('basis'));
   // Решение «не общаться» блокирует обращения.
   const ctx2 = liteSetup();
   const u2 = importLite(ctx2, sc);

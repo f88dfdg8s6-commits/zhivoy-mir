@@ -82,7 +82,8 @@ export const MUTANTS = [
   // v3: в суточном переосмыслении две ветви смягчения (эпизод и ссора в целом); мутант снимает непрощаемость в обеих.
   ["Непрощаемый поступок смягчается", "src/lite/life.js", "const permanentAct = ", "const permanentAct = false, permanentActIgnored = "],
   ["Мнение других влияет без учёта доверия", "src/lite/life.js", "const w = cur(y.id, x.id).trust / 100 * ", "const w = "],
-  ["Рассказчику выдаётся основание обращения", "src/engine.js", ".map(({basis, ...i}) => i),", ".map(i => i),"],
+  ["Рассказчику выдаётся основание обращения", "src/engine.js", "const intentionView = ({basis, topic, ...i}) => i;", "const intentionView = ({topic, ...i}) => i;"],
+  ["v3.4: рассказчику выдаётся предмет подозрения в намерениях", "src/engine.js", "const intentionView = ({basis, topic, ...i}) => i;", "const intentionView = ({basis, ...i}) => i;"],
   ["Рассказчик видит чувства NPC к отсутствующим", "src/engine.js", "sceneOnly ? (here.includes(cid) ? here : [])", "false ? (here.includes(cid) ? here : [])"],
   ["Примирение наступает автоматически", "src/lite/life.js", "decisions_created: [...mind.decisions, ...decisions], cognition: mind.patch(),", "decisions_created: [...mind.decisions, ...decisions], decisions_revoked: state.decisions.filter(d => d.status === 'active' && reflections.get(`${d.npc}→${d.subject}`)?.reasons.some(w => w.startsWith('переосмыслил'))).map(d => ({id: d.id, why: 'прошло время'})), cognition: mind.patch(),"],
   ["Решение не общаться забывается в отсутствие игрока", "src/lite/life.js", "    if (blocked(npc.id, pl.id)) continue;\n", ""],

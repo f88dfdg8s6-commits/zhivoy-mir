@@ -1,7 +1,7 @@
 // Мутационные испытания: в изолированной копии вносится одна намеренная ошибка,
 // и набор тестов обязан упасть. Выживший мутант означает слабый тест.
 // Запуск: npm run mutation   (код возврата 1, если хотя бы один мутант выжил)
-import {cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -15,8 +15,11 @@ const MUTANTS = process.env.MUTATION_ONLY ? ALL.filter(m => m[0].startsWith(proc
 
 const TEST_FILES = ['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty', 'lite-action', 'lite-v32', 'lite-memory'].map(f => `test/${f}.test.mjs`);
 const ARGS = ['--disable-warning=ExperimentalWarning', '--test', ...TEST_FILES];
+// Временные базы тестов каждого прогона живут внутри его копии и удаляются вместе с ней
+// (иначе сотни тысяч каталогов social-engine-* остаются в общем /tmp и переполняют диск).
+const envFor = dir => { const tmp = join(dir, '.tmp'); mkdirSync(tmp, {recursive: true}); return {...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp}; };
 function runTests(dir) {
-  const r = spawnSync(process.execPath, ARGS, {cwd: dir, encoding: 'utf8', timeout: 300000});
+  const r = spawnSync(process.execPath, ARGS, {cwd: dir, encoding: 'utf8', timeout: 300000, env: envFor(dir)});
   const pass = Number(r.stdout.match(/# pass (\d+)/)?.[1] ?? 0), fail = Number(r.stdout.match(/# fail (\d+)/)?.[1] ?? 0);
   return {ok: r.status === 0, pass, fail};
 }
@@ -35,7 +38,7 @@ if (!baseline.ok) { console.error('Базовый прогон должен бы
 // Тайм-аут (300 с) — не обнаружение: такой мутант помечается отдельно и считается выжившим.
 function runTestsAsync(dir) {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, ARGS, {cwd: dir});
+    const child = spawn(process.execPath, ARGS, {cwd: dir, env: envFor(dir)});
     let out = '', timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 300000);
     child.stdout.on('data', d => { out += d; });
@@ -54,8 +57,8 @@ async function trial(i) {
   const src = readFileSync(path, 'utf8');
   if (!src.includes(find)) { rows[i] = [name, 'НЕ ПРИМЕНЁН (шаблон не найден)']; survived++; console.log(`✗ ${name}: ${rows[i][1]}`); rmSync(dir, {recursive: true, force: true}); return; }
   writeFileSync(path, src.replace(find, replace));
-  const r = await runTestsAsync(dir);
-  rmSync(dir, {recursive: true, force: true});
+  let r;
+  try { r = await runTestsAsync(dir); } finally { rmSync(dir, {recursive: true, force: true}); } // копия удаляется и при сбое
   const caught = !r.ok && !r.timedOut && r.fail > 0;
   if (!caught) survived++;
   rows[i] = [name, r.timedOut ? 'ТАЙМ-АУТ (не считается обнаружением)' : caught ? `обнаружен (упало тестов: ${r.fail})` : 'ВЫЖИЛ'];

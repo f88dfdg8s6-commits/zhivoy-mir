@@ -7,6 +7,8 @@ import {op, rev} from './helpers.mjs';
 import {importLite, liteNarration, liteScenario, liteSetup, scene} from './lite-helpers.mjs';
 import {EAVESDROP, audible} from '../src/social/appraise.js';
 import {seededRandom} from '../src/util.js';
+import {setup} from './helpers.mjs';
+import {advance, factTurn, loadWorld, observe, scene as scene34} from './cognition-helpers.mjs';
 
 const stateOf = (ctx, u) => ctx.engine.store.universe(u).state;
 const submit = (ctx, u, x) => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), actor_id: 'player', duration_seconds: 5, acts: [], ...x});
@@ -97,4 +99,24 @@ test('v3.4 конфиденциальность: шёпот тому, кто д�
     facts: [{mode: 'said', quote: 'касса пустая', volume: 'whisper', proposition: {subject: 'kassa', predicate: 'status', value: 'empty'}}]}), e => e.code === 'INVALID_INPUT');
   assert.throws(() => submit(ctx, u, {turn_id: 'f1', player_text: 'Прячу нож',
     facts: [{mode: 'covert', quote: 'Прячу нож', to: 'gleb', proposition: {subject: 'player', predicate: 'did', value: 'hide-knife'}}]}), e => e.code === 'INVALID_INPUT');
+});
+
+test('v3.4 конфиденциальность: рассказчик видит намерение NPC, но не предмет подозрения (topic) и не основание (basis)', () => {
+  // Естественный путь: игрок тайно вынес ящик, Илья сам расследует и при встрече собирается высказать подозрение.
+  // В v3.3 рассказчику было видно, в чём именно Илья подозревает игрока (topic), — сведение, которого у сцены нет.
+  const ctx = setup();
+  const {u, sc} = loadWorld(ctx, {id: 'topic-leak', evidence: ['ledger-c17', 'footprints']});
+  scene34(ctx, u, sc, 'night');
+  factTurn(ctx, u, sc.turns.covert_theft);
+  for (const w of ['crate_missing', 'marta_saw_player', 'marta_saw_fedor', 'oskar_ferried_fedor', 'fedor_saw_player']) observe(ctx, u, sc, w);
+  for (const h of [2, 2, 2, 3]) advance(ctx, u, h);
+  const own = ctx.engine.store.universe(u).state.intentions.find(i => i.npc === 'ilya' && i.about === 'player' && i.kind === 'confront_later' && i.status === 'active');
+  assert.ok(own?.topic, 'у Ильи есть намерение с предметом подозрения');
+  scene34(ctx, u, sc, 'shop');
+  for (const detail of [undefined, 'full']) {
+    const c = ctx.narrator('get_turn_context', {universe_id: u, ...(detail ? {detail} : {})});
+    const seen = [...(c.active_intentions ?? []), ...c.present.flatMap(p => p.intentions ?? [])].filter(i => i.npc === 'ilya' && i.kind === 'confront_later');
+    assert.ok(seen.length > 0, `поведение видно рассказчику (${detail ?? 'compact'})`);
+    for (const i of seen) assert.ok(!('topic' in i) && !('basis' in i), `без topic и basis (${detail ?? 'compact'})`);
+  }
 });

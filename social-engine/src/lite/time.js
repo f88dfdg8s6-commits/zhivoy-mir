@@ -30,6 +30,8 @@ import {hashOf, round} from '../util.js';
 import {isV34} from './rules.js';
 import {agendaPeriod} from './agenda.js';
 import {reduce} from '../reducer.js';
+import {Mind} from '../cognition/mind.js';
+import {sceneLife, sceneStep} from './scene.js';
 
 export const HOUR_MS = 3_600_000;
 export const toMs = hours => Math.round(hours * HOUR_MS);
@@ -54,14 +56,39 @@ export function initialLife(state) {
  * Возвращает обработанные периоды. Длинная перемотка обрабатывается последовательно, период за периодом:
  * ограничение — только схема advance_time (не больше года за вызов), время не отбрасывается.
  */
-export function advanceLite({state, hours, ms, seed, emit}) {
+export function advanceLite({state, hours, ms, seed, emit, wait = false}) {
   // version 1 существовала только в разработке v3 (без единиц в мс) и не публиковалась: начинается заново.
   if (state.life?.version !== 2) emit('life_scheduler_started', {life: initialLife(state), migrated_at_hours: state.clock.social_hours});
   let t = nowMs(state);
   const end = t + (ms ?? toMs(hours)); // ms — целое число миллисекунд (длительность хода), hours — advance_time
   const processed = [];
+  // v3.4, ожидание без хода: минуты сцены обрабатываются до каждого отрезка часов (уходы, возвращения, разговоры NPC),
+  // чтобы ушедший не считался присутствующим. Событие пишется, только если что-то произошло, и в конце — курсор.
+  const sceneWait = wait && isV34(state);
+  let sceneFrom = null;
+  // Событие сцены записывается в свой момент: часы сначала доводятся до его минуты (присутствие до ухода учтено
+  // точно, воспоминания помечены верным временем), затем событие — результат не зависит от нарезки времени на вызовы.
+  const sceneUntil = until => {
+    if (!sceneWait) return;
+    for (;;) {
+      const probe = sceneStep({state, seed, toMs: until, fromMinute: sceneFrom, mode: 'wait', mind: new Mind(state), stopOnEvent: true});
+      sceneFrom = probe.cursor;
+      if (!probe.initiatives.length) return;
+      if (probe.event_at > t) { emit('clock_advanced', {ms: probe.event_at - t}); t = probe.event_at; }
+      const mind = new Mind(state);
+      const s = sceneStep({state, seed, toMs: probe.cursor * 60_000, fromMinute: probe.from, mode: 'wait', mind});
+      emit('scene_minutes', {scene: s, hidden: mind.consequences()});
+      sceneFrom = null;
+    }
+  };
+  const sceneDone = () => {
+    if (!sceneWait || sceneFrom === null || sceneFrom === sceneLife(state).cursor) return;
+    emit('scene_minutes', {scene: {from: sceneLife(state).cursor, cursor: sceneFrom, mode: 'wait', initiatives: [], deferred: [],
+      effects: {relation_deltas: [], social_events: [], intentions_done: [], actions: []}, cool: sceneLife(state).cool}});
+  };
   while ((state.life.cursor + 1) * PERIOD_MS <= end) {
     const k = state.life.cursor, boundary = (k + 1) * PERIOD_MS;
+    sceneUntil(boundary);
     if (boundary > t) { emit('clock_advanced', {ms: boundary - t}); t = boundary; }
     const weight = round((boundary - Math.max(k * PERIOD_MS, state.life.accounted_from)) / PERIOD_MS, 6);
     const h = PERIOD_HOURS * weight, pseed = `${seed}:period:${k}`;
@@ -76,6 +103,8 @@ export function advanceLite({state, hours, ms, seed, emit}) {
     emit('cognition_updated', {consequences: cognition, period: k});
     processed.push({period: k, tick, life, cognition, ...(agenda ? {agenda} : {})});
   }
+  sceneUntil(end);
+  sceneDone();
   if (end > t) emit('clock_advanced', {ms: end - t});
   return processed;
 }

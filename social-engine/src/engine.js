@@ -35,11 +35,12 @@ import {ConstitutionStore} from './constitution/store.js';
 import {constitutionUnverifiedList, controllerChecklist, liteHandlers, liteToolDefs} from './lite/tools.js';
 import {checkPresentation, liteFallback} from './lite/presentation.js';
 import {HOUR_MS, advanceLite, elapsedMs} from './lite/time.js';
+import {goalsView, mayTell, npcNews, sceneLife, sceneReactions, sceneStep, turnCap} from './lite/scene.js';
 import {gameTime, parseStart} from './lite/calendar.js';
 import {stripOoc} from './lite/ooc.js';
 import {mannerOf, manifestationsFor} from './lite/voice.js';
 import {memoryView} from './social/memory.js';
-import {RULES, RULES_V34, defaultLiteRules, isV34} from './lite/rules.js';
+import {RULES, RULES_V34, absMs, defaultLiteRules, isV34} from './lite/rules.js';
 
 /** Компактный контекст Lite: сколько символов последних повествований повторять (полный текст уже есть в чате и в get_turn). */
 const RECENT_CHARS = 800;
@@ -105,9 +106,9 @@ export const TOOLS = [
     'Строгий режим: контролёр утверждает или отклоняет интерпретацию до расчёта реакций.'],
   ['revise_interpretation', 'turn.interpret', obj({...op, ...uni, ...rev, turn_id: id, acts: arr(actSchema, 30), facts: arr(factSchema, 30)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'acts']), true,
     'Исправить отклонённую контролёром интерпретацию (до расчёта реакций). Обязательны и acts, и facts: они целиком заменяют прежние (facts: [] удаляет все факты). Повторно проверяются цитаты, субъект скрытого действия и права.'],
-  ['submit_narration', 'turn.narrate', obj({...op, ...uni, ...rev, turn_id: id, narration: str(200000, 1), reaction_spans: {type: 'object', properties: {}, required: [], additionalProperties: str(5000), maxProperties: 200}, commit: bool, detail: oneOf(['compact', 'full'])},
+  ['submit_narration', 'turn.narrate', obj({...op, ...uni, ...rev, turn_id: id, narration: str(200000, 1), reaction_spans: {type: 'object', properties: {}, required: [], additionalProperties: str(5000), maxProperties: 200}, commit: bool, detail: oneOf(['compact', 'full']), told: arr(str(120, 1), 10)},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'narration', 'reaction_spans']), true,
-    'Передать повествование на проверку. reaction_spans: для каждой запечатанной реакции — точный фрагмент повествования. commit=true сохраняет ход, если проверка пройдена (обычный режим). Lite: после committed=true ответ содержит next_context — контекст следующего хода (get_turn_context вызывать не нужно); пункты llm_checklist и непроверенные статьи — кратко (detail=full — с текстами вопросов).'],
+    'Передать повествование на проверку. reaction_spans: для каждой запечатанной реакции — точный фрагмент повествования. commit=true сохраняет ход, если проверка пройдена (обычный режим). Lite v3.4: told — ref из may_tell тех NPC, кто в этом ходе действительно рассказал это игроку (иначе may_tell остаётся лишь возможностью). Lite: после committed=true ответ содержит next_context — контекст следующего хода (get_turn_context вызывать не нужно); пункты llm_checklist и непроверенные статьи — кратко (detail=full — с текстами вопросов).'],
   ['submit_verdict', 'turn.review', obj({...op, ...uni, ...rev, turn_id: id, attempt: int(1, 1000), verdicts: arr(obj({id: str(200, 1), pass: bool, fragment: str(2000), reason: str(2000)}, ['id', 'pass']), 300, 1)},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'attempt', 'verdicts']), true,
     'Независимый контролёр: вердикты по пунктам проверки, которые код проверить не может.'],
@@ -404,8 +405,9 @@ export class SocialEngine {
       intentions: s.intentions.filter(i => i.npc === cid && i.status === 'active' && i.disclosure !== 'hidden'
         && (i.disclosure !== 'on_encounter' || s.scene.present.some(p => p.id === i.about)))
           .map(intentionView), // основание и предмет подозрения (чувства и сведения NPC) — скрытые
-      goals: s.goals[cid] ?? c.personality.goals.map(g => ({...g, status: 'active'})),
+      goals: compact && isV34(s) ? goalsView(s, c) : s.goals[cid] ?? c.personality.goals.map(g => ({...g, status: 'active'})),
       ...(this.isLite(s) ? {manner: mannerOf(c)} : {}),
+      ...(compact && isV34(s) ? npcNews(s, cid) : {}),
       boundary_history: s.history[cid] ? Object.fromEntries(Object.entries(s.history[cid]).map(([k, v]) => [k, v.boundary])) : {}
     };
   }
@@ -518,6 +520,15 @@ export class SocialEngine {
         }
       }
     }
+    // v3.4: собственная инициатива NPC за время хода — запечатывается вместе с реакциями (обязательна к изображению).
+    if (this.isLite(state) && isV34(state) && t.duration_ms !== undefined) {
+      const busy = new Set([...consequences.reactions.filter(r => r.role !== 'witness').map(r => r.npc), ...(consequences.actions ?? []).map(a => a.npc)]);
+      const noPlayer = new Set((consequences.decisions_created ?? []).filter(d => ['no_contact', 'relationship_ended', 'conversation_ended'].includes(d.kind)).map(d => d.npc));
+      const recap = sceneLife(state).recap;
+      const scene = sceneStep({state, seed: this.store.seed(state.id), toMs: absMs(state) + t.duration_ms, mode: 'turn', busy, noPlayer, mind, cap: turnCap(t.duration_ms), prefix: turnId});
+      consequences.scene = {...scene, recap_consumed: recap.length};
+      consequences.reactions.push(...sceneReactions(turnId, recap, scene));
+    }
     consequences.hidden = mind.consequences({world_facts: worldFacts});
     consequences.hash = hashOf({...consequences, hash: undefined});
     emit('turn_resolved', {turn_id: turnId, consequences});
@@ -528,7 +539,8 @@ export class SocialEngine {
     const c = t.consequences;
     return {consequences: {hash: c.hash, reactions: c.reactions,
       decisions_created: c.decisions_created, decisions_revoked: c.decisions_revoked, decisions_kept: c.decisions_kept,
-      intentions: c.intentions, ...(c.actions ? {actions: c.actions.map(({npc, kind, label, to, to_label, outcome, via}) => ({npc, kind, label, ...(to !== undefined ? {to, to_label, outcome} : {}), ...(via ? {via} : {})}))} : {})},
+      intentions: c.intentions, ...(c.scene ? {scene: {initiatives: c.scene.initiatives.map(({id, npc, kind, label, reveal}) => ({id, npc, kind, label, ...(reveal ? {reveal} : {})})),
+        ...(c.scene.deferred.length ? {deferred: c.scene.deferred} : {})}} : {}), ...(c.actions ? {actions: c.actions.map(({npc, kind, label, to, to_label, outcome, via}) => ({npc, kind, label, ...(to !== undefined ? {to, to_label, outcome} : {}), ...(via ? {via} : {})}))} : {})},
     narration_requirements: {
       reaction_spans: c.reactions.map(r => ({id: r.id, npc: r.npc_name, must_depict: r.label, ...(r.optional ? {optional: true} : {}),
         ...(t.constitution && state ? {manifestations: manifestationsFor(r, state.characters[r.npc])} : {})})),
@@ -611,7 +623,16 @@ export class SocialEngine {
       if (t.status !== 'resolved') fail('INVALID_STATE', `Повествование принимается только после расчёта реакций (статус ${t.status}).`);
       const result = this.evaluateNarration(state, t, input.narration, input.reaction_spans);
       const attempt = t.attempts.length + 1;
-      emit('narration_checked', {turn_id: input.turn_id, attempt, narration: input.narration, reaction_spans: input.reaction_spans, result, by: principal.id, source: 'narrator'});
+      // v3.4: рассказанное игроку в этом ходе — только из того, что присутствующий NPC мог рассказать (may_tell).
+      const told = (input.told ?? []).map(ref => {
+        if (!isV34(state)) fail('INVALID_INPUT', 'told относится к правилам lite-3.4.');
+        const [npc] = ref.split(':');
+        if ((t.absent ?? []).includes(npc) || !state.scene.present.some(p => p.id === npc)) fail('INVALID_INPUT', `${npc}: нет в сцене — рассказать не мог(ла).`);
+        const item = mayTell(state, npc).find(x => x.ref === ref) ?? fail('INVALID_INPUT', `${ref}: этого нет в may_tell — персонаж этого не знает или уже рассказал.`);
+        return {from: npc, to: t.actor, key: item.key, subject: item.claim.subject, predicate: item.claim.predicate, basis: item.basis, via: 'narration', turn_id: t.turn_id};
+      });
+      emit('narration_checked', {turn_id: input.turn_id, attempt, narration: input.narration, reaction_spans: input.reaction_spans, result, by: principal.id, source: 'narrator',
+        ...(told.length ? {told} : {})});
       let committed = false;
       if (result.passed && input.commit) {
         if (state.mode === 'strict') {
@@ -650,7 +671,8 @@ export class SocialEngine {
       llm_checks: source === 'server_fallback' ? [] : this.checklistFor(t).filter(c => !a.verdicts.some(v => v.verdicts.some(x => x.id === c.id && x.pass))).map(c => c.id),
       artistic: a.result.artistic_unverified.map(r => r.rule_id)
     };
-    emit('turn_committed', {turn_id: t.turn_id, attempt, source, narration: a.narration, consequences_hash: t.consequences.hash, by: principal.id, unverified});
+    emit('turn_committed', {turn_id: t.turn_id, attempt, source, narration: a.narration, consequences_hash: t.consequences.hash, by: principal.id, unverified,
+      ...(a.told?.length ? {told: a.told} : {})});
     // Lite: время хода прибавляется в той же транзакции, что и сохранение, ровно один раз (повтор operation_id — из журнала).
     if (t.duration_ms > 0) advanceLite({state, ms: t.duration_ms, seed: this.store.seed(state.id), emit});
   }
@@ -717,8 +739,13 @@ export class SocialEngine {
    * Рассказчику — только итог и обращения NPC; владельцу и контролёру (read.hidden) — подробности.
    */
   advanceLiteTime(principal, state, input, emit) {
-    const processed = advanceLite({state, hours: input.hours, seed: this.store.seed(state.id), emit});
-    const base = {hours: input.hours, social_hours: state.clock.social_hours, game_time: gameTime(state)};
+    const recapBefore = state.scene_life?.recap?.length ?? 0;
+    const processed = advanceLite({state, hours: input.hours, seed: this.store.seed(state.id), emit, wait: true});
+    // v3.4: что видно в сцене за время ожидания (уходы, возвращения, разговоры) — изобразить в следующем ходе обязательно.
+    const recap = state.scene_life?.recap ?? [];
+    const base = {hours: input.hours, social_hours: state.clock.social_hours, game_time: gameTime(state),
+      ...(isV34(state) && recap.length ? {scene_recap: recap.map(r => ({npc: r.npc, name: r.npc_name, what: r.label, ...(r.reveal ? {reveal: r.reveal} : {})})),
+        scene_recap_new: Math.max(0, recap.length - recapBefore)} : {})};
     if (!CAPS[principal.role].includes('read.hidden')) return {...base, note: 'NPC жили своей жизнью; подробности скрыты до появления игрового основания.',
       incoming_contacts: this.liteContext(state, true).incoming_contacts};
     return {...base, social_events: processed.flatMap(p => p.tick.social_events), intentions_done: processed.flatMap(p => p.tick.intentions_done),

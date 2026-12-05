@@ -16,7 +16,10 @@ export const toldKey = (from, to, claim) => `${from}>${to}:${propKey(claim)}`;
 /** Уже рассказанное (по журналу): одно и то же одному и тому же второй раз не пересказывают. */
 export function toldSet(log) {
   const out = new Set();
-  for (const e of log) if (e.kind === 'npc_told' || e.kind === 'told_player') out.add(`${e.from}>${e.to}:${e.key}`);
+  for (const e of log) {
+    if (e.kind === 'npc_told' || e.kind === 'told_player' || e.kind === 'player_overheard') out.add(`${e.from}>${e.to}:${e.key}`);
+    if (e.kind === 'player_overheard' && e.also) out.add(`${e.also}>${e.to}:${e.key}`);
+  }
   return out;
 }
 
@@ -34,8 +37,13 @@ function salience(m, listenerId, knowsSubject) {
  */
 export function shareCandidates({mind, x, listenerId, told, knowsSubject = () => false}) {
   const withdrawn = mind.retracted(x.id);
-  return mind.memoriesOf(x.id).filter(m => !withdrawn.has(m.id) && m.reliability >= SHARE.MIN_RELIABILITY && !ROMANCE.has(m.claim.predicate)
+  const mine = mind.memoriesOf(x.id);
+  // Что слушатель видел сам вместе с рассказчиком (они были в одном месте в одно время), ему не рассказывают;
+  // и не пересказывают тому, от кого это и услышали.
+  const together = new Set(mine.filter(m => m.claim.subject === listenerId && m.claim.predicate === 'location' && !m.claim.negated).map(m => `${m.claim.value}|${m.claim.slot ?? ''}`));
+  return mine.filter(m => !withdrawn.has(m.id) && m.reliability >= SHARE.MIN_RELIABILITY && !ROMANCE.has(m.claim.predicate)
     && m.claim.subject !== listenerId && !(m.claim.subject === x.id && OWN_DEEDS.has(m.claim.predicate))
+    && m.source !== listenerId && !(m.claim.predicate === 'location' && together.has(`${m.claim.value}|${m.claim.slot ?? ''}`))
     && !told.has(toldKey(x.id, listenerId, m.claim)))
     .map(m => ({m, s: salience(m, listenerId, knowsSubject)}))
     .sort((a, b) => b.s - a.s || a.m.id.localeCompare(b.m.id, 'en', {numeric: true})).map(e => e.m);

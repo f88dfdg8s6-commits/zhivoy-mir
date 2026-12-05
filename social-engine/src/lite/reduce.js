@@ -1,6 +1,7 @@
 import {reduceLiteTime} from './time.js';
 import {applyConsequences} from '../social/resolve.js';
 import {absMs, isV34} from './rules.js';
+import {applyScene} from './scene.js';
 // Чистые изменения состояния для событий режима «Живой мир Lite» (без времени, случайности и сети).
 /** Изменения редьюсера для событий режима Lite. */
 export function reduceLite(state, type, p) {
@@ -29,6 +30,7 @@ export function reduceLite(state, type, p) {
       return true;
     }
     case 'agenda_period': applyConsequences(state, p.agenda); return true;
+    case 'scene_minutes': applyScene(state, p.scene); if (p.hidden) applyConsequences(state, p.hidden); return true;
     case 'goal_set': {
       const npc = state.characters[p.npc];
       const list = (state.goals[p.npc] ??= structuredClone(npc.personality.goals).map(g => ({...g, status: 'active'})));

@@ -19,7 +19,7 @@ function turn(ctx, u, x) {
   assert.equal(out.committed, true, JSON.stringify(out.violations));
   return res;
 }
-const withGleb = sc => ({...sc.scenes.evening, id: 's-long', present: [{id: 'player', distance: 'near'}, {id: 'gleb', distance: 'near'}, {id: 'lera', distance: 'near'}]});
+const withGleb = sc => ({...sc.scenes.evening, id: 's-long', present: [{id: 'player', distance: 'near'}, {id: 'gleb', distance: 'near', role: 'staff'}, {id: 'lera', distance: 'near', role: 'staff'}]});
 
 test('v3.4 присутствие: тот, кто всё время в сцене, вне её ни с кем не встречается; в v3.3 — встречался', () => {
   const sc = liteScenario();
@@ -183,12 +183,12 @@ const barAim = (helpers = ['kirill', 'vera']) => ({stages: [
   {id: 'room', label: 'договориться о помещении', requires: [{kind: 'help', any_of: helpers, label: 'кто-то сдаст помещение'}]},
   {id: 'open', label: 'открыть бар', requires: [{kind: 'confirmed', claim: BAR, label: 'бар действительно открыт'}]}],
   outcome: BAR});
-function goalWorld(aim, tune = () => {}) {
+function goalWorld(aim, tune = () => {}, id = 'goal') {
   const sc = liteScenario();
   const g = sc.characters.find(c => c.id === 'gleb');
   g.personality.goals = [{id: 'own-bar', text: 'Открыть свой бар', priority: 5, aim}];
   tune(sc);
-  const ctx = liteSetup(); const u = importLite(ctx, sc, {rules: V34, id: 'goal-' + Math.random().toString(36).slice(2, 8)});
+  const ctx = liteSetup(); const u = importLite(ctx, sc, {rules: V34, id});
   scene(ctx, u, sc.scenes.road);
   return {ctx, u};
 }
@@ -238,19 +238,27 @@ test('v3.4 цель-проект: отказ всех, к кому можно о
 });
 
 test('v3.4 цель-проект: помощь игрока — только его поступком в игре; NPC сам просит игрока', () => {
-  const {ctx, u} = goalWorld({stages: [{id: 'p', label: 'помощь игрока', requires: [{kind: 'help', who: 'player'}]}]});
-  days(ctx, u, 3, 'narrator');
-  let st = stateOf(ctx, u);
-  const ask = st.intentions.find(i => i.kind === 'contact_player' && i.mode === 'ask_help' && i.npc === 'gleb');
-  assert.ok(ask, 'Глеб сам обратился к игроку за помощью');
-  assert.notEqual(goal(ctx, u).status, 'achieved', 'согласие игрока не предполагается');
-  // Игрок помогает в игре.
-  const sc = liteScenario();
-  scene(ctx, u, {...sc.scenes.evening, present: [{id: 'player', distance: 'near'}, {id: 'gleb', distance: 'near'}]});
-  turn(ctx, u, {turn_id: 'h1', player_text: 'Я помогаю Глебу вынести старые бочки', acts: [{kind: 'help', target: 'gleb', quote: 'помогаю Глебу вынести старые бочки'}]});
-  scene(ctx, u, sc.scenes.road);
-  days(ctx, u, 3);
-  assert.equal(goal(ctx, u).status, 'achieved');
+  let asked = 0, helped = 0;
+  for (let k = 0; k < 6; k++) {
+    const {ctx, u} = goalWorld({stages: [{id: 'p', label: 'помощь игрока', requires: [{kind: 'help', who: 'player'}]}]}, () => {}, 'goal-help-' + k);
+    days(ctx, u, 4, 'narrator');
+    const ask = stateOf(ctx, u).intentions.find(i => i.kind === 'contact_player' && i.mode === 'ask_help' && i.npc === 'gleb');
+    assert.notEqual(goal(ctx, u).status, 'achieved', 'согласие игрока не предполагается');
+    if (!ask) continue;
+    asked++;
+    // Оставленные без ответа просьбы — тоже ответ: исчерпав попытки, NPC отказывается от цели (с причиной).
+    if (goal(ctx, u).status === 'failed') { assert.ok(goal(ctx, u).failed_reason); continue; }
+    // Игрок помогает в игре.
+    const sc = liteScenario();
+    scene(ctx, u, {...sc.scenes.evening, present: [{id: 'player', distance: 'near'}, {id: 'gleb', distance: 'near'}]});
+    turn(ctx, u, {turn_id: 'h1', player_text: 'Я помогаю Глебу вынести старые бочки', acts: [{kind: 'help', target: 'gleb', quote: 'помогаю Глебу вынести старые бочки'}]});
+    scene(ctx, u, sc.scenes.road);
+    days(ctx, u, 3);
+    assert.equal(goal(ctx, u).status, 'achieved');
+    helped++;
+  }
+  assert.ok(helped >= 1, 'помощь игрока поступком завершает проект');
+  assert.ok(asked >= 3, `Глеб сам обращается к игроку за помощью: ${asked}/6`);
 });
 
 test('v3.4 цель задаётся рассказчиком через канон с цитатой из хода; без v3.4 — отказ', () => {

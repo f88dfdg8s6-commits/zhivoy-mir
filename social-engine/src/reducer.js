@@ -5,6 +5,7 @@ import {emptyUniverse} from './social/state.js';
 import {applyConsequences} from './social/resolve.js';
 import {emptyCognition} from './social/state.js';
 import {reduceLite} from './lite/reduce.js';
+import {applyScene} from './lite/scene.js';
 import {absMs, isV34} from './lite/rules.js';
 
 export function reduce(state, {type, payload: p}) {
@@ -38,6 +39,8 @@ export function reduce(state, {type, payload: p}) {
       if (isV34(state)) {
         const at = absMs(state), before = state.scene_entered ?? {};
         state.scene_entered = Object.fromEntries(p.scene.present.map(x => [x.id, p.scene.id === state.scene.id && before[x.id] !== undefined ? before[x.id] : at]));
+        // Новая сцена — новый отсчёт инициатив; несказанная сводка прежней сцены к новой не относится.
+        if (p.scene.id !== state.scene.id || !state.scene_life) state.scene_life = {scene_seq: state.clock.scene_seq, cursor: Math.floor(at / 60_000), cool: {}, recap: []};
       }
       state.scene = p.scene;
       return state;
@@ -77,7 +80,7 @@ export function reduce(state, {type, payload: p}) {
     }
     case 'narration_checked': {
       const t = state.turns[p.turn_id];
-      t.attempts.push({attempt: p.attempt, narration: p.narration, reaction_spans: p.reaction_spans, result: p.result, by: p.by, source: p.source, verdicts: []});
+      t.attempts.push({attempt: p.attempt, narration: p.narration, reaction_spans: p.reaction_spans, result: p.result, by: p.by, source: p.source, verdicts: [], ...(p.told ? {told: p.told} : {})});
       for (const v of p.result.violations) {
         state.violations.push({id: `v${++state.counters.violation}`, turn_id: p.turn_id, attempt: p.attempt, ...v, attributed_to: 'narration', result: 'rejected'});
       }
@@ -103,6 +106,12 @@ export function reduce(state, {type, payload: p}) {
       const t = state.turns[p.turn_id];
       applyConsequences(state, t.consequences);
       if (t.consequences.hidden) applyConsequences(state, t.consequences.hidden);
+      // v3.4: инициативы NPC окна хода и изображённая сводка ожидания.
+      if (t.consequences.scene) {
+        applyScene(state, t.consequences.scene);
+        state.scene_life.recap = state.scene_life.recap.slice(t.consequences.scene.recap_consumed);
+      }
+      for (const x of p.told ?? []) state.social_log.push({id: `s${++state.counters.social}`, kind: 'told_player', ...x, turn_seq: state.turn_seq});
       t.status = 'committed';
       t.final = {attempt: p.attempt, source: p.source, narration: p.narration, unverified: p.unverified};
       if (t.constitution) t.committed_hours = state.clock.social_hours; // Lite: для «перепиши» без сдвига времени

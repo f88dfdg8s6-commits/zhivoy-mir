@@ -3,7 +3,8 @@
 // доступность мест, присутствие свидетелей и улики задаёт доверенный слой мира (сцена и инструменты владельца).
 import {arr, bool, id, int, obj, oneOf, str} from '../schema.js';
 import {fail, hashOf, normalizeText} from '../util.js';
-import {characterSchema, validateCharacter} from '../model/character.js';
+import {aimProblems, aimSchema, characterSchema, validateCharacter} from '../model/character.js';
+import {propositionSchema} from '../cognition/props.js';
 import {LEVELS, enforcementRegistry} from '../constitution/store.js';
 import {stampFor} from './presentation.js';
 import {gameTime, parseStart} from './calendar.js';
@@ -13,7 +14,10 @@ import {nowMs} from './time.js';
 const op = {operation_id: id};
 const uni = {universe_id: id};
 const rev = {expected_revision: int(0, 1e9)};
-const canonEntry = obj({id, text: str(2000, 1), kind: oneOf(['fact', 'assumption', 'unknown']), holder: id, about: arr(id, 20)}, ['id', 'text', 'kind']);
+// v3.4: proposition — формальная запись установленного факта (подтверждает этапы целей NPC); только для kind=fact.
+const canonEntry = obj({id, text: str(2000, 1), kind: oneOf(['fact', 'assumption', 'unknown']), holder: id, about: arr(id, 20), proposition: propositionSchema}, ['id', 'text', 'kind']);
+// v3.4: цель NPC, установленная в игре (он сам сказал, чего хочет), — с формальным проектом.
+const goalSpec = obj({npc: id, id, text: str(300, 1), priority: int(1, 5), aim: aimSchema}, ['npc', 'id', 'text', 'priority', 'aim']);
 
 export function liteToolDefs({sceneSchema}) {
   const universeSpec = obj({universe_id: id, title: str(200, 1), mode: oneOf(['standard', 'strict']), profile: oneOf(['lite']),
@@ -31,8 +35,8 @@ export function liteToolDefs({sceneSchema}) {
     ['import_universe', 'universe.create', obj({...op, universe: universeSpec, characters: arr(characterSchema, 200, 1), canon: arr(canonEntry, 2000), scene: sceneSchema},
       ['operation_id', 'universe', 'characters']), true,
       'Владелец: создать вселенную «Живой мир Lite» из исходного канона, персонажей и накопленных отношений. Ничего не достраивается: при неполных данных импорт отклоняется целиком со списком недостающего.'],
-    ['record_canon', 'turn.narrate', obj({...op, ...uni, ...rev, entry: canonEntry, turn_id: id, quote: str(2000, 1)}, ['operation_id', 'universe_id', 'expected_revision', 'entry', 'turn_id', 'quote']), true,
-      'Рассказчик: занести в канон то, что установлено сохранённым ходом (цитата из его текста обязательна). Существующие записи рассказчик не меняет.'],
+    ['record_canon', 'turn.narrate', obj({...op, ...uni, ...rev, entry: canonEntry, turn_id: id, quote: str(2000, 1), goal: goalSpec}, ['operation_id', 'universe_id', 'expected_revision', 'entry', 'turn_id', 'quote']), true,
+      'Рассказчик: занести в канон то, что установлено сохранённым ходом (цитата из его текста обязательна). Существующие записи рассказчик не меняет. v3.4: entry.proposition — формальная запись факта; goal — цель NPC, которую он сам высказал в этом ходе, с проектом aim (этапы и требования: help, relation, knowledge, effort, confirmed).'],
     ['amend_canon', 'canon.amend', obj({...op, ...uni, ...rev, entry_id: id, text: str(2000, 1), kind: oneOf(['fact', 'assumption', 'unknown']), reason: str(2000, 1)},
       ['operation_id', 'universe_id', 'expected_revision', 'entry_id', 'reason']), true,
       'Только по авторскому распоряжению (владелец): изменить запись канона. Прежняя редакция сохраняется в истории.'],
@@ -145,6 +149,7 @@ export const liteHandlers = {
       if (c.kind === 'npc' && !c.personality) problems.push(`${c.id}: не задана личность (значения не придумываются)`);
       for (const other of Object.keys(c.relations ?? {})) if (!ids.has(other)) problems.push(`${c.id}: отношения к неизвестному персонажу ${other}`);
       for (const a of c.personality?.attachments ?? []) if (!ids.has(a.to)) problems.push(`${c.id}: привязанность к неизвестному персонажу ${a.to}`);
+      for (const g of c.personality?.goals ?? []) if (g.aim) problems.push(...aimProblems(g.aim, ids).map(x => `${c.id}, цель ${g.id}: ${x}`));
     }
     for (const e of input.canon ?? []) {
       for (const x of [...(e.about ?? []), ...(e.holder ? [e.holder] : [])]) if (!ids.has(x)) problems.push(`канон ${e.id}: неизвестный персонаж ${x}`);
@@ -177,8 +182,20 @@ export const liteHandlers = {
       const e = input.entry;
       for (const x of [...(e.about ?? []), ...(e.holder ? [e.holder] : [])]) if (!state.characters[x]) fail('UNKNOWN_CHARACTER', `Персонаж ${x} не найден.`);
       if (e.kind === 'assumption' && !e.holder) fail('INVALID_INPUT', 'Для предположения укажите, чьё оно (holder).');
+      if (e.proposition && e.kind !== 'fact') fail('INVALID_INPUT', 'Формальная запись (proposition) — только у установленного факта (kind=fact).');
+      if ((e.proposition || input.goal) && !isV34(state)) fail('INVALID_STATE', 'Формальные факты канона и цели-проекты — правила v3.4 (upgrade_rules).');
+      if (input.goal) {
+        const npc = state.characters[input.goal.npc];
+        if (!npc || npc.kind !== 'npc' || !npc.personality) fail('UNKNOWN_CHARACTER', 'Цель задаётся только NPC с личностью.');
+        const problems = aimProblems(input.goal.aim, new Set(Object.keys(state.characters)));
+        if (problems.length) fail('INVALID_INPUT', `Цель-проект задана не полностью: ${problems.join('; ')}.`);
+      }
       emit('canon_recorded', {entry: {...e, about: e.about ?? []}, source: {type: 'turn', turn_id: t.turn_id, quote: input.quote, by: principal.id}});
-      return {entry_id: e.id};
+      if (input.goal) {
+        const {npc, ...goal} = input.goal;
+        emit('goal_set', {npc, goal, source: {type: 'turn', turn_id: t.turn_id, quote: input.quote, canon: e.id}});
+      }
+      return {entry_id: e.id, ...(input.goal ? {goal_id: input.goal.id} : {})};
     });
   },
   t_amend_canon(principal, input) {

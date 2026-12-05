@@ -3,6 +3,35 @@
 import {ACT_KINDS, ALL_REACTIONS, SCENE_REACTIONS, GOAL_TRIGGERS, INTENTION_KINDS, RELATION_DIMS} from './acts.js';
 import {arr, bool, check, id, int, map, num, obj, oneOf, str} from '../schema.js';
 import {fail} from '../util.js';
+import {propositionSchema} from '../cognition/props.js';
+
+/**
+ * v3.4: цель-проект (aim). Этапы по порядку; у этапа — требования. Общая схема без экономики и пространства:
+ * help (согласие who или одного из any_of), relation (чувство who к самому NPC ≥ at_least по dim), knowledge
+ * (узнать сведение about), effort (часы своего труда), confirmed (объективное подтверждение утверждения claim).
+ * outcome — что станет известно самому NPC, когда проект завершён.
+ */
+const requirementSchema = obj({kind: oneOf(['help', 'relation', 'knowledge', 'effort', 'confirmed']), label: str(200, 1), who: id, any_of: arr(id, 10, 1),
+  dim: oneOf(RELATION_DIMS), at_least: num(0, 100), about: obj({subject: propositionSchema.properties.subject, predicate: propositionSchema.properties.predicate}, ['subject', 'predicate']),
+  hours: num(0.5, 20000), claim: propositionSchema}, ['kind']);
+export const aimSchema = obj({stages: arr(obj({id, label: str(200, 1), requires: arr(requirementSchema, 10, 1)}, ['id', 'label', 'requires']), 10, 1),
+  outcome: propositionSchema}, ['stages']);
+/** Полнота требований по виду; ids — известные персонажи (если переданы). */
+export function aimProblems(aim, ids = null) {
+  const out = [];
+  const known = x => !ids || ids.has(x);
+  const stageIds = new Set();
+  for (const st of aim.stages) {
+    if (stageIds.has(st.id)) out.push(`этап ${st.id} повторяется`);
+    stageIds.add(st.id);
+    for (const q of st.requires) {
+      const need = {help: q.who || q.any_of, relation: q.who && q.dim && q.at_least !== undefined, knowledge: q.about, effort: q.hours, confirmed: q.claim}[q.kind];
+      if (!need) out.push(`этап ${st.id}: требование ${q.kind} задано не полностью`);
+      for (const x of [...(q.who ? [q.who] : []), ...(q.any_of ?? [])]) if (!known(x)) out.push(`этап ${st.id}: неизвестный персонаж ${x}`);
+    }
+  }
+  return out;
+}
 
 const unit = num(0, 1);
 const actList = arr(oneOf(ACT_KINDS), 40);
@@ -21,7 +50,7 @@ export const personalitySchema = obj({
   preferences: obj({likes: arr(str(100), 30), dislikes: arr(str(100), 30)}, ['likes', 'dislikes']),
   fears: arr(obj({id, triggers: arr(oneOf(ACT_KINDS), 20, 1), weight: unit, text: str(300)}, ['id', 'triggers', 'weight']), 20),
   attachments: arr(obj({to: id, kind: str(60), strength: unit}, ['to', 'kind', 'strength']), 30),
-  goals: arr(obj({id, text: str(300), priority: int(1, 5)}, ['id', 'text', 'priority']), 20),
+  goals: arr(obj({id, text: str(300), priority: int(1, 5), aim: aimSchema}, ['id', 'text', 'priority']), 20),
   reaction_tendencies: obj(Object.fromEntries([...ALL_REACTIONS, ...SCENE_REACTIONS].map(r => [r, unit])), ALL_REACTIONS),
   grudge: obj({holds: unit, forgiveness: unit, permanent_on: actList}, ['holds', 'forgiveness', 'permanent_on']),
   plan_flexibility: unit,
@@ -55,6 +84,8 @@ export function validateCharacter(input) {
   if (input.kind === 'npc' && !input.personality) {
     fail('PERSONALITY_REQUIRED', 'NPC должен иметь полностью заданную индивидуальную личность.');
   }
+  const aimIssues = (input.personality?.goals ?? []).flatMap(g => g.aim ? aimProblems(g.aim).map(x => `цель ${g.id}: ${x}`) : []);
+  if (aimIssues.length) fail('INVALID_INPUT', `Цель-проект задана не полностью: ${aimIssues.join('; ')}.`);
   return {
     id: input.id, name: input.name, kind: input.kind, status: input.status ?? 'alive',
     public_description: input.public_description ?? '', tags: input.tags ?? [], ...(input.gender ? {gender: input.gender} : {}),

@@ -1,0 +1,308 @@
+// v3.4: собственные дела NPC за социальный период — жизненный цикл намерений и движение к целям.
+//
+// Намерения. У каждого — момент создания и личный срок (по виду и характеру: злопамятный дольше держит месть).
+// Каждый период основание проверяется заново по нынешним чувствам и решениям самого NPC: обида улеглась —
+// месть отменяется; расположение пропало — приглашение не отправляется; расследование закончено — намерение
+// закрыто. Намерения, обращённые к другому NPC (месть, претензия, примирение, защита), исполняются при встрече
+// или когда NPC сам ищет встречи; исход решает адресат по своей личности (appraiseTarget). Обращённые к игроку
+// ждут встречи в сцене (scene.js) — решения игрока движок не моделирует.
+//
+// Цели-проекты (personality.goals[].aim или goal_set из канона). Проект — этапы, у этапа — требования:
+//   help      — согласие конкретного персонажа (who) или одного из any_of; каждый решает сам; отказ — препятствие;
+//   relation  — чувство who к самому NPC не ниже at_least (растёт только от проведённого вместе времени);
+//   knowledge — NPC должен узнать сведение (about) — расспрашивает тех, кого знает; ему могут не ответить;
+//   effort    — часы собственного труда в свободное от сцены время;
+//   confirmed — объективное подтверждение (факт мира или факт канона с этим утверждением). Сам NPC его не создаёт:
+//               желание не становится свершившимся фактом без основания.
+// Цель достигнута только когда выполнены все требования всех этапов. Исчерпанная помощь, отказ, разрыв —
+// провал цели; результат (outcome) NPC запоминает как собственное наблюдение лишь после достижения.
+import {appraiseTarget} from '../social/appraise.js';
+import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, relation} from '../social/state.js';
+import {Mind} from '../cognition/mind.js';
+import {sameFact} from '../cognition/props.js';
+import {clamp, hashOf, round, seededRandom} from '../util.js';
+import {hear} from './share.js';
+
+const H = 3_600_000;
+const PERIOD_MS = 8 * H;
+/** Базовый срок намерения в часах; личный срок — от характера (ttlMs). */
+export const TTL_H = Object.freeze({avoid: 72, retaliate: 48, confront_later: 48, reconcile: 120, protect: 72, investigate: 336,
+  warn_others: 24, spread_rumor: 24, seek_support: 24, complain_to_authority: 24});
+export const CONTACT_TTL_H = Object.freeze({small_talk: 8, message: 48, invite: 48, call: 24, confess: 96, confront: 72, apologize: 96,
+  reconcile: 96, end_relationship: 168, ask_help: 96});
+const HOSTILE = new Set(['avoid', 'retaliate', 'confront_later']);
+const WARM = new Set(['invite', 'call', 'message', 'confess', 'small_talk']);
+const SEEKING = new Set(['retaliate', 'confront_later', 'reconcile', 'protect']);
+const BLOCKING = new Set(['no_contact', 'no_cooperation', 'relationship_ended']);
+/** Повторная просьба к тому же человеку по тому же требованию — не раньше чем через двое суток. */
+export const ASK_COOLDOWN_MS = 48 * H;
+export const GOAL = Object.freeze({MIN_FREE: 0.25, MIN_KNOWN: 0.4, WILLING: 40});
+
+const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+/** Личный срок намерения: злопамятность продлевает враждебные, гибкость планов сокращает остальные. */
+export function ttlMs(i, npc) {
+  const p = npc.personality;
+  const base = i.kind === 'contact_player' ? CONTACT_TTL_H[i.mode] ?? 48 : TTL_H[i.kind] ?? 72;
+  const hostile = HOSTILE.has(i.kind) || i.mode === 'confront';
+  return Math.round(base * (hostile ? 0.5 + 1.5 * p.grudge.holds : 0.75 + 0.5 * (1 - p.plan_flexibility)) * H);
+}
+
+/** Объективное подтверждение утверждения: факт мира или факт канона, установленный игрой (record_canon с proposition). */
+export function confirmedFact(state, claim) {
+  return (state.world?.facts ?? []).some(f => f.proposition && sameFact(claim, f.proposition))
+    || (state.canon ?? []).some(e => e.kind === 'fact' && e.proposition && sameFact(claim, e.proposition));
+}
+
+/** Цели NPC в текущем состоянии (из личности, если ещё не менялись). */
+export const goalsOf = (state, npc) => state.goals[npc.id] ?? (npc.personality?.goals ?? []).map(g => ({...g, status: 'active'}));
+
+export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
+  const rng = seededRandom(`${seed}:agenda:period:${period}`);
+  const tick = state.clock.tick_seq;
+  const endMs = (period + 1) * PERIOD_MS;
+  const deltas = {}, events = [], done = [], intentions = [], decisions = [], goalsSet = {};
+  const mind = new Mind(state, {tick, rng});
+  mind.deltas = deltas;
+  const C = state.characters;
+  const push = e => events.push({tick, period, ...e});
+  const cur = (a, b) => {
+    const r = relation(state, a, b), d = deltas[`${a}→${b}`]?.delta ?? {};
+    return Object.fromEntries(Object.entries(r).map(([k, v]) => [k, clamp(v + (d[k] ?? 0), 0, 100)]));
+  };
+  const change = (a, b, dim, v) => addDelta(deltas, a, b, dim, v);
+  const nameOf = id => C[id]?.name ?? id;
+  const blocked = (a, b) => activeDecisions(state, a, b).some(d => BLOCKING.has(d.kind));
+  const P = state.life?.presence;
+  const freeOf = id => clamp(1 - (P?.period === period ? P.ms[id] ?? 0 : 0) / (PERIOD_MS * Math.max(weight, 1e-6)), 0, 1);
+  const metNow = new Set(met);
+  const closed = new Set();
+  const close = (i, status, outcome, reason) => { closed.add(i.id); done.push({id: i.id, status, outcome, ...(reason ? {reason} : {})}); push({kind: 'intention_closed', from: i.npc, to: i.about ?? null, intention: i.id, status, what: i.kind === 'contact_player' ? `contact:${i.mode}` : i.kind}); };
+
+  // ---------- 1. Пересмотр намерений: адресат, основание, срок ----------
+  const active = state.intentions.filter(i => i.status === 'active').sort((a, b) => a.id.localeCompare(b.id, 'en', {numeric: true}));
+  for (const i of active) {
+    const npc = C[i.npc];
+    if (!isAlive(npc) || !npc.personality) continue; // смерть NPC закрывает намерения сама (tick.js, reducer)
+    const about = i.about ? C[i.about] : null;
+    if (i.about && about && !isAlive(about)) { close(i, 'abandoned', 'адресата больше нет', 'target_gone'); continue; }
+    const r = about ? cur(i.npc, i.about) : null;
+    const anger = r ? r.resentment + r.irritation + 0.5 * r.dislike : 0;
+    const mode = i.kind === 'contact_player' ? i.mode : null;
+    let cancel = null;
+    if (r && (HOSTILE.has(i.kind) || mode === 'confront') && anger < 20) cancel = 'обида улеглась';
+    else if (r && WARM.has(mode) && blocked(i.npc, i.about)) cancel = 'решил(а) больше не общаться';
+    else if (r && WARM.has(mode) && r.sympathy < 30 && r.attraction < 40) cancel = 'расположение пропало';
+    else if (r && mode === 'confess' && r.attraction < 50) cancel = 'чувство остыло';
+    else if (r && (i.kind === 'reconcile' || mode === 'apologize' || mode === 'reconcile') && r.resentment >= 50) cancel = 'снова слишком обижен(а), чтобы мириться';
+    else if (mode === 'end_relationship' && !activeDecisions(state, i.npc, i.about).some(d => d.kind === 'relationship_ended')) cancel = 'решение о разрыве отменено';
+    else if (mode === 'ask_help' && !goalsOf(state, npc).some(g => g.id === i.goal && g.status === 'active')) cancel = 'цель больше не актуальна';
+    else if (i.kind === 'investigate' && !(state.cognition?.investigations ?? []).some(x => x.npc === i.npc && x.status === 'active')) {
+      close(i, 'done', 'расследование завершено', 'investigation_over'); continue;
+    }
+    if (cancel) { close(i, 'cancelled', cancel, 'basis_gone'); continue; }
+    // Тёплое обращение, сменившееся сильной обидой: прежнее теряет смысл; напористый захочет высказать претензию.
+    if (r && WARM.has(mode) && r.resentment + r.irritation >= 60 && r.resentment + r.irritation > r.sympathy) {
+      close(i, 'superseded', 'вместо этого — обида', 'basis_changed');
+      if (npc.personality.temperament.assertiveness >= 0.4) {
+        intentions.push({npc: i.npc, kind: 'contact_player', about: i.about, priority: 1, disclosure: 'message', mode: 'confront',
+          basis: {sympathy: round(r.sympathy, 1), attraction: round(r.attraction, 1), trust: round(r.trust, 1), resentment: round(r.resentment, 1)}});
+        push({kind: 'npc_contacts_player', from: i.npc, to: i.about, mode: 'confront', replaces: i.id});
+      }
+      continue;
+    }
+    if (i.created_ms !== undefined && endMs - i.created_ms >= ttlMs(i, npc)) close(i, 'expired', 'время прошло, намерение потеряло смысл', 'expired');
+  }
+
+  // ---------- 2. Исполнение намерений, обращённых к другим NPC ----------
+  for (const i of active) {
+    if (closed.has(i.id) || !SEEKING.has(i.kind)) continue;
+    const npc = C[i.npc], target = C[i.about];
+    if (!isAlive(npc) || !isNpc(target) || !isAlive(target) || !target.personality) continue;
+    let together = metNow.has(pairKey(i.npc, i.about));
+    if (!together) {
+      // Сам ищет встречи: напористость и свободное время обоих.
+      const seek = 0.5 * npc.personality.temperament.assertiveness * freeOf(i.npc) * freeOf(i.about) * weight;
+      if (rng() >= seek) continue;
+      together = true;
+      push({kind: 'npc_sought', from: i.npc, to: i.about, intention: i.id});
+    }
+    if (i.kind === 'protect') {
+      change(i.about, i.npc, 'trust', 3); change(i.about, i.npc, 'sympathy', 2);
+      push({kind: 'npc_protected', from: i.npc, to: i.about, intention: i.id});
+      close(i, 'done', `поддержал(а) ${nameOf(i.about)}`);
+      continue;
+    }
+    const act = i.kind === 'reconcile' ? 'apology' : i.kind === 'retaliate' ? 'provoke' : 'challenge';
+    const res = appraiseTarget({state, npc: target, actorId: i.npc, acts: [{kind: act, target: i.about, quote: ''}], rng, turnSeq: state.turn_seq, audience: 0});
+    for (const d of res.deltas) for (const [dim, v] of Object.entries(d.delta)) change(d.npc, d.subject, dim, v);
+    // Вне сцены — только устойчивые решения адресата; сценовые действия (уход, отход) не применяются.
+    for (const d of res.decisions.filter(x => x.scope === 'durable')) decisions.push({...d, basis: 'life:agenda'});
+    if (i.kind === 'reconcile') {
+      const accepted = ['comply', 'ignore'].includes(res.reaction);
+      if (accepted) { change(i.npc, i.about, 'resentment', -3); change(i.npc, i.about, 'irritation', -3); }
+      push({kind: 'npc_apologized', from: i.npc, to: i.about, response: res.reaction, accepted, intention: i.id});
+      close(i, 'done', accepted ? 'извинение принято' : `извинение не принято: ${res.label}`);
+    } else {
+      const calm = ['comply', 'ignore', 'refuse'].includes(res.reaction);
+      change(i.npc, i.about, 'irritation', calm ? -4 : 3);
+      push({kind: 'npc_confronted', from: i.npc, to: i.about, response: res.reaction, intention: i.id});
+      close(i, 'done', `высказал(а) претензию; ответ: ${res.label}`);
+    }
+  }
+
+  // ---------- 3. Цели-проекты ----------
+  const npcs = Object.values(C).filter(c => isNpc(c) && isAlive(c) && c.personality).sort((a, b) => a.id.localeCompare(b.id));
+  const activeIntentions = state.intentions.filter(i => i.status === 'active' && !closed.has(i.id));
+  for (const npc of npcs) {
+    const before = goalsOf(state, npc);
+    const list = structuredClone(before);
+    let changed = false;
+    // Отложенная цель возвращается, когда заботы, ради которых её отложили, закончились.
+    for (const g of list.filter(x => x.status === 'postponed')) {
+      const busy = activeIntentions.some(i => i.npc === npc.id && (g.postponed_by === 'private_matter' ? i.disclosure === 'hidden' : i.kind === g.postponed_by));
+      if (!busy) { g.status = 'active'; delete g.postponed_by; changed = true; push({kind: 'goal_resumed', from: npc.id, goal: g.id}); }
+    }
+    const g = list.filter(x => x.status === 'active' && x.aim).sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id))[0];
+    if (g && pursue(npc, g)) changed = true;
+    if (changed) goalsSet[npc.id] = list;
+  }
+
+  /** Один шаг к цели за период (если NPC свободен и взялся за дело). Возвращает true, если цель изменилась. */
+  function pursue(npc, g) {
+    const p = npc.personality, cog = p.cognition;
+    const free = freeOf(npc.id);
+    const fresh = !g.progress;
+    const prog = g.progress ??= {stage: 0, done: {}, attempts: {}, asked: {}, effort_h: {}, started_ms: endMs};
+    let changed = fresh;
+    const stages = g.aim.stages;
+    const check = () => {
+      while (prog.stage < stages.length) {
+        const st = stages[prog.stage];
+        st.requires.forEach((q, k) => {
+          const key = `${st.id}:${k}`;
+          if (!prog.done[key] && satisfied(npc, q, key, prog)) { prog.done[key] = {at_ms: endMs}; changed = true; }
+        });
+        if (!st.requires.every((q, k) => prog.done[`${st.id}:${k}`])) return;
+        push({kind: 'goal_stage_done', from: npc.id, goal: g.id, stage: st.id});
+        prog.stage += 1; changed = true;
+      }
+    };
+    check();
+    if (prog.stage >= stages.length) return achieve(npc, g) || changed;
+    if (free < GOAL.MIN_FREE) return changed; // весь период в сцене — заняться своим не мог
+    if (rng() >= (0.35 + 0.5 * cog.diligence) * free * weight) return changed;
+    const st = stages[prog.stage];
+    const k = st.requires.findIndex((q, j) => !prog.done[`${st.id}:${j}`]);
+    const q = st.requires[k], key = `${st.id}:${k}`;
+    const step = (action, result, extra = {}) => { push({kind: 'goal_step', from: npc.id, goal: g.id, stage: st.id, req: q.kind, action, result, ...extra}); changed = true; };
+    const fail = reason => { g.status = 'failed'; g.failed_reason = reason; push({kind: 'goal_failed', from: npc.id, goal: g.id, stage: st.id, reason}); changed = true; };
+    const maxAttempts = 1 + Math.round(3 * (1 - p.plan_flexibility));
+    if (q.kind === 'help') {
+      const helpers = q.any_of ?? [q.who];
+      const usable = helpers.filter(h => C[h] && isAlive(C[h]) && (prog.attempts[`${key}:${h}`] ?? 0) < maxAttempts && !blocked(h, npc.id));
+      if (!usable.length) { fail(`никто не согласился помочь: ${q.label ?? st.label}`); return true; }
+      const h = usable.find(x => prog.asked[`${key}:${x}`] === undefined || endMs - prog.asked[`${key}:${x}`] >= ASK_COOLDOWN_MS);
+      if (!h) return changed; // ждёт, прежде чем просить снова
+      if (C[h].kind === 'player') {
+        if (activeIntentions.some(i => i.npc === npc.id && i.kind === 'contact_player' && i.mode === 'ask_help' && i.goal === g.id) || intentions.some(i => i.npc === npc.id && i.mode === 'ask_help')) return changed;
+        const r = cur(npc.id, h);
+        intentions.push({npc: npc.id, kind: 'contact_player', about: h, priority: g.priority, disclosure: 'message', mode: 'ask_help', goal: g.id,
+          basis: {sympathy: round(r.sympathy, 1), attraction: round(r.attraction, 1), trust: round(r.trust, 1), resentment: round(r.resentment, 1)}});
+        prog.asked[`${key}:${h}`] = endMs; prog.asked_turn_seq = state.turn_seq;
+        prog.attempts[`${key}:${h}`] = (prog.attempts[`${key}:${h}`] ?? 0) + 1;
+        push({kind: 'npc_contacts_player', from: npc.id, to: h, mode: 'ask_help', goal: g.id});
+        step('asks_player', 'asked', {with: h});
+        return true;
+      }
+      if (freeOf(h) < GOAL.MIN_FREE) return changed;
+      const r = cur(h, npc.id);
+      const willing = r.cooperation - 0.5 * r.resentment - 0.25 * r.irritation + 30 * attachment(C[h], npc.id) + 0.2 * r.trust + (rng() - 0.5) * 20;
+      prog.asked[`${key}:${h}`] = endMs;
+      if (willing >= GOAL.WILLING) {
+        prog.done[key] = {at_ms: endMs, by: h};
+        change(npc.id, h, 'sympathy', 2); change(npc.id, h, 'trust', 2);
+        step('asks_help', 'agreed', {with: h});
+      } else {
+        prog.attempts[`${key}:${h}`] = (prog.attempts[`${key}:${h}`] ?? 0) + 1;
+        change(npc.id, h, 'irritation', 2);
+        step('asks_help', 'refused', {with: h});
+      }
+    } else if (q.kind === 'relation') {
+      if (!C[q.who] || !isAlive(C[q.who])) { fail('того, чьё расположение нужно, больше нет'); return true; }
+      if (blocked(q.who, npc.id) || cur(q.who, npc.id).dislike >= 60) { fail(`${nameOf(q.who)} не хочет иметь дела`); return true; }
+      if (C[q.who].kind === 'player' || freeOf(q.who) < GOAL.MIN_FREE) return changed; // чувства игрока не моделируются; занятый недоступен
+      const r = cur(q.who, npc.id);
+      const mood = (r.sympathy - r.dislike - r.resentment) / 100 + (C[q.who].personality.temperament.warmth - 0.5) + (rng() - 0.5) * 0.6;
+      const dim = ['trust', 'sympathy', 'respect', 'cooperation'].includes(q.dim) ? q.dim : 'sympathy'; // влечение намеренно не «добывается»
+      if (mood > -0.2) { change(q.who, npc.id, dim, 3); step('spends_time', 'warmer', {with: q.who}); }
+      else { change(q.who, npc.id, 'irritation', 2); prog.attempts[key] = (prog.attempts[key] ?? 0) + 1; step('spends_time', 'cool', {with: q.who}); }
+      if ((prog.attempts[key] ?? 0) >= 2 * maxAttempts) fail(`не удалось сблизиться с ${nameOf(q.who)}`);
+    } else if (q.kind === 'knowledge') {
+      const tried = prog.attempts[key] ?? 0;
+      if (tried >= 2 + Math.round(3 * cog.diligence)) { fail('никто не знает или не хочет говорить'); return true; }
+      const known = Object.values(C).filter(c => isNpc(c) && isAlive(c) && c.id !== npc.id && c.personality?.cognition
+        && (state.relations[npc.id]?.[c.id] || npc.initial_relations?.[c.id] || attachment(npc, c.id) > 0) && freeOf(c.id) >= GOAL.MIN_FREE
+        && (prog.asked[`${key}:${c.id}`] === undefined || endMs - prog.asked[`${key}:${c.id}`] >= ASK_COOLDOWN_MS))
+        .sort((a, b) => cur(npc.id, b.id).trust - cur(npc.id, a.id).trust || a.id.localeCompare(b.id));
+      const c = known[0];
+      if (!c) return changed;
+      prog.asked[`${key}:${c.id}`] = endMs; prog.attempts[key] = tried + 1;
+      // Ответ — из памяти спрошенного и по его готовности говорить; чужая память спрашивающему не доступна.
+      const withdrawn = mind.retracted(c.id);
+      const m = mind.memoriesOf(c.id).filter(x => !withdrawn.has(x.id) && x.claim.subject === q.about.subject && x.claim.predicate === q.about.predicate && x.reliability >= 0.3)
+        .sort((a, b) => b.reliability - a.reliability)[0];
+      const willing = cur(c.id, npc.id).trust >= 35 && rng() < 1 - 0.6 * c.personality.cognition.discretion;
+      if (m && willing) {
+        hear(mind, {teller: c.id, listener: npc.id, m, trust: cur(npc.id, c.id).trust, circumstances: `${nameOf(c.id)} ответил(а), когда я расспрашивал(а)`});
+        step('asks_around', 'answered', {with: c.id});
+      } else step('asks_around', 'no_answer', {with: c.id});
+    } else if (q.kind === 'effort') {
+      const was = prog.effort_h[key] ?? 0;
+      const add = round(8 * weight * free * (0.4 + 0.6 * cog.diligence), 2);
+      prog.effort_h[key] = round(was + add, 2); changed = true;
+      const quarter = h => Math.floor(4 * Math.min(1, h / q.hours));
+      if (quarter(prog.effort_h[key]) > quarter(was)) step('works', `${25 * quarter(prog.effort_h[key])}%`);
+    } else if (q.kind === 'confirmed') {
+      // Свершившимся факт делает только мир или игра (канон), не желание NPC.
+      if (prog.waiting_on !== key) { prog.waiting_on = key; step('waits', 'needs_confirmation'); }
+    }
+    check();
+    if (g.status === 'active' && prog.stage >= stages.length) achieve(npc, g);
+    return changed;
+  }
+
+  function satisfied(npc, q, key, prog) {
+    switch (q.kind) {
+      case 'relation': return C[q.who] ? cur(q.who, npc.id)[q.dim] >= q.at_least : false;
+      case 'knowledge': {
+        const withdrawn = mind.retracted(npc.id);
+        return mind.memoriesOf(npc.id).some(m => !withdrawn.has(m.id) && m.claim.subject === q.about.subject && m.claim.predicate === q.about.predicate
+          && !m.claim.negated && m.reliability >= GOAL.MIN_KNOWN);
+      }
+      case 'effort': return (prog.effort_h[key] ?? 0) >= q.hours;
+      case 'confirmed': return confirmedFact(state, q.claim);
+      case 'help': {
+        // Помощь игрока — только его поступком в игре (акт help/keep_promise к этому NPC после просьбы).
+        const players = (q.any_of ?? [q.who]).filter(h => C[h]?.kind === 'player');
+        return players.some(h => prog.asked_turn_seq !== undefined && pairHistory(state, npc.id, h).interactions
+          .some(x => x.turn_seq >= prog.asked_turn_seq && x.acts.some(a => a === 'help' || a === 'keep_promise')));
+      }
+      default: return false;
+    }
+  }
+
+  function achieve(npc, g) {
+    if (g.status !== 'active') return false;
+    g.status = 'achieved'; g.achieved_ms = endMs;
+    if (g.aim.outcome) mind.remember(npc.id, {kind: 'observation', claim: g.aim.outcome, source: 'self', reliability: 0.95, circumstances: `добился(лась) своего: ${g.text}`});
+    push({kind: 'goal_achieved', from: npc.id, goal: g.id});
+    return true;
+  }
+
+  const c = {origin: `agenda:p${period}`, tick, period, relation_deltas: Object.values(deltas), social_events: events,
+    intentions: [...mind.intentions, ...intentions], intentions_done: done, decisions_created: [...mind.decisions, ...decisions],
+    cognition: mind.patch(), goals_set: goalsSet};
+  c.hash = hashOf(c);
+  return c;
+}

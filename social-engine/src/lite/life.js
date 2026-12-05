@@ -489,12 +489,16 @@ export function lifePeriod({state, seed, period, weight = 1}) {
    * основания) или прошло CONTACT_COOLDOWN_MS. Иначе это повтор того же самого.
    */
   const freshBasis = (npcId, plId, basis) => {
-    const last = state.intentions.filter(i => i.kind === 'contact_player' && i.npc === npcId && i.about === plId && i.status !== 'active').at(-1);
+    const closed = state.intentions.filter(i => i.kind === 'contact_player' && i.npc === npcId && i.about === plId && i.status !== 'active');
+    const last = closed.at(-1);
     if (!last) return true;
-    const since = last.closed_ms ?? last.created_ms;
-    if (since === undefined || endMs - since >= CONTACT_COOLDOWN_MS) return true;
     if (pairHistory(state, npcId, plId).interactions.some(x => x.turn_seq >= (last.closed_turn_seq ?? state.turn_seq))) return true;
-    return Object.keys(basis).some(k => Math.abs(basis[k] - (last.basis?.[k] ?? 0)) >= 10);
+    if (Object.keys(basis).some(k => Math.abs(basis[k] - (last.basis?.[k] ?? 0)) >= 10)) return true;
+    // Оставленные без ответа обращения подряд: каждое удваивает паузу — человек не пишет без конца в пустоту.
+    let ignored = 0;
+    for (let n = closed.length - 1; n >= 0 && closed[n].status === 'expired'; n--) ignored++;
+    const since = last.closed_ms ?? last.created_ms;
+    return since === undefined || endMs - since >= CONTACT_COOLDOWN_MS * 2 ** ignored;
   };
 
   // ---------- Обращения к игроку: по собственным чувствам и сведениям NPC; шанс — за период, не за вызов ----------

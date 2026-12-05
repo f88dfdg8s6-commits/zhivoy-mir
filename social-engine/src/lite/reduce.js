@@ -34,7 +34,7 @@ export function reduceLite(state, type, p) {
       const list = (state.goals[p.npc] ??= structuredClone(npc.personality.goals).map(g => ({...g, status: 'active'})));
       const i = list.findIndex(g => g.id === p.goal.id);
       const g = {...p.goal, status: 'active', set_by: p.source};
-      if (i >= 0) list[i] = {...list[i], ...g, progress: undefined}; else list.push(g);
+      if (i >= 0) { const {progress, failed_reason, achieved_ms, postponed_by, ...prev} = list[i]; list[i] = {...prev, ...g}; } else list.push(g);
       return true;
     }
     case 'narration_rewritten': {

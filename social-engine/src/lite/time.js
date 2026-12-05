@@ -28,6 +28,7 @@ import {parseStart} from './calendar.js';
 import {PERIOD_HOURS, PERIOD_MS, DAY_PERIODS, lifePeriod, pairKey} from './life.js';
 import {hashOf, round} from '../util.js';
 import {isV34} from './rules.js';
+import {agendaPeriod} from './agenda.js';
 import {reduce} from '../reducer.js';
 
 export const HOUR_MS = 3_600_000;
@@ -68,9 +69,12 @@ export function advanceLite({state, hours, ms, seed, emit}) {
     emit('social_tick', {period: k, consequences: tick});
     const life = lifePeriod({state, seed, period: k, weight});
     emit('life_period', {period: k, life});
+    // v3.4: собственные дела — пересмотр намерений, исполнение, цели-проекты (после встреч этого периода).
+    const agenda = isV34(state) ? agendaPeriod({state, seed, period: k, weight, met: life.life_state.met}) : null;
+    if (agenda) emit('agenda_period', {period: k, agenda});
     const cognition = cognitionTick({state, hours: h, seed: pseed, tick: state.clock.tick_seq});
     emit('cognition_updated', {consequences: cognition, period: k});
-    processed.push({period: k, tick, life, cognition});
+    processed.push({period: k, tick, life, cognition, ...(agenda ? {agenda} : {})});
   }
   if (end > t) emit('clock_advanced', {ms: end - t});
   return processed;

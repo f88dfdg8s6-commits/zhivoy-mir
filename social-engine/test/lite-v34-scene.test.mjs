@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {op, rev, setup} from './helpers.mjs';
 import {advance, importLite, liteNarration, liteScenario, liteSetup, scene} from './lite-helpers.mjs';
-import {sceneStep, turnCap} from '../src/lite/scene.js';
+import {applyScene, sceneStep, turnCap} from '../src/lite/scene.js';
 import {absMs} from '../src/lite/rules.js';
 import {relation} from '../src/social/state.js';
 import {SocialEngine} from '../src/engine.js';
@@ -164,26 +164,30 @@ test('v3.4 сцена: при ожидании не-персонал уходи�
 });
 
 test('v3.4 сцена: смена сцены сбрасывает сводку и отсчёт; дела к игроку возвращают ушедшего, но не по кругу', () => {
-  let returned = 0;
+  // Исполнитель, не повод: намерение к игроку задано (как в проверках исполнителя выше); сцена идёт 24 ч по 30 минут.
+  // Прежний вариант этой проверки ждал намерения от оскорбления и в этом мире не доходил до утверждений ни разу.
+  let back = 0, again = 0;
   for (let k = 0; k < 12; k++) {
     const {ctx, u} = world('ret-' + k, {know: false});
-    const st0 = stateOf(ctx, u);
-    // Намерение Леры к игроку появляется естественно: оскорбление; если в этом мире она не обиделась — пропуск.
-    turn(ctx, u, {turn_id: 'o', player_text: '«Лера, ты жалкая и глупая»', duration_seconds: 5, acts: [{kind: 'insult', target: 'lera', quote: 'ты жалкая и глупая'}]});
-    const has = stateOf(ctx, u).intentions.some(i => i.status === 'active' && i.npc === 'lera' && i.about === 'player');
-    if (!has || !stateOf(ctx, u).scene.present.some(p => p.id === 'lera')) continue;
-    advance(ctx, u, 12);
-    const st = stateOf(ctx, u);
-    const back = st.departures.filter(d => d.npc === 'lera' && d.status === 'returned' && d.returned.via === 'scene_initiative');
-    assert.ok(back.length <= 1, 'возвращается не больше одного раза за сцену');
-    returned += back.length;
-    void st0;
+    const st = withIntention(ctx, u, {npc: 'lera', kind: 'contact_player', about: 'player', disclosure: 'message', mode: 'confront'});
+    let t = absMs(st), returns = 0, leaves = 0;
+    for (let j = 0; j < 48; j++) {
+      t += 30 * 60_000;
+      const s = sceneStep({state: st, seed: 'seed-' + k, toMs: t, mode: 'wait'});
+      returns += s.effects.actions.filter(a => a.kind === 'return_scene' && a.npc === 'lera').length;
+      leaves += s.effects.actions.filter(a => a.kind === 'leave_scene' && a.npc === 'lera').length;
+      applyScene(st, s);
+    }
+    assert.ok(returns <= 1, `возвращается не больше одного раза за сцену: ${returns}`);
+    back += returns; if (leaves > 1) again++;
+    ctx.engine.close();
   }
+  assert.ok(back >= 6, `с делом к игроку ушедшая обычно возвращается: ${back}/12`);
+  assert.ok(again >= 3, `проверка значима: вернувшаяся снова уходила (${again}/12)`);
   const {ctx, u} = world('reset', {know: false});
   advance(ctx, u, 8);
   scene(ctx, u, sc0.scenes.road);
   assert.deepEqual(stateOf(ctx, u).scene_life.recap, [], 'сводка прежней сцены к новой не относится');
-  void returned;
 });
 
 test('v3.4 сцена: ожидание сутками одним шагом, по часу и по 5 минут — то же смысловое состояние', () => {

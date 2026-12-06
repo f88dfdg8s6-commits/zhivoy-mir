@@ -10,6 +10,8 @@ import {liteScenario, liteSetup} from './lite-helpers.mjs';
 const NARRATOR_V33 = ['list_universes', 'set_scene', 'get_turn_context', 'submit_action', 'revise_interpretation', 'submit_narration', 'commit_turn',
   'advance_time', 'get_character', 'get_turn', 'get_violations', 'get_active_rules', 'list_rules', 'get_rule', 'get_constitution',
   'get_constitution_coverage', 'get_constitution_history', 'record_canon', 'get_canon', 'get_game_brief', 'rewrite_narration', 'mark_contact'];
+// Создание игр из чата (v3.4, пользовательское управление вселенными): ровно эти три сверх прежних 22.
+const NARRATOR_NEW = ['create_universe', 'import_universe', 'introduce_character'];
 const REQUIRED_V33 = {submit_action: ['acts', 'actor_id', 'expected_revision', 'operation_id', 'player_text', 'turn_id', 'universe_id'],
   submit_narration: ['expected_revision', 'narration', 'operation_id', 'reaction_spans', 'turn_id', 'universe_id'],
   advance_time: ['expected_revision', 'hours', 'operation_id', 'universe_id'], get_turn_context: ['universe_id']};
@@ -30,11 +32,12 @@ const call = async (base, token, name, args) => {
   return r.structuredContent;
 };
 
-test('v3.4 MCP: те же 22 инструмента рассказчика и их обязательные параметры; перевод правил — только у владельца', async () => {
+test('v3.4 MCP: прежние 22 инструмента рассказчика с теми же обязательными параметрами и три для создания игр; перевод правил — только у владельца', async () => {
   const ctx = liteSetup();
   await withServer(ctx, async base => {
     const tools = (await rpc(base, ctx.tokens.narrator, 'tools/list')).tools;
-    assert.deepEqual(tools.map(t => t.name).sort(), [...NARRATOR_V33].sort());
+    assert.deepEqual(tools.map(t => t.name).sort(), [...NARRATOR_V33, ...NARRATOR_NEW].sort());
+    for (const t of ['upsert_character', 'set_character_status', 'get_cognition', 'get_history', 'upgrade_rules', 'world_observation', 'amend_canon']) assert.ok(!tools.some(x => x.name === t), t);
     for (const [name, req] of Object.entries(REQUIRED_V33)) assert.deepEqual([...tools.find(t => t.name === name).inputSchema.required].sort(), [...req].sort(), name);
     assert.ok((await rpc(base, ctx.tokens.owner, 'tools/list')).tools.some(t => t.name === 'upgrade_rules'));
     const init = await rpc(base, ctx.tokens.narrator, 'initialize', {protocolVersion: '2025-06-18'});

@@ -10,7 +10,7 @@ import {fallbackNarration} from './turn/fallback.js';
 import {resolveTurn, validateActs} from './social/resolve.js';
 import {advanceTime} from './social/tick.js';
 import {activeDecisions, isNpc, relation} from './social/state.js';
-import {validateCharacter} from './model/character.js';
+import {aimProblems, validateCharacter} from './model/character.js';
 import {ACT_KINDS} from './model/acts.js';
 import {arr, bool, check, id, int, num, obj, oneOf, str} from './schema.js';
 import {EngineError, deepFreeze, detached, fail, hashOf, normalizeText, nowIso, seededRandom} from './util.js';
@@ -55,9 +55,12 @@ const portraitOf = c => {
 
 export const ROLES = ['owner', 'narrator', 'controller', 'player', 'server', 'author'];
 export const CAPS = deepFreeze({
-  owner: ['world.manage', 'read.hidden', 'universe.create', 'universe.manage', 'character.manage', 'rules.manage', 'rules.read', 'turn.submit', 'turn.interpret',
+  owner: ['world.manage', 'read.hidden', 'universe.create', 'universe.manage', 'character.manage', 'character.introduce', 'rules.manage', 'rules.read', 'turn.submit', 'turn.interpret',
     'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.review', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify', 'canon.amend'],
-  narrator: ['rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'scene.set', 'time.advance', 'read.full', 'read.public'],
+  // Рассказчик создаёт новые вселенные Lite (universe.create) и вводит в игру новых NPC (character.introduce).
+  // Скрытого слоя (read.hidden), правки существующих персонажей (character.manage) и управления вселенной у него нет.
+  narrator: ['rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'scene.set', 'time.advance', 'read.full', 'read.public',
+    'universe.create', 'character.introduce'],
   controller: ['read.hidden', 'rules.read', 'turn.review', 'read.full', 'read.public', 'integrity.verify'],
   player: ['rules.read', 'turn.submit', 'turn.withdraw', 'read.public'],
   server: ['world.manage', 'rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify'],
@@ -92,6 +95,8 @@ export const TOOLS = [
     'Создать вселенную. strict — повествование публикуется только после проверки независимым контролёром через шлюз. profile=lite — «Живой мир Lite» (конституция, календарь, оформление ответа); sandbox — изолированная тестовая вселенная.'],
   ['upsert_character', 'character.manage', obj({...op, ...uni, ...rev, character: characterSchema}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
     'Создать или изменить персонажа. Для NPC обязательна полная индивидуальная личность.'],
+  ['introduce_character', 'character.introduce', obj({...op, ...uni, ...rev, character: characterSchema}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
+    'Lite: ввести в игру нового NPC, появившегося по ходу истории. Только новый id и только NPC с полной личностью (характер, ценности, цели, отношения к уже известным). Существующих персонажей так изменить нельзя. Новый NPC ничего не знает о прошлом мира: узнаёт только в игре. Чтобы он оказался в сцене — затем set_scene.'],
   ['set_character_status', 'character.manage', obj({...op, ...uni, ...rev, character_id: id, status: oneOf(['alive', 'unconscious', 'dead']), reason: str(1000, 1)},
     ['operation_id', 'universe_id', 'expected_revision', 'character_id', 'status', 'reason']), true, 'Изменить статус персонажа (только владелец или доверенный сервер мира).'],
   ['set_scene', 'scene.set', obj({...op, ...uni, ...rev, scene: sceneSchema, returns: arr(obj({id, reason: str(500, 1)}, ['id', 'reason']), 50)}, ['operation_id', 'universe_id', 'expected_revision', 'scene']), true,
@@ -150,6 +155,9 @@ export const TOOLS = [
 ].map(([name, cap, schema, write, description]) => deepFreeze({name, cap, schema, write, description}));
 Object.freeze(TOOLS);
 const TOOL_MAP = new Map(TOOLS.map(t => [t.name, t]));
+
+/** Названия игр сравниваются без учёта регистра, ё/е, кавычек и лишних пробелов. */
+const sameTitle = (a, b) => { const n = x => String(x).toLowerCase().replace(/ё/g, 'е').replace(/[«»"'„“”]/g, '').replace(/\s+/g, ' ').trim(); return n(a) === n(b); };
 
 export class SocialEngine {
   constructor({store}) {
@@ -255,12 +263,23 @@ export class SocialEngine {
   // ---------- Вселенные и персонажи ----------
   t_list_universes(principal) {
     return {universes: this.store.universeIds().filter(u => this.canSee(principal, u))
-      .map(id => { const u = this.store.universe(id); return {id, title: u.state.title, mode: u.state.mode, revision: u.revision,
-        ...(u.state.profile ? {profile: u.state.profile, sandbox: !!u.state.sandbox} : {})}; })};
+      .map(id => { const u = this.store.universe(id), s = u.state; return {id, title: s.title, mode: s.mode, revision: u.revision,
+        ...(s.profile ? {profile: s.profile, sandbox: !!s.sandbox} : {}),
+        // Lite: чтобы выбрать игру в новом чате — жанр, правила, игровая дата, место и число сыгранных ходов.
+        ...(this.isLite(s) ? {genre: s.genre, rules: s.rules ?? 'lite-3.3', game_time: (({date, time}) => `${date}, ${time}`)(gameTime(s)),
+          location: s.scene?.location ?? null, turns: s.turn_order.filter(t => s.turns[t].status === 'committed').length} : {})}; })};
   }
   t_create_universe(principal, input) {
-    if (this.store.universe(input.universe_id)) fail('UNIVERSE_EXISTS', 'Вселенная с таким id уже существует.');
-    const lite = input.profile === 'lite';
+    if (this.store.universe(input.universe_id)) fail('UNIVERSE_EXISTS', 'Вселенная с таким id уже существует: она не перезаписывается. Выберите другой universe_id.');
+    // Создание из чата (рассказчик): только «Живой мир Lite» и без совпадения названия с уже доступной игрой.
+    const chat = !CAPS[principal.role].includes('universe.manage');
+    if (chat && input.profile && input.profile !== 'lite') this.deny(principal, 'create_universe', 'рассказчик создаёт только вселенные «Живой мир Lite»');
+    if (chat) {
+      const same = this.store.universeIds().filter(u => this.canSee(principal, u)).map(u => ({id: u, title: this.store.universe(u).state.title}))
+        .filter(x => sameTitle(x.title, input.title));
+      if (same.length) fail('TITLE_EXISTS', `Игра с названием «${input.title}» уже есть. Продолжите её или выберите другое название.`, {details: {existing: same}});
+    }
+    const lite = input.profile === 'lite' || (chat && !input.profile);
     const sandbox = principal.universes === 'sandbox' || !!input.sandbox;
     if (principal.universes === 'sandbox' && input.sandbox === false) this.deny(principal, 'create_universe', 'тестовый токен создаёт только изолированные вселенные');
     if (!lite && (input.calendar || input.genre)) fail('INVALID_INPUT', 'calendar и genre относятся к профилю lite.');
@@ -285,6 +304,21 @@ export class SocialEngine {
       emit('character_upserted', {character: c});
       return {character_id: c.id};
     });
+  }
+  t_introduce_character(principal, input) {
+    const c = input.character;
+    const s = this.store.universe(input.universe_id).state;
+    if (!this.isLite(s)) fail('INVALID_INPUT', 'introduce_character — для вселенных «Живой мир Lite».');
+    if (s.characters[c.id]) this.deny(principal, 'introduce_character', `персонаж ${c.id} уже есть; существующих персонажей так изменить нельзя`, input.universe_id);
+    if (c.kind !== 'npc') fail('INVALID_INPUT', 'Вводится только NPC: персонаж игрока задаётся при создании вселенной.');
+    const known = id => !!s.characters[id] || id === c.id;
+    const problems = [
+      ...Object.keys(c.relations ?? {}).filter(x => !known(x)).map(x => `отношения к неизвестному персонажу ${x}`),
+      ...(c.personality?.attachments ?? []).filter(a => !known(a.to)).map(a => `привязанность к неизвестному персонажу ${a.to}`),
+      ...(c.personality?.goals ?? []).flatMap(g => g.aim ? aimProblems(g.aim, new Set([...Object.keys(s.characters), c.id])).map(x => `цель ${g.id}: ${x}`) : [])];
+    if (problems.length) fail('INVALID_INPUT', `Новый NPC задан не полностью: ${problems.join('; ')}.`, {details: {problems}});
+    const res = this.t_upsert_character(principal, input);
+    return {...res, introduced: true};
   }
   t_set_character_status(principal, input) {
     return this.mutate(principal, input, (state, emit) => {

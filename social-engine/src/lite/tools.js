@@ -1,7 +1,7 @@
 // Инструменты конституции и режима «Живой мир Lite». Подключаются к фасаду SocialEngine (src/engine.js).
 // Физический мир не моделируется: поездки и обстановку описывает рассказчик, время — advance_time,
 // доступность мест, присутствие свидетелей и улики задаёт доверенный слой мира (сцена и инструменты владельца).
-import {arr, bool, id, int, obj, oneOf, str} from '../schema.js';
+import {arr, bool, id, int, num, obj, oneOf, str} from '../schema.js';
 import {fail, hashOf, normalizeText} from '../util.js';
 import {aimProblems, aimSchema, characterSchema, validateCharacter} from '../model/character.js';
 import {propositionSchema} from '../cognition/props.js';
@@ -17,6 +17,9 @@ const rev = {expected_revision: int(0, 1e9)};
 // v3.4: proposition — формальная запись установленного факта (подтверждает этапы целей NPC); только для kind=fact.
 const canonEntry = obj({id, text: str(2000, 1), kind: oneOf(['fact', 'assumption', 'unknown']), holder: id, about: arr(id, 20), proposition: propositionSchema}, ['id', 'text', 'kind']);
 // v3.4: цель NPC, установленная в игре (он сам сказал, чего хочет), — с формальным проектом.
+// Начальные знания NPC при импорте: что конкретный NPC знает к началу истории. Становится его собственной памятью
+// (тем же путём, что наблюдение мира); другим NPC и рассказчику в игре не раскрывается.
+const knowledgeSpec = obj({npc: id, proposition: propositionSchema, circumstances: str(1000), reliability: num(0.05, 0.98)}, ['npc', 'proposition']);
 const goalSpec = obj({npc: id, id, text: str(300, 1), priority: int(1, 5), aim: aimSchema}, ['npc', 'id', 'text', 'priority', 'aim']);
 
 export function liteToolDefs({sceneSchema}) {
@@ -32,9 +35,9 @@ export function liteToolDefs({sceneSchema}) {
       'Только автор: предложить новую редакцию конституции (полный текст). Не действует до утверждения.'],
     ['approve_constitution', 'constitution.amend', obj({...op, version: int(1, 1e6), hash: str(64, 64)}, ['operation_id', 'version', 'hash']), true,
       'Только автор: утвердить предложенную редакцию по хешу. Правила владельцев, противоречащие ей, приостанавливаются с указанием статьи.'],
-    ['import_universe', 'universe.create', obj({...op, universe: universeSpec, characters: arr(characterSchema, 200, 1), canon: arr(canonEntry, 2000), scene: sceneSchema},
-      ['operation_id', 'universe', 'characters']), true,
-      'Владелец: создать вселенную «Живой мир Lite» из исходного канона, персонажей и накопленных отношений. Ничего не достраивается: при неполных данных импорт отклоняется целиком со списком недостающего.'],
+    ['import_universe', 'universe.create', obj({...op, universe: universeSpec, characters: arr(characterSchema, 200, 1), canon: arr(canonEntry, 2000), scene: sceneSchema,
+      knowledge: arr(knowledgeSpec, 2000)}, ['operation_id', 'universe', 'characters']), true,
+      'Создать новую отдельную игру «Живой мир Lite» целиком: universe (universe_id — новый, title — название, calendar.start — игровые дата и время ГГГГ-ММ-ДДTЧЧ:ММ, genre; rules по умолчанию lite-3.4), characters (персонаж игрока и NPC: биография, полная личность, цели, отношения), canon (стартовые обстоятельства), knowledge (что конкретный NPC знает к началу), scene (начальная сцена с местом). Ничего не достраивается: при неполных данных импорт отклоняется целиком со списком недостающего. Существующая вселенная не перезаписывается; рассказчику — без совпадения названия с уже доступной игрой. Повтор с тем же operation_id не создаёт второй мир.'],
     ['record_canon', 'turn.narrate', obj({...op, ...uni, ...rev, entry: canonEntry, turn_id: id, quote: str(2000, 1), goal: goalSpec}, ['operation_id', 'universe_id', 'expected_revision', 'entry', 'turn_id', 'quote']), true,
       'Рассказчик: занести в канон то, что установлено сохранённым ходом (цитата из его текста обязательна). Существующие записи рассказчик не меняет. v3.4: entry.proposition — формальная запись факта; goal — цель NPC, которую он сам высказал в этом ходе, с проектом aim (этапы и требования: help, relation, knowledge, effort, confirmed).'],
     ['amend_canon', 'canon.amend', obj({...op, ...uni, ...rev, entry_id: id, text: str(2000, 1), kind: oneOf(['fact', 'assumption', 'unknown']), reason: str(2000, 1)},
@@ -157,6 +160,11 @@ export const liteHandlers = {
     }
     if (input.scene) for (const p of input.scene.present) if (!ids.has(p.id)) problems.push(`сцена: неизвестный персонаж ${p.id}`);
     if (input.scene && !input.scene.location) problems.push('сцена: нужно место (location)');
+    for (const [j, k] of (input.knowledge ?? []).entries()) {
+      const c = input.characters.find(x => x.id === k.npc);
+      if (!c) problems.push(`знание ${j + 1}: неизвестный персонаж ${k.npc}`);
+      else if (c.kind !== 'npc') problems.push(`знание ${j + 1}: ${k.npc} — не NPC (знания игрока не моделируются)`);
+    }
     if (problems.length) fail('IMPORT_INCOMPLETE', 'Импорт отклонён целиком: исправьте исходные данные. Отсутствующие сведения не придумываются.', {details: {problems}});
     const created = this.t_create_universe(principal, {universe_id: spec.universe_id, title: spec.title, mode: spec.mode ?? 'standard', profile: 'lite',
       calendar: spec.calendar, ...(spec.sandbox !== undefined ? {sandbox: spec.sandbox} : {}), genre: spec.genre ?? '', ...(spec.rules ? {rules: spec.rules} : {})});
@@ -167,8 +175,12 @@ export const liteHandlers = {
       for (const e of input.canon) emit('canon_recorded', {entry: {...e, about: e.about ?? []}, source: {type: 'import', by: principal.id}});
       return {};
     });
+    for (const k of input.knowledge ?? []) this.t_world_observation(principal, {universe_id: u, expected_revision: r(), npc_ids: [k.npc], proposition: k.proposition,
+      circumstances: k.circumstances ?? 'знал(а) до начала истории', ...(k.reliability !== undefined ? {reliability: k.reliability} : {})});
     if (input.scene) this.t_set_scene(principal, {universe_id: u, expected_revision: r(), scene: input.scene});
-    return {universe_id: u, revision: r(), characters: input.characters.length, canon: input.canon?.length ?? 0, sandbox: !!this.store.universe(u).state.sandbox, created_revision: created.revision};
+    const st = this.store.universe(u).state;
+    return {universe_id: u, title: st.title, rules: st.rules ?? 'lite-3.3', revision: r(), characters: input.characters.length, canon: input.canon?.length ?? 0,
+      knowledge: input.knowledge?.length ?? 0, sandbox: !!st.sandbox, created_revision: created.revision};
   },
 
   t_record_canon(principal, input) {

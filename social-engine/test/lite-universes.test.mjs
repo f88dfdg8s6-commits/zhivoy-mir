@@ -202,33 +202,35 @@ test('чат: новое РП → игра с сохранением ходов 
   } finally { await h?.close(); engine.close(); }
 });
 
-test('чат: повтор создания с тем же operation_id после перезапуска сервера возвращает тот же мир', async () => {
+test('чат: повтор создания с тем же operation_id после перезапуска сервера возвращает тот же мир', async t => {
   const path = tempDb();
-  let engine = SocialEngine.open(path, {secret: SECRET});
+  let engine = SocialEngine.open(path, {secret: SECRET}), h = null;
+  t.after(async () => { await h?.close(); engine.close(); });
   const author = engine.createPrincipal({id: 'author', role: 'author', universes: '*'});
   adopt({author: (t, i) => engine.call(engine.authenticate(author), t, i)});
   const N = engine.createPrincipal({id: 'gateway-narrator', role: 'narrator', universes: []});
-  let h = await serve(engine);
+  h = await serve(engine);
   const req = {operation_id: 'chat-create-1', ...gameA('retry-rp')};
   const first = await h.call(N, 'import_universe', req);
-  await h.close(); engine.close();
+  await h.close(); h = null; engine.close();
   engine = SocialEngine.open(path, {secret: SECRET});
   h = await serve(engine);
   const second = await h.call(N, 'import_universe', req);
   assert.equal(second.replayed, true);
   assert.equal(second.universe_id, first.universe_id);
   assert.deepEqual((await h.call(N, 'list_universes', {})).universes.map(x => x.id), ['retry-rp']);
-  await h.close(); engine.close();
 });
 
-test('чат: create_universe рассказчиком — Lite по умолчанию и lite-3.4; тестовый токен создаёт только изолированные', async () => {
+test('чат: create_universe рассказчиком — Lite по умолчанию и lite-3.4; тестовый токен создаёт только изолированные', async t => {
   const path = tempDb();
   const engine = SocialEngine.open(path, {secret: SECRET});
+  let h = null;
+  t.after(async () => { await h?.close(); engine.close(); });
   const author = engine.createPrincipal({id: 'author', role: 'author', universes: '*'});
   adopt({author: (t, i) => engine.call(engine.authenticate(author), t, i)});
   const N = engine.createPrincipal({id: 'n', role: 'narrator', universes: []});
   const S = engine.createPrincipal({id: 's', role: 'narrator', universes: 'sandbox'});
-  const h = await serve(engine);
+  h = await serve(engine);
   await h.call(N, 'create_universe', {operation_id: op(), universe_id: 'bare', title: 'Пустая', mode: 'standard', calendar: {start: '2030-05-01T09:00'}, genre: 'фантастика'});
   const st = engine.store.universe('bare').state;
   assert.equal(st.profile, 'lite'); assert.equal(st.rules, 'lite-3.4'); assert.ok(!st.sandbox);
@@ -241,5 +243,4 @@ test('чат: create_universe рассказчиком — Lite по умолч�
     knowledge: [{npc: 'nobody', proposition: WAREHOUSE}, {npc: 'player', proposition: WAREHOUSE}]}), 'IMPORT_INCOMPLETE');
   assert.equal(bad.details.problems.length, 2);
   assert.ok(!engine.store.universe('broken'));
-  await h.close(); engine.close();
 });

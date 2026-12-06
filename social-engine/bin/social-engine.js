@@ -65,7 +65,8 @@ switch (cmd) {
   case 'token': {
     if (!ROLES.includes(args.role)) die(`--role: ${ROLES.join(', ')}`);
     // --sandbox: токен только для изолированных тестовых вселенных (основные ему недоступны).
-    const universes = args.sandbox ? 'sandbox' : args.universes && args.universes !== '*' ? String(args.universes).split(',') : '*';
+    // --universes none: пустой список — токен видит только вселенные, которые создаст сам (рассказчик из чата).
+    const universes = args.sandbox ? 'sandbox' : args.universes === 'none' ? [] : args.universes && args.universes !== '*' ? String(args.universes).split(',') : '*';
     const t = engine.createPrincipal({id: args.id ?? `${args.role}-${Date.now().toString(36)}`, role: args.role, universes, character_id: args.character ?? null});
     out({role: args.role, universes, character_id: args.character ?? null, token: t});
     break;

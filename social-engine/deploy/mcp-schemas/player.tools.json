@@ -1,0 +1,665 @@
+{
+  "server": {
+    "name": "social-engine",
+    "version": "0.1.0"
+  },
+  "role": "player",
+  "capabilities": [
+    "rules.read",
+    "turn.submit",
+    "turn.withdraw",
+    "read.public"
+  ],
+  "tool_count": 14,
+  "tools": [
+    {
+      "name": "list_universes",
+      "description": "Список доступных вселенных.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_turn_context",
+      "description": "Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC. Lite: по умолчанию компактно (detail=compact) — память NPC только помнящаяся и значимая, портрет вместо числовой личности, конституция — уровни статей (полный текст — get_constitution, полная карточка — get_character); detail=full — всё целиком.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "compact",
+              "full"
+            ]
+          }
+        },
+        "required": [
+          "universe_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "submit_action",
+      "description": "Записать исходный текст действия дословно и его интерпретацию. Каждый акт ссылается на дословный фрагмент текста. Мысли, личные заметки, непроизнесённое — в unspoken (дословные фрагменты): они не становятся речью и никому не слышны; цитаты скрытых фактов (covert) тоже не считаются речью. Тихая речь — volume (whisper|quiet) у акта или факта said с адресатом. В обычном режиме сервер сразу рассчитывает и запечатывает реакции NPC. Lite: duration_seconds (обязательно, 0 — мгновенно) — сколько игрового времени занимает ход; время прибавляется атомарно при сохранении хода и только один раз.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "turn_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "actor_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "player_text": {
+            "type": "string",
+            "maxLength": 100000,
+            "minLength": 1
+          },
+          "acts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "greet",
+                    "small_talk",
+                    "request",
+                    "ask_personal",
+                    "compliment",
+                    "praise_public",
+                    "joke",
+                    "flirt",
+                    "tease",
+                    "mock",
+                    "provoke",
+                    "insult",
+                    "challenge",
+                    "threaten",
+                    "invade_space",
+                    "touch_unwanted",
+                    "block_path",
+                    "shove",
+                    "strike",
+                    "spit",
+                    "break_promise",
+                    "betray",
+                    "lie_exposed",
+                    "reveal_secret",
+                    "help",
+                    "gift",
+                    "promise",
+                    "keep_promise",
+                    "defend",
+                    "apology",
+                    "make_amends",
+                    "persuade",
+                    "leave",
+                    "ignore"
+                  ]
+                },
+                "target": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "quote": {
+                  "type": "string",
+                  "maxLength": 5000,
+                  "minLength": 1
+                },
+                "check_success": {
+                  "type": "boolean"
+                },
+                "volume": {
+                  "type": "string",
+                  "enum": [
+                    "whisper",
+                    "quiet",
+                    "normal",
+                    "loud"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "target",
+                "quote"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 30,
+            "minItems": 0
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "mode": {
+                  "type": "string",
+                  "enum": [
+                    "said",
+                    "visible",
+                    "covert"
+                  ]
+                },
+                "quote": {
+                  "type": "string",
+                  "maxLength": 5000,
+                  "minLength": 1
+                },
+                "proposition": {
+                  "type": "object",
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^([A-Za-z0-9_.:-]+|\\?)$"
+                    },
+                    "predicate": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40,
+                      "pattern": "^[a-z_]+$"
+                    },
+                    "value": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "minLength": 1
+                    },
+                    "slot": {
+                      "type": "string",
+                      "maxLength": 60,
+                      "minLength": 1
+                    },
+                    "negated": {
+                      "type": "boolean"
+                    },
+                    "place": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "minLength": 1
+                    },
+                    "severity": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 5
+                    },
+                    "concerns": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "maxItems": 10,
+                      "minItems": 0
+                    }
+                  },
+                  "required": [
+                    "subject",
+                    "predicate",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                "traces": {
+                  "type": "object",
+                  "properties": {
+                    "strength": {
+                      "type": "number",
+                      "minimum": 0.05,
+                      "maximum": 0.9
+                    },
+                    "difficulty": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "description": {
+                      "type": "string",
+                      "maxLength": 1000,
+                      "minLength": 0
+                    }
+                  },
+                  "required": [
+                    "strength",
+                    "difficulty"
+                  ],
+                  "additionalProperties": false
+                },
+                "to": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "volume": {
+                  "type": "string",
+                  "enum": [
+                    "whisper",
+                    "quiet",
+                    "normal",
+                    "loud"
+                  ]
+                }
+              },
+              "required": [
+                "mode",
+                "quote",
+                "proposition"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 30,
+            "minItems": 0
+          },
+          "extra_speech": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 20000,
+              "minLength": 1
+            },
+            "maxItems": 50,
+            "minItems": 0
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400
+          },
+          "unspoken": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 20000,
+              "minLength": 1
+            },
+            "maxItems": 50,
+            "minItems": 0
+          }
+        },
+        "required": [
+          "operation_id",
+          "universe_id",
+          "expected_revision",
+          "turn_id",
+          "actor_id",
+          "player_text",
+          "acts"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "withdraw_action",
+      "description": "Отозвать ещё не рассчитанное действие. После расчёта реакций отзыв невозможен.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "turn_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "operation_id",
+          "universe_id",
+          "expected_revision",
+          "turn_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_character",
+      "description": "Карточка персонажа в объёме, разрешённом роли.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "character_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "universe_id",
+          "character_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_turn",
+      "description": "Запись хода: стадии, проверки, итог.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "turn_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "universe_id",
+          "turn_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_active_rules",
+      "description": "Актуальный набор действующих правил вселенной с категориями проверки.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "universe_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_rules",
+      "description": "Реестр правил.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "type": "string",
+            "maxLength": 120,
+            "pattern": "^(global|universe:[A-Za-z0-9_.:-]+)$"
+          },
+          "include_inactive": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_rule",
+      "description": "Оригинальный текст, версии и история правила.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "rule_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "rule_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_constitution",
+      "description": "Конституция «Живого мира»: полный авторский текст статей, версия, хеш и честный уровень исполнения каждой статьи. Вызывайте в начале каждого нового чата.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "maxLength": 8,
+            "minLength": 2
+          },
+          "include_text": {
+            "type": "boolean"
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_constitution_coverage",
+      "description": "По каждой статье: исполняющий компонент, что обеспечивает код, что проверяет контролёр, что остаётся рассказчику, тесты, мутанты, ограничения, статус.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "article_id": {
+            "type": "string",
+            "maxLength": 8,
+            "minLength": 2
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_constitution_history",
+      "description": "Версии конституции и подписанный журнал поправок.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_canon",
+      "description": "Установленный канон: факты, предположения персонажей (с указанием чьи) и явно неизвестное.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "about": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
+          }
+        },
+        "required": [
+          "universe_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_game_brief",
+      "description": "Возобновление игры в новом чате: название, конституция (уровни исполнения), дата, время, место, сцена, последние ходы, канон, входящие обращения NPC.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "universe_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    }
+  ]
+}

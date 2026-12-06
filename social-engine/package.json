@@ -10,6 +10,7 @@
     "test": "SOCIAL_LITE_RULES=lite-3.3 node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
     "test:cross-v34": "SOCIAL_LITE_RULES=lite-3.4 node --disable-warning=ExperimentalWarning --test test/*.test.mjs",
     "mutation": "node --disable-warning=ExperimentalWarning mutation/run.mjs",
+    "schemas": "node --disable-warning=ExperimentalWarning deploy/mcp-schemas/export.mjs",
     "demo:persistence": "node --disable-warning=ExperimentalWarning demo/persistence.mjs",
     "serve": "node --disable-warning=ExperimentalWarning bin/social-engine.js serve",
     "cli": "node --disable-warning=ExperimentalWarning bin/social-engine.js"

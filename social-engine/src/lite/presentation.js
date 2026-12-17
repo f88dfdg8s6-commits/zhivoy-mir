@@ -12,6 +12,21 @@ const DIALOGUE = /^—\s?\S/u;
 const WRONG_DASH = /^[-–]\s+\S/u;
 const ITALIC = /^\*(?!\*)[^\n]*[^*\s]\*[.,!?…»"]*\s*$|^_[^_\n].*_\s*$/u;
 const LIST_ITEM = /^\s*(?:\d{1,2}[.)]|[•●▪◦])\s+\S/u;
+const RANGE = /\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*[-–—]\s*([01]?\d|2[0-3])[:.]([0-5]\d)\b/;
+const MARK = /(?<![\d:.])([01]?\d|2[0-3]):([0-5]\d)(?![\d:])/g;
+const MIN = 60_000, DAY_MIN = 1440;
+export const RANGE_START_TOLERANCE = 15; // минут: начало диапазона и нижняя граница текущего отрезка (правка А7)
+export const RETRO_BACKING_MS = 30 * MIN; // подтверждение воспоминания журналом: ±30 мин
+const dayMinute = ms => ((Math.floor(ms / MIN) % DAY_MIN) + DAY_MIN) % DAY_MIN;
+const circ = (a, b) => Math.min(Math.abs(a - b), DAY_MIN - Math.abs(a - b));
+const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+/** Последний момент не позже limit, когда на часах minute (минута суток). */
+function latestAt(minute, limit) {
+  const day = Math.floor(Math.floor(limit / MIN) / DAY_MIN);
+  let t = (day * DAY_MIN + minute) * MIN;
+  if (t > limit) t -= DAY_MIN * MIN;
+  return t;
+}
 const strip = t => normalizeText(t).replace(/"/g, '').replace(/\s+/g, ' ').trim();
 const letters = t => normalizeText(t).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
@@ -31,7 +46,12 @@ function articleQuotes(constitution, n) {
  * Проверка формы ответа. Возвращает нарушения со ссылкой на статью.
  * recent — тексты последних сохранённых ответов (для повторяющихся шаблонов, статьи 5 и 24).
  */
-export function checkPresentation({narration, state, turn, constitution, recent = []}) {
+/**
+ * v3.5 (правка А7): timeline — {now_ms, previous_end_ms, backed(ms)} — абсолютные моменты игрового времени.
+ * Задаётся только для lite-3.5: тогда в заголовке допустим диапазон «окончание прошлого хода – сейчас», а отметки
+ * ЧЧ:ММ в описаниях раньше прошлого хода должны подтверждаться журналом (backed). Без timeline — проверка прежняя.
+ */
+export function checkPresentation({narration, state, turn, constitution, recent = [], timeline = null}) {
   const out = [];
   const v = (article, invariant, fragment, reason) => out.push({article, invariant, rule_id: `constitution:${article}`, fragment: String(fragment ?? '').slice(0, 200), reason, checked_by: 'code'});
   const all = narration.replace(/\r\n/g, '\n').split('\n');
@@ -53,11 +73,31 @@ export function checkPresentation({narration, state, turn, constitution, recent 
     const loc = state.scene.location;
     if (loc && !letters(stamp).includes(letters(loc))) v('K25', 'stamp_place', stamp, `место должно совпадать с текущей сценой: «${loc}»`);
     const hm = stamp.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
-    if (hm) {
+    const range = timeline ? stamp.match(RANGE) : null;
+    if (range) {
+      const [from, to] = [+range[1] * 60 + +range[2], +range[3] * 60 + +range[4]];
+      const prev = timeline.previous_end_ms === null ? null : dayMinute(timeline.previous_end_ms);
+      if (prev === null) v('K25', 'stamp_time', stamp, 'диапазон времени в заголовке — только после сохранённого хода; укажите текущее время ' + g.time);
+      else if (circ(from, prev) > RANGE_START_TOLERANCE) v('K25', 'stamp_time', stamp, `начало диапазона ${range[1]}:${range[2]} должно совпадать с окончанием прошлого хода (${hhmm(prev)})`);
+      if (circ(to, g.minutes) > 90) v('K25', 'stamp_time', stamp, `конец диапазона ${range[3]}:${range[4]} расходится с игровым ${g.time} больше чем на полтора часа; продвигайте время через advance_time`);
+    } else if (hm) {
       const shown = +hm[1] * 60 + +hm[2];
       const diff = Math.min(Math.abs(shown - g.minutes), 1440 - Math.abs(shown - g.minutes));
       if (diff > 90) v('K25', 'stamp_time', stamp, `время ${hm[0]} расходится с игровым ${g.time} больше чем на полтора часа; продвигайте время через advance_time`);
     } else if (!timeOfDayMatches(stamp, g.part)) v('K25', 'stamp_time', stamp, `нет времени: укажите ${g.time} или приблизительно (${g.part})`);
+  }
+
+  // Статья 25 (v3.5, правка А7): отметки ЧЧ:ММ в описаниях раньше прошлого хода — только подтверждённые журналом.
+  if (timeline) for (const l of lines.slice(2)) {
+    const t = l.text.trim();
+    if (SPEAKER.test(t) || DIALOGUE.test(t) || WRONG_DASH.test(t)) continue; // реплики называют и будущее время (планы, встречи) — их смысл проверяет контролёр
+    for (const m of t.matchAll(MARK)) {
+      const minute = +m[1] * 60 + +m[2];
+      const lo = (timeline.previous_end_ms ?? timeline.start_ms) - RANGE_START_TOLERANCE * MIN, hi = timeline.now_ms + 90 * MIN;
+      const at = latestAt(minute, hi);
+      if (at >= lo) continue; // внутри текущего отрезка
+      if (!timeline.backed(at)) v('K25', 'retro_unbacked', t, `воспоминание о ${m[0]} не подтверждено журналом: в это время не было ни сохранённого хода, ни события места`);
+    }
   }
 
   // Статья 25: курсив для действий, имена говорящих жирным на отдельной строке, реплики с длинного тире.

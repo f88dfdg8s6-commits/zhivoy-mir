@@ -61,7 +61,8 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
     const acted = (r.actions ?? []).map(a => a.label);
     if (!r.answers_only) {
       // Неизменная реакция свидетеля (та же, что в прошлом ходе этой сцены, без новых действий) повторно изображать не обязательно.
-      const optional = r.role === 'witness' && !acted.length && prevWitness[r.npc] === r.reaction;
+      // v3.5 (правка Б2): ответ свидетеля на нападение изображается всегда.
+      const optional = r.role === 'witness' && !r.forced && !acted.length && prevWitness[r.npc] === r.reaction;
       reactions.push({
         id: `${turnId}:r${++n}`, npc: r.npc, npc_name: name, role: r.role, subject: r.subject,
         reaction: r.reaction, label: [REACTION_LABELS[r.reaction], ...acted].join(' и '), reasons: r.reasons,

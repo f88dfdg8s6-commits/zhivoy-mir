@@ -6,8 +6,8 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {op, rev} from './helpers.mjs';
-import {liteSetup} from './lite-helpers.mjs';
-import {ACT, ALLOWED_A2, ALLOWED_A3, PEACEFUL, SEQUENCES, WITNESS_ALLOWED, brawlScene, brief, hit, importWorld, runSequence} from './lite-v35-escalation-helpers.mjs';
+import {ACT, ALLOWED_A2, ALLOWED_A3, GENERATOR_YARD, PEACEFUL, SEQUENCES, WITNESS_ALLOWED, brawlScene, brief, hit, importWorld, runSequence} from './lite-v35-escalation-helpers.mjs';
+import {liteScenario, liteSetup} from './lite-helpers.mjs';
 
 const N = 24;
 const BASE = JSON.parse(readFileSync(new URL('./fixtures/v35-escalation-baseline.json', import.meta.url), 'utf8'));
@@ -136,4 +136,68 @@ test('35-73 lite-3.4 и lite-3.3: эскалация решается как д�
   assert.deepEqual(runSequence(ctx, {prefix: 'b33e', seeds: BASE.seeds, rules: 'lite-3.3', sequence: SEQUENCES.escalation}), BASE.escalation_v33);
   const other = liteSetup();
   assert.deepEqual(runSequence(other, {prefix: 'b34e', seeds: BASE.seeds, rules: 'lite-3.4', sequence: SEQUENCES.escalation, timur: {physique: 0.95}}), BASE.escalation_v34);
+});
+
+test('35-88 повторы не ослабляют ответ на нападение: драка, зов на помощь и уход после прежних таких же ответов выбираются так же', async () => {
+  const {appraiseTarget} = await import('../src/social/appraise.js');
+  const {seededRandom} = await import('../src/util.js');
+  const ctx = liteSetup();
+  let changedFits = 0;
+  for (const [name, timur] of Object.entries(PROFILES)) {
+    const u = importWorld(ctx, `rep-${name}`, {timur});
+    brawlScene(ctx, u);
+    const s0 = ctx.engine.store.universe(u).state;
+    const s1 = structuredClone(s0);
+    const prior = ['physical_resistance', 'call_help', 'withdraw'].flatMap(reaction => [0, 1].map(k => ({npc: 'timur', subject: 'player', acts: ['strike'], reaction, turn_seq: k, scene_seq: s0.clock.scene_seq})));
+    ((s1.history.timur ??= {}).player ??= {interactions: [], boundary: {}, repairs: []}).interactions.push(...prior);
+    for (let i = 0; i < N; i++) {
+      const run = s => appraiseTarget({state: s, npc: s.characters.timur, actorId: 'player', acts: [ACT.strike], rng: seededRandom(`rep:${i}`), turnSeq: 6, audience: 1});
+      const a = run(s0), b = run(s1);
+      assert.ok(b.repeats.hostile > 0, 'прежние нападения в сцене учтены');
+      assert.equal(b.reaction, a.reaction, `${name}, зерно ${i}: после прежних ответов «${a.reaction}» → «${b.reaction}»`);
+      if (a.score !== b.score) changedFits++;
+    }
+  }
+  assert.equal(changedFits, 0, 'веса ответов на нападение от повторов не меняются');
+});
+
+/** Нина, которой скандалы нравятся и которая обычно смеётся или поддерживает пострадавшего. */
+function ninaWorld(ctx, id, patch) {
+  const sc = liteScenario();
+  const nina = sc.characters.find(c => c.id === 'nina');
+  patch(nina.personality);
+  ctx.owner('import_universe', {operation_id: op(), universe: {...sc.universe, universe_id: id, rules: 'lite-3.5'}, characters: sc.characters, canon: sc.canon, places: [GENERATOR_YARD()]});
+  brawlScene(ctx, id);
+  return id;
+}
+
+test('35-90 свидетель нападения не смеётся и не стоит в стороне, даже если обычно так и делает', () => {
+  const ctx = liteSetup();
+  const seen = new Set();
+  for (let i = 0; i < N; i++) {
+    const u = ninaWorld(ctx, `laugh-${i}`, p => {
+      p.preferences.likes = [...p.preferences.likes, 'scandal'];
+      p.reaction_tendencies = {...p.reaction_tendencies, laugh: 1, ignore: 1, support_target: 1};
+    });
+    const w = brief(hit(ctx, u, 't1', [ACT.strike]));
+    seen.add(w.witness);
+    assert.ok(WITNESS_ALLOWED.has(w.witness) && w.witness !== 'support_actor', `зерно ${i}: «${w.witness}»`);
+  }
+  assert.ok(seen.size >= 1);
+});
+
+test('35-91 одинаковый ответ свидетеля на повторное нападение изображается снова (не optional)', () => {
+  const ctx = liteSetup();
+  let repeats = 0;
+  for (let i = 0; i < N; i++) {
+    const u = ninaWorld(ctx, `rep-w-${i}`, p => { p.reaction_tendencies = {...p.reaction_tendencies, disapprove: 1, intervene: 1, leave: 0, call_help: 0}; });
+    let prev = null;
+    for (const k of [1, 2, 3]) {
+      const h = hit(ctx, u, `t${k}`, [ACT.strike]);
+      if (!h.witness) break;
+      if (prev && prev === h.witness.reaction && !h.witness.actions) { repeats++; assert.ok(!h.witness.optional, `зерно ${i}, удар ${k}: «${h.witness.reaction}» помечено необязательным`); }
+      prev = h.witness.reaction;
+    }
+  }
+  assert.ok(repeats > 0, 'повтор того же ответа свидетеля встретился');
 });

@@ -10,6 +10,7 @@ import {op, rev} from './helpers.mjs';
 import {liteNarration, liteScenario, liteSetup} from './lite-helpers.mjs';
 import {SocialEngine} from '../src/engine.js';
 import {reduce} from '../src/reducer.js';
+import {absMs} from '../src/lite/rules.js';
 import {SHOP, YARD} from './lite-v35-fixtures.mjs';
 
 const V35 = 'lite-3.5';
@@ -422,14 +423,24 @@ function nightAway({steps, places = [YARD()], secret} = {}) {
   return {ctx, u, st: state(ctx, u), events: history(ctx, u)};
 }
 
-test('35-21 событие вне присутствия записывается при продвижении времени, а не при входе игрока', () => {
+test('35-21 вход игрока разыгрывает только минуты отсутствия до входа (правка А5); остальное — при продвижении времени', () => {
   const {ctx, u, events} = nightAway({steps: [72]});
   const off = ambienceRecords(events).offscreen.flatMap(p => p.happenings);
   assert.ok(off.length > 0, 'за трое суток без игрока что-то случилось');
   const lastSeq = events.at(-1).seq;
+  const entry = absMs(state(ctx, u)), periodStart = Math.floor(entry / (8 * H)) * 8 * H;
   scene(ctx, u, yardScene({id: 'back'}));
   const after = history(ctx, u).filter(e => e.seq > lastSeq);
-  assert.equal(after.filter(e => e.type === 'offscreen_period').length, 0, 'вход игрока событий вне присутствия не порождает');
+  const atEntry = after.filter(e => e.type === 'offscreen_period');
+  assert.ok(atEntry.length <= 1, 'при входе — не больше одной записи');
+  for (const e of atEntry) {
+    assert.equal(e.payload.entry.place, 'yard');
+    for (const h of e.payload.happenings) assert.ok(h.place === 'yard' && h.started_ms < entry && h.started_ms >= periodStart, 'событие — раньше входа, в текущем периоде');
+  }
+  if (atEntry.length) assert.ok(atEntry[0].seq < after.find(e => e.type === 'scene_set').seq, 'розыгрыш записан до входа');
+  wait(ctx, u, 1800);
+  const later = history(ctx, u).filter(e => e.seq > lastSeq);
+  for (const h of later.filter(e => e.type === 'offscreen_period').flatMap(e => e.payload.happenings)) assert.ok(h.started_ms < entry, 'за минуты присутствия событий вне присутствия нет');
 });
 
 test('35-22 размер шага не влияет: 3 суток одним переходом = несколько переходов на те же 3 суток', () => {
@@ -742,17 +753,23 @@ test('35-41 изменение места — только по сохранён
 /** Двор, где критическое событие вне присутствия возможно в любой час. */
 const anyHourFight = (extra = {}) => ({...YARD(), happenings: [{...YARD().happenings[3], when: ['00:00-24:00'], per_hour: 5, cooldown_h: 0, ...extra}]});
 
-test('35-42 место, где игрок был в этом периоде, не получает события вне присутствия за этот период', () => {
+test('35-42 событие вне присутствия не выпадает в минуты присутствия; минуты после ухода в том же периоде разыгрываются (правка А5)', () => {
   const ctx = liteSetup();
   const u = world35(ctx, {places: [anyHourFight()]});
   scene(ctx, u, yardScene());
+  const came = absMs(state(ctx, u));
   advance(ctx, u, 0.5); // игрок во дворе 19:40–20:10
   scene(ctx, u, elsewhere());
   const left = state(ctx, u).places.yard.last_present_ms;
+  assert.equal(left, came + 30 * MIN);
   advance(ctx, u, 30);
   const yard = ambienceRecords(history(ctx, u)).offscreen.flatMap(p => p.happenings).filter(h => h.place === 'yard');
   assert.ok(yard.length > 0, 'в следующих периодах без игрока события есть');
-  for (const h of yard) assert.ok(h.period > Math.floor(left / (8 * H)), `период ${h.period}: игрок был во дворе в этот период`);
+  for (const h of yard) assert.ok(!(h.started_ms >= came && h.started_ms < left), `событие в ${h.started_ms}: игрок был во дворе`);
+  const periods = yard.map(h => h.period);
+  assert.equal(new Set(periods).size, periods.length, 'не больше одного события на место за период');
+  const same = yard.find(h => h.period === Math.floor(left / (8 * H)));
+  if (same) assert.ok(same.started_ms >= left, 'в периоде присутствия — только после ухода');
 });
 
 test('35-43 у места нет предыстории: окно события целиком до регистрации — события нет и в периоде регистрации', () => {

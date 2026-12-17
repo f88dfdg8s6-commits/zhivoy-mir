@@ -139,6 +139,11 @@ export class Store {
     return this.db.prepare('SELECT * FROM events WHERE universe_id=? AND seq>? ORDER BY seq LIMIT ?').all(universeId, after, limit)
       .map(r => ({seq: r.seq, type: r.type, principal: r.principal, role: r.role, payload: JSON.parse(r.payload_json), prev_mac: r.prev_mac, mac: r.mac, created_at: r.created_at}));
   }
+  /** События заданных видов (полезная нагрузка и номер), по порядку журнала. */
+  eventsOfTypes(universeId, types) {
+    const q = `SELECT seq, type, payload_json FROM events WHERE universe_id=? AND type IN (${types.map(() => '?').join(',')}) ORDER BY seq`;
+    return this.db.prepare(q).all(universeId, ...types).map(r => ({seq: r.seq, type: r.type, payload: JSON.parse(r.payload_json)}));
+  }
   verifyChain(universeId) {
     let prev = 'genesis:' + universeId, expected = 1;
     const problems = [];

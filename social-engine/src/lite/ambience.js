@@ -90,6 +90,8 @@ export const emptyPlace = (profile, at_ms, cause) => ({id: profile.id, profile, 
   history: [{version: 1, at_ms, profile, cause}], conditions: [], absent: [], noise_mods: [], cooldown: {}, promoted: [], last_present_ms: null, seq: 0});
 const activeAt = (list, t) => (list ?? []).filter(x => x.until_ms === null || x.until_ms === undefined || x.until_ms > t);
 const absentAt = (place, type, t) => activeAt(place.absent, t).some(a => a.figure === type && a.since_ms <= t);
+/** Правка А3: событие репертуара подавлено (record_place_change happening_suppressed) в момент t. Поле создаётся только этим изменением. */
+export const suppressedAt = (place, type, t) => activeAt(place.suppressed, t).some(x => x.type === type && x.since_ms <= t);
 
 /** Применить последствие события к месту (в редьюсере). Только объявленные виды; ничего не дописывается. */
 function applyEffect(place, e, h) {
@@ -193,7 +195,7 @@ export function ambienceStep({state, seed, toMs, mode, prefix = 'amb', cap = AMB
       if (x) out.arrived.push(x);
     }
     for (const def of profile.happenings) {
-      if (happenings.some(h => h.type === def.type) || !inAny(m, def.when)) continue;
+      if (happenings.some(h => h.type === def.type) || !inAny(m, def.when) || suppressedAt(place, def.type, t)) continue;
       const busy = busyAt(profile, m);
       if (busy < (def.min_busy ?? 0)) continue;
       const lastStart = place.cooldown[def.type];
@@ -256,80 +258,135 @@ function rumor({state, place, h, mind, out, blocked}) {
   }
 }
 
-// ---------------------------------------------------------------- Вне присутствия (по периодам)
+// ---------------------------------------------------------------- Вне присутствия (минуты отсутствия)
 
-/**
- * События мест без игрока за период k: только объявленные offscreen-события заметного и критического уровня;
- * не больше одного на место; места сверх лимита не считаются (с предупреждением). Вычисляется при наступлении
- * периода (из advanceLite), поэтому не зависит от нарезки времени и от возвращения игрока.
+/*
+ * Правка А5 (частичное присутствие). Без игрока разыгрываются минуты отсутствия каждого периода, а не только
+ * периоды целиком без героя. Возможные начала события — детерминированная функция зерна, места, типа и суток
+ * (пуассоновский поток с интенсивностью per_hour по минутам, где событие вообще возможно: окно и загруженность);
+ * поэтому результат не зависит ни от нарезки времени, ни от момента вычисления. Минуты присутствия отбрасываются
+ * (их обслуживает живой фон), откат (cooldown) общий с живым фоном, не больше одного события вне присутствия на
+ * место за период. Розыгрыш — при закрытии периода (минуты после ухода героя) и при входе героя (минуты до входа).
  */
-export function offscreenPeriod({state, seed, period}) {
-  const start = period * PERIOD_MS, end = start + PERIOD_MS;
-  const ids = Object.keys(state.places ?? {}).sort();
-  const sceneHere = state.ambience?.place_id ?? null;
-  const eligible = ids.filter(id => {
-    const p = state.places[id];
-    if (id === sceneHere) return false;
-    if (p.last_present_ms !== null && p.last_present_ms > start) return false;
-    return p.registered_ms < end && p.profile.happenings.some(h => h.offscreen);
-  });
-  const counted = eligible.slice(0, AMBIENCE.OFFSCREEN_PLACES_MAX);
-  let mind_ = null; // Mind (копия памяти NPC) создаётся, только если в периоде что-то случилось
+const DAY_MS = DAY_MIN * MIN;
+const STARTS = new Map(); // чистая функция аргументов; кэш только ускоряет
+function offscreenStarts(seed, place, def, day) {
+  const profile = place.profile;
+  const key = `${seed}|${place.id}|${def.type}|${day}|${def.per_hour}|${def.min_busy ?? 0}|${def.when.join(',')}|${profile.rhythm.map(r => `${r.when}=${r.busy}`).join(',')}`;
+  const hit = STARTS.get(key);
+  if (hit) return hit;
+  const minutes = [];
+  for (let mm = 0; mm < DAY_MIN; mm++) if (inAny(mm, def.when) && busyAt(profile, mm) >= (def.min_busy ?? 0)) minutes.push(mm);
+  const out = [], rate = def.per_hour / 60;
+  if (rate > 0 && minutes.length) {
+    const rng = seededRandom(`${seed}:off:${place.id}:${def.type}:d${day}`);
+    const gap = () => -Math.log(1 - rng()) / rate;
+    for (let x = gap(); x < minutes.length; x += gap()) {
+      const m = day * DAY_MIN + minutes[Math.floor(x)];
+      if (out.at(-1) !== m) out.push(m);
+    }
+  }
+  if (STARTS.size > 20_000) STARTS.clear();
+  STARTS.set(key, out);
+  return out;
+}
+
+/** Первое событие вне присутствия на отрезке [from, to) (в пределах одного периода) или null. */
+function offscreenFirst({seed, place, from, to}) {
+  let best = null;
+  for (const def of place.profile.happenings) {
+    if (!def.offscreen || def.tier === 'ambient') continue;
+    const lastStart = place.cooldown[def.type];
+    found: for (let day = Math.floor(from / DAY_MS); day * DAY_MS < to; day++) {
+      for (const m of offscreenStarts(seed, place, def, day)) {
+        const t = m * MIN;
+        if (t < from) continue; // from — не раньше регистрации места (absentFrom)
+        if (t >= to || (best && t > best.t)) break found;
+        if (lastStart !== undefined && t - lastStart < def.cooldown_h * H) continue;
+        if (suppressedAt(place, def.type, t)) continue;
+        if (!best || t < best.t || def.type < best.def.type) best = {def, t};
+        break found;
+      }
+    }
+  }
+  return best;
+}
+
+/** Событие вне присутствия: очевидцы из связанных с местом NPC (кто там бывает в этот час и не был с игроком) и слух. */
+function offscreenHappening({state, seed, place, period, def, t, mind, out, presence}) {
+  const id = place.id, profile = place.profile, m = t / MIN;
+  const rng = seededRandom(`${seed}:off:${id}:${def.type}:lasts:${m}`);
+  const lasts = def.lasts_min + Math.floor(rng() * (def.lasts_max - def.lasts_min + 1));
+  const h = {id: `off:${id}:${period}`, place: id, type: def.type, label: def.label, tier: def.tier, started_ms: t, ends_ms: t + lasts * MIN, cause: def.cause,
+    effects: structuredClone(def.effects ?? []), period,
+    conditions: {window: def.when.find(w => inWindow(dayMin(m), w)), busy: busyAt(profile, m), min_busy: def.min_busy ?? 0, cooldown_ok: true, cooldown_h: def.cooldown_h},
+    witnesses: [], witnesses_blocked: []};
+  const hasRumor = h.effects.some(e => e.kind === 'rumor');
+  for (const a of [...(profile.associated_npcs ?? [])].sort((x, y) => x.id.localeCompare(y.id))) {
+    const npc = state.characters[a.id];
+    if (npc?.kind !== 'npc' || npc.status !== 'alive') continue;
+    const there = (a.when ?? []).some(w => inWindow(dayMin(m), w));
+    // Занятость v3.4: кто в этот период был в сцене с игроком, тот не был очевидцем во дворе.
+    const busyElsewhere = (presence[a.id] ?? 0) > 0;
+    if (there && busyElsewhere) h.witnesses_blocked.push(a.id);
+    let mem = null;
+    if (there && !busyElsewhere) {
+      const claim = happenedClaim(place, h);
+      mem = mind.remember(a.id, {kind: 'observation', claim, source: 'self', reliability: AMBIENCE.WITNESS_NEAR,
+        circumstances: `видел(а) сам(а) в месте «${profile.title}»: ${def.label}`, at: {scene_id: null, place: profile.title, slot: claim.slot}});
+      if (mem) h.witnesses.push(a.id);
+    } else if (hasRumor) {
+      mem = mind.remember(a.id, {kind: 'statement', claim: happenedClaim(place, h), source: `place:${id}`, reliability: AMBIENCE.HEARSAY_RELIABILITY,
+        circumstances: `слышал(а) от соседей: ${def.label}`, at: {scene_id: null, place: null, slot: null}});
+    }
+    if (mem) { mem.happening = h.id; out.knowledge.push({npc: a.id, memory: mem.id, happening: h.id, basis: mem.kind === 'observation' ? 'witness' : 'hearsay'}); }
+  }
+  out.happenings.push(h);
+}
+
+/** Минуты отсутствия места в периоде до момента to: с начала периода, регистрации или ухода героя. */
+const absentFrom = (place, start) => Math.max(start, place.registered_ms, place.last_present_ms ?? -Infinity);
+
+function offscreenRun({state, seed, period, ids, to}) {
+  let mind_ = null; // Mind (копия памяти NPC) создаётся, только если что-то случилось
   const mind = {remember: (...a) => (mind_ ??= new Mind(state)).remember(...a)};
   const presence = state.life?.presence?.period === period ? state.life.presence.ms : {};
-  const out = {period, places: counted, happenings: [], knowledge: [], skipped_places: eligible.length - counted.length};
-  if (out.skipped_places) out.warning = `мест с событиями вне присутствия больше ${AMBIENCE.OFFSCREEN_PLACES_MAX}: ${out.skipped_places} не считались в этом периоде`;
-  for (const id of counted) {
-    const place = state.places[id], profile = place.profile;
-    const fired = [];
-    for (const def of profile.happenings) {
-      if (!def.offscreen || def.tier === 'ambient') continue;
-      const lastStart = place.cooldown[def.type];
-      const ok = [];
-      for (let t = Math.max(start, Math.ceil(place.registered_ms / MIN) * MIN); t < end; t += MIN) {
-        const m = t / MIN;
-        if (!inAny(m, def.when) || busyAt(profile, m) < (def.min_busy ?? 0)) continue;
-        if (lastStart !== undefined && t - lastStart < def.cooldown_h * H) continue;
-        ok.push(t);
-      }
-      if (!ok.length) continue;
-      const rng = seededRandom(`${seed}:off:${id}:${def.type}:${period}`);
-      if (rng() >= 1 - Math.exp(-def.per_hour * ok.length / 60)) continue;
-      const t = ok[Math.floor(rng() * ok.length)];
-      const lasts = def.lasts_min + Math.floor(rng() * (def.lasts_max - def.lasts_min + 1));
-      fired.push({def, t, lasts});
-    }
-    if (!fired.length) continue;
-    fired.sort((a, b) => a.t - b.t || a.def.type.localeCompare(b.def.type));
-    const {def, t, lasts} = fired[0];
-    const m = t / MIN;
-    const h = {id: `off:${id}:${period}`, place: id, type: def.type, label: def.label, tier: def.tier, started_ms: t, ends_ms: t + lasts * MIN, cause: def.cause,
-      effects: structuredClone(def.effects ?? []), period,
-      conditions: {window: def.when.find(w => inWindow(dayMin(m), w)), busy: busyAt(profile, m), min_busy: def.min_busy ?? 0, cooldown_ok: true, cooldown_h: def.cooldown_h},
-      witnesses: [], witnesses_blocked: []};
-    const hasRumor = h.effects.some(e => e.kind === 'rumor');
-    for (const a of [...(profile.associated_npcs ?? [])].sort((x, y) => x.id.localeCompare(y.id))) {
-      const npc = state.characters[a.id];
-      if (npc?.kind !== 'npc' || npc.status !== 'alive') continue;
-      const there = (a.when ?? []).some(w => inWindow(dayMin(m), w));
-      // Занятость v3.4: кто в этот период был в сцене с игроком, тот не был очевидцем во дворе.
-      const busyElsewhere = (presence[a.id] ?? 0) > 0;
-      if (there && busyElsewhere) h.witnesses_blocked.push(a.id);
-      let mem = null;
-      if (there && !busyElsewhere) {
-        mem = mind.remember(a.id, {kind: 'observation', claim: happenedClaim(place, h), source: 'self', reliability: AMBIENCE.WITNESS_NEAR,
-          circumstances: `видел(а) сам(а) в месте «${profile.title}»: ${def.label}`});
-        if (mem) h.witnesses.push(a.id);
-      } else if (hasRumor) {
-        mem = mind.remember(a.id, {kind: 'statement', claim: happenedClaim(place, h), source: `place:${id}`, reliability: AMBIENCE.HEARSAY_RELIABILITY,
-          circumstances: `слышал(а) от соседей: ${def.label}`});
-      }
-      if (mem) { mem.happening = h.id; out.knowledge.push({npc: a.id, memory: mem.id, happening: h.id, basis: mem.kind === 'observation' ? 'witness' : 'hearsay'}); }
-    }
-    out.happenings.push(h);
+  const start = period * PERIOD_MS;
+  const out = {v: 2, period, places: ids, happenings: [], knowledge: [], partial: []};
+  for (const id of ids) {
+    const place = state.places[id];
+    const from = absentFrom(place, start);
+    if (from > start) out.partial.push({place: id, from_ms: from});
+    if (place.offscreen_fired === period || from >= to) continue;
+    const first = offscreenFirst({seed, place, from, to});
+    if (first) offscreenHappening({state, seed, place, period, ...first, mind, out, presence});
   }
   if (mind_) out.hidden = {cognition: mind_.patch()};
   return out;
+}
+
+/**
+ * Закрытие периода k: события мест без игрока за минуты отсутствия периода (из advanceLite). Только объявленные
+ * offscreen-события заметного и критического уровня; места сверх лимита не считаются (с предупреждением).
+ */
+export function offscreenPeriod({state, seed, period}) {
+  const start = period * PERIOD_MS, end = start + PERIOD_MS;
+  const sceneHere = state.ambience?.place_id ?? null;
+  const eligible = Object.keys(state.places ?? {}).sort().filter(id => id !== sceneHere && state.places[id].registered_ms < end && state.places[id].profile.happenings.some(h => h.offscreen));
+  const counted = eligible.slice(0, AMBIENCE.OFFSCREEN_PLACES_MAX);
+  const out = offscreenRun({state, seed, period, ids: counted, to: end});
+  out.skipped_places = eligible.length - counted.length;
+  if (out.skipped_places) out.warning = `мест с событиями вне присутствия больше ${AMBIENCE.OFFSCREEN_PLACES_MAX}: ${out.skipped_places} не считались в этом периоде`;
+  return out;
+}
+
+/** Вход героя в место: минуты отсутствия текущего периода до входа разыгрываются сразу (событие — раньше входа). */
+export function offscreenEntry({state, seed, placeId}) {
+  const place = state.places?.[placeId];
+  if (!place || !place.profile.happenings.some(h => h.offscreen)) return null;
+  const now = absMs(state), period = Math.floor(now / PERIOD_MS);
+  const out = offscreenRun({state, seed, period, ids: [placeId], to: now});
+  return out.happenings.length ? {...out, entry: {place: placeId, to_ms: now}} : null;
 }
 
 // ---------------------------------------------------------------- Редьюсер
@@ -342,6 +399,8 @@ export function reduceAmbience(state, type, payload) {
   switch (type) {
     case 'place_registered':
       (state.places ??= {})[p.place.id] = emptyPlace(p.place, p.at_ms, p.cause);
+      // Правка А1: место текущей сцены описано после входа — фон сцены включается в этом же событии.
+      if (p.ambience) { state.ambience = p.ambience; state.places[p.place.id].last_present_ms = p.at_ms; }
       return true;
     case 'place_changed': {
       const P = state.places[p.place_id];
@@ -354,6 +413,8 @@ export function reduceAmbience(state, type, payload) {
       if (c?.kind === 'condition_cleared') for (const x of P.conditions) if (x.id === c.condition_id && (x.until_ms === null || x.until_ms > p.at_ms)) x.until_ms = p.at_ms;
       if (c?.kind === 'regular_absent') P.absent.push({figure: c.figure, since_ms: p.at_ms, until_ms: p.at_ms + Math.round(c.lasts_h * H), cause: p.cause});
       if (c?.kind === 'regular_back') for (const a of P.absent) if (a.figure === c.figure && (a.until_ms === null || a.until_ms > p.at_ms)) a.until_ms = p.at_ms;
+      if (c?.kind === 'happening_suppressed') (P.suppressed ??= []).push({type: c.happening, label: c.label ?? '', since_ms: p.at_ms, until_ms: null, cause: p.cause});
+      if (c?.kind === 'happening_restored') for (const x of P.suppressed ?? []) if (x.type === c.happening && (x.until_ms === null || x.until_ms > p.at_ms)) x.until_ms = p.at_ms;
       if (p.seq !== undefined) P.seq = p.seq;
       return true;
     }
@@ -365,6 +426,8 @@ export function reduceAmbience(state, type, payload) {
     }
     case 'offscreen_period': {
       for (const h of p.happenings) startHappening(state.places[h.place], h);
+      // Правка А5 (записи v: 2): не больше одного события вне присутствия на место за период — и при входе, и при закрытии.
+      if (p.v === 2) for (const h of p.happenings) state.places[h.place].offscreen_fired = p.period;
       if (p.hidden?.cognition) applyCognition(state, p.hidden.cognition);
       return true;
     }
@@ -432,13 +495,16 @@ export function ambienceView(state, {full = false} = {}) {
   const t = absMs(state), m = Math.floor(t / MIN), profile = place.profile;
   const max = full ? 20 : AMBIENCE.NOW_MAX;
   const short = s => full ? s : s.length > 60 ? s.slice(0, 59) + '…' : s;
-  const now = A.extras.slice().sort((a, b) => a.arrived_ms - b.arrived_ms || a.id.localeCompare(b.id)).slice(0, max).map(x => short(`${x.label}: ${x.activity}`));
+  const shown = A.extras.slice().sort((a, b) => a.arrived_ms - b.arrived_ms || a.id.localeCompare(b.id)).slice(0, max);
+  const now = shown.map(x => short(`${x.label}: ${x.activity}`));
   const ongoing = A.happenings.filter(h => h.perceived.player).slice(0, full ? 20 : AMBIENCE.ONGOING_MAX).map(h => ({id: h.id, tier: h.tier, label: short(h.label)}));
   const st = activeAt(place.conditions, t).filter(c => c.since_ms <= t).slice(-(full ? 20 : AMBIENCE.STATE_MAX)).map(c => ({id: c.id, label: short(c.label), since: ago(t, c.since_ms),
     ...(c.critical && !c.shown ? {must_show: true} : {})}));
   const absent = profile.figures.filter(f => f.regular && inAny(m, f.when) && absentAt(place, f.type, t)).map(f => short(`обычно в это время здесь ${f.label} — сегодня нет`));
   const noise = round(Math.min(1, Math.max(sc.noise, profile.noise_base + activeAt(place.noise_mods, t).reduce((s, x) => s + x.delta, 0))), 2);
-  return {place: {id: place.id, title: short(profile.title)}, busy: BUSY(busyAt(profile, m)), noise, now,
+  // Правка А2: идентификаторы тех же статистов, что в now (для introduce_character.from_extra); А8: usual_busy — по часам места.
+  const extras = shown.map(x => ({id: x.id, label: short(x.label)}));
+  return {place: {id: place.id, title: short(profile.title)}, usual_busy: BUSY(busyAt(profile, m)), noise, now, extras,
     ...(ongoing.length ? {ongoing} : {}), ...(st.length ? {state: st} : {}), ...(absent.length ? {absent} : {}),
     ...(A.pending.length ? {pending: A.pending.length} : {})};
 }
@@ -453,7 +519,19 @@ export function ambienceReactions(turnId, state, step) {
   for (const h of step?.started ?? []) if (h.tier !== 'ambient' && h.perceived.player) out.push({id: `${turnId}:b${++j}`, role: 'background', tier: h.tier, reaction: h.type, label: h.label, happening: h.id, npc: null, npc_name: ''});
   const place = state.places[A.place_id];
   const t = absMs(state);
-  activeAt(place.conditions, t).filter(c => c.critical && !c.shown && c.since_ms <= t).forEach((c, i) =>
-    out.push({id: `${turnId}:s${i + 1}`, role: 'background', tier: 'critical', reaction: 'trace', label: c.label, condition: c.id, npc: null, npc_name: ''}));
+  // Правка А10: одинаковые следы (одна метка) — один пункт с числом; изображается одним фрагментом.
+  const traces = [];
+  for (const c of activeAt(place.conditions, t).filter(c => c.critical && !c.shown && c.since_ms <= t)) {
+    const same = traces.find(x => x.label === c.label);
+    if (same) same.ids.push(c.id); else traces.push({label: c.label, ids: [c.id]});
+  }
+  traces.forEach((x, i) => out.push({id: `${turnId}:s${i + 1}`, role: 'background', tier: 'critical', reaction: 'trace', label: x.ids.length > 1 ? `${x.label} (${times(x.ids.length)})` : x.label,
+    condition: x.ids[0], ...(x.ids.length > 1 ? {conditions: x.ids} : {}), npc: null, npc_name: ''}));
   return out;
+}
+
+/** «2 раза», «5 раз», «21 раз» (А10). */
+function times(n) {
+  const a = n % 10, b = n % 100;
+  return `${n} ${a >= 2 && a <= 4 && !(b >= 12 && b <= 14) ? 'раза' : 'раз'}`;
 }

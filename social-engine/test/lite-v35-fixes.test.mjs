@@ -449,7 +449,15 @@ test('35-83 set_scene с travel_minutes: время идёт в пути, пре
   assert.equal(context(ctx, u).game_time.minutes, g0 + 25);
   assert.ok(st.places.yard.last_present_ms <= t0, 'двор оставлен в начале пути');
   assert.equal(st.ambience.place_id, 'shop');
-  for (const x of st.ambience.extras) assert.ok(x.arrived_ms >= t0 + 25 * MIN, 'в магазине никого «до прибытия»');
+  // Люди магазина восстанавливаются на момент прибытия (не ухода): так же, как при входе без дороги через 25 минут.
+  for (const x of st.ambience.extras) assert.ok(x.leaves_ms > t0 + 25 * MIN, 'ушедшие за время пути не застаются');
+  const ref = liteSetup();
+  const r = world35(ref, {places: [YARD(), SHOP()]});
+  scene(ref, r, yardScene());
+  advance(ref, r, 25 / 60);
+  scene(ref, r, shopScene());
+  assert.deepEqual(st.ambience.extras, state(ref, r).ambience.extras, 'в магазине те же люди, что при входе в момент прибытия');
+  assert.equal(st.ambience.cursor, Math.floor((t0 + 25 * MIN) / MIN), 'фон магазина идёт с прибытия');
 });
 
 test('35-84 travel_minutes в lite-3.4 — INVALID_STATE без изменений', () => {
@@ -501,4 +509,42 @@ test('35-87 несколько одинаковых следов за время
   const traces = background(res).filter(r => r.id.includes(':s'));
   assert.equal(new Set(traces.map(r => r.label)).size, traces.length, 'одинаковые следы слиты');
   assert.equal(out.committed, true, JSON.stringify(out.violations));
+});
+
+test('35-89 одно событие вне присутствия на место за период: розыгрыш при входе и после ухода в том же периоде — вместе не больше одного', () => {
+  const ctx = liteSetup();
+  const u = world35(ctx, {places: [placeWith(raid({when: ['00:00-24:00'], per_hour: 30, cooldown_h: 0}))]});
+  scene(ctx, u, yardScene());
+  scene(ctx, u, elsewhere());
+  let entries = 0;
+  for (let d = 0; d < 6; d++) {
+    until(ctx, u, 4, 0);
+    scene(ctx, u, yardScene({id: `y${d}`})); // минуты 00:00–04:00 разыгрываются при входе
+    advance(ctx, u, 0.5);
+    scene(ctx, u, elsewhere({id: `f${d}`})); // 04:30–08:00 — при закрытии периода
+    entries++;
+  }
+  advance(ctx, u, 8);
+  const off = offscreenOf(history(ctx, u), 'yard');
+  const byPeriod = new Map();
+  for (const h of off) byPeriod.set(h.period, (byPeriod.get(h.period) ?? 0) + 1);
+  assert.ok(off.some(h => Math.floor(((h.started_ms % DAY) + DAY) % DAY / MIN) < 240), 'при входе в 04:00 ночной набег разыгран');
+  for (const [k, n] of byPeriod) assert.equal(n, 1, `период ${k}: ${n} события`);
+  assert.ok(entries === 6 && byPeriod.size >= 6);
+});
+
+test('35-92 место, где герой встречает закрытие периода, вне присутствия не рассматривается; покинутое в периоде — рассматривается', () => {
+  const ctx = liteSetup();
+  const u = world35(ctx, {places: [placeWith(raid({when: ['00:00-24:00'], per_hour: 1, cooldown_h: 0})), SHOP()]});
+  scene(ctx, u, yardScene());
+  until(ctx, u, 23, 0);
+  advance(ctx, u, 2); // во дворе через полночь: период 16–24 закрывается при герое
+  const ev = history(ctx, u).filter(e => e.type === 'offscreen_period');
+  const k = Math.floor(now(ctx, u) / (8 * H)) - 1; // период 16–24, закрытый при герое во дворе
+  assert.ok(!ev.some(e => e.payload.period === k && e.payload.places.includes('yard')), 'двор с героем не рассматривается вне присутствия');
+  assert.ok(!offscreenOf(ev, 'yard').some(h => h.period === k));
+  scene(ctx, u, shopScene());
+  advance(ctx, u, 8);
+  const next = history(ctx, u).filter(e => e.type === 'offscreen_period' && e.payload.period === k + 1 && !e.payload.entry)[0];
+  assert.ok(next.payload.places.includes('yard') && next.payload.partial.some(p => p.place === 'yard'), 'покинутый двор — с минут после ухода');
 });

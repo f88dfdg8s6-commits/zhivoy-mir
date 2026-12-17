@@ -7,7 +7,7 @@ import {arr, bool, id, int, num, obj, oneOf, str} from '../schema.js';
 import {fail, normalizeText} from '../util.js';
 import {isV35} from './rules.js';
 import {nowMs} from './time.js';
-import {WINDOW_PATTERN, profileProblems} from './ambience.js';
+import {WINDOW_PATTERN, profileProblems, suppressedAt} from './ambience.js';
 
 const op = {operation_id: id};
 const uni = {universe_id: id};
@@ -24,8 +24,9 @@ export const placeSchema = obj({id, title: str(120, 1), kind: str(120, 1), noise
   rhythm: arr(obj({when: window, busy: num(0, 1)}, ['when', 'busy']), 24, 1), figures: arr(figure, 20), happenings: arr(happening, 20),
   associated_npcs: arr(obj({id, role: oneOf(['lives', 'works', 'frequents']), when: arr(window, 4)}, ['id', 'role']), 30)},
 ['id', 'title', 'kind', 'noise_base', 'rhythm', 'figures', 'happenings']);
-const change = obj({kind: oneOf(['condition_set', 'condition_cleared', 'regular_absent', 'regular_back']), label: str(120, 1), condition_id: str(120, 1), figure: id,
-  lasts_h: num(0.1, 24 * 365)}, ['kind']);
+// v3.5, правка А3: happening_suppressed / happening_restored — событие репертуара перестаёт (снова начинает) выпадать.
+const change = obj({kind: oneOf(['condition_set', 'condition_cleared', 'regular_absent', 'regular_back', 'happening_suppressed', 'happening_restored']), label: str(120, 1),
+  condition_id: str(120, 1), figure: id, happening: id, lasts_h: num(0.1, 24 * 365)}, ['kind']);
 
 const norm = x => String(x).toLowerCase().replace(/ё/g, 'е').replace(/[«»"'„“”]/g, '').replace(/\s+/g, ' ').trim();
 
@@ -36,7 +37,7 @@ export function placeToolDefs() {
     ['list_places', 'read.public', obj({...uni}, ['universe_id']), false,
       'Lite v3.5: известные места вселенной (id, название, вид, версия). В новом чате используйте эти id в set_scene.scene.place_id, не описывайте место заново.'],
     ['record_place_change', 'place.describe', obj({...op, ...uni, ...rev, place_id: id, turn_id: id, quote: str(2000, 1), change}, ['operation_id', 'universe_id', 'expected_revision', 'place_id', 'turn_id', 'quote', 'change']), true,
-      'Lite v3.5: изменение места, установленное сохранённым ходом (разбили стекло, починили дверь, постоянного посетителя положили в больницу). quote — дословная цитата из текста этого хода; без неё изменение не принимается. Прежняя редакция места сохраняется.'],
+      'Lite v3.5: изменение места, установленное сохранённым ходом (разбили стекло, починили дверь, постоянного посетителя положили в больницу; собаку увезли — happening_suppressed с happening=тип события, вернули — happening_restored). quote — дословная цитата из текста этого хода; без неё изменение не принимается. Прежняя редакция места сохраняется.'],
     ['amend_place', 'place.amend', obj({...op, ...uni, ...rev, place_id: id, place: placeSchema, reason: str(1000, 1)}, ['operation_id', 'universe_id', 'expected_revision', 'place_id', 'place', 'reason']), true,
       'Только владелец (режим автора): изменить профиль места с указанием причины. Прежняя редакция сохраняется в истории.']
   ];
@@ -60,8 +61,12 @@ export const placeHandlers = {
       if (similar.length && !input.confirm_new) fail('PLACE_SIMILAR', `Похожее место уже есть: ${similar.map(x => x.title).join(', ')}. Это то же место? Используйте его id. Новое — confirm_new=true.`, {details: {similar}});
       const problems = placeProblems(P, state.characters);
       if (problems.length) fail('INVALID_INPUT', `Описание места отклонено: ${problems.join('; ')}.`, {details: {problems}});
-      emit('place_registered', {place: P, at_ms: nowMs(state), cause: {kind: 'described', by: principal.id}});
-      return {place_id: P.id, version: 1, created: true};
+      // Правка А1: место текущей сцены описано после входа — фон включается сразу, с момента описания (без предыстории).
+      const at = nowMs(state);
+      const here = state.scene?.place_id === P.id && state.ambience?.place_id !== P.id;
+      const ambience = here ? {place_id: P.id, scene_seq: state.clock.scene_seq, cursor: Math.floor(at / 60_000), seq: state.ambience?.seq ?? 0, extras: [], happenings: [], pending: []} : null;
+      emit('place_registered', {place: P, at_ms: at, cause: {kind: 'described', by: principal.id}, ...(ambience ? {ambience} : {})});
+      return {place_id: P.id, version: 1, created: true, ...(ambience ? {scene_ambience: 'active'} : {})};
     });
   },
   t_list_places(principal, input) {
@@ -82,6 +87,13 @@ export const placeHandlers = {
       if (c.kind === 'condition_cleared' && !P.conditions.some(x => x.id === c.condition_id && (x.until_ms === null || x.until_ms > at))) fail('INVALID_INPUT', 'Такого действующего состояния места нет.');
       if (['regular_absent', 'regular_back'].includes(c.kind) && !P.profile.figures.some(f => f.type === c.figure && f.regular)) fail('INVALID_INPUT', 'Такого постоянного лица у места нет.');
       if (c.kind === 'regular_absent' && !c.lasts_h) fail('INVALID_INPUT', 'Для regular_absent нужен срок lasts_h.');
+      if (['happening_suppressed', 'happening_restored'].includes(c.kind)) {
+        if (!c.happening) fail('INVALID_INPUT', `Для ${c.kind} нужен тип события happening.`);
+        if (!P.profile.happenings.some(h => h.type === c.happening)) fail('INVALID_INPUT', `У места нет события ${c.happening}.`);
+        const off = suppressedAt(P, c.happening, at);
+        if (c.kind === 'happening_suppressed' && off) fail('INVALID_INPUT', `Событие ${c.happening} уже не происходит.`);
+        if (c.kind === 'happening_restored' && !off) fail('INVALID_INPUT', `Событие ${c.happening} не подавлено: возвращать нечего.`);
+      }
       const condition_id = c.kind === 'condition_set' ? `${P.id}:c${P.seq + 1}` : undefined;
       emit('place_changed', {place_id: P.id, at_ms: at, cause: {kind: 'turn', turn_id: t.turn_id, quote: input.quote}, change: c,
         ...(condition_id ? {condition_id, seq: P.seq + 1} : {})});

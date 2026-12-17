@@ -33,15 +33,15 @@ import {contradicts, propositionSchema, render, sameFact} from './cognition/prop
 import {audible, perceive} from './social/appraise.js';
 import {ConstitutionStore} from './constitution/store.js';
 import {constitutionUnverifiedList, controllerChecklist, liteHandlers, liteToolDefs} from './lite/tools.js';
-import {checkPresentation, liteFallback} from './lite/presentation.js';
-import {HOUR_MS, advanceLite, elapsedMs} from './lite/time.js';
+import {RETRO_BACKING_MS, checkPresentation, liteFallback} from './lite/presentation.js';
+import {HOUR_MS, advanceLite, elapsedMs, epochMs} from './lite/time.js';
 import {goalsView, mayTell, npcNews, sceneLife, sceneReactions, sceneStep, turnCap} from './lite/scene.js';
 import {gameTime, parseStart} from './lite/calendar.js';
 import {stripOoc} from './lite/ooc.js';
 import {mannerOf, manifestationsFor} from './lite/voice.js';
 import {memoryView} from './social/memory.js';
 import {RULES, RULES_V33, RULES_V34, RULES_V35, absMs, defaultLiteRules, isV34, isV35} from './lite/rules.js';
-import {ambienceReactions, ambienceStep, warmExtras} from './lite/ambience.js';
+import {ambienceReactions, ambienceStep, offscreenEntry, warmExtras} from './lite/ambience.js';
 import {placeHandlers, placeProblems, placeSchema, placeToolDefs} from './lite/places.js';
 
 /** Компактный контекст Lite: сколько символов последних повествований повторять (полный текст уже есть в чате и в get_turn). */
@@ -103,7 +103,7 @@ export const TOOLS = [
     'Lite: ввести в игру нового NPC, появившегося по ходу истории. Только новый id и только NPC с полной личностью (характер, ценности, цели, отношения к уже известным). Существующих персонажей так изменить нельзя. Новый NPC ничего не знает о прошлом мира: узнаёт только в игре. Чтобы он оказался в сцене — затем set_scene.'],
   ['set_character_status', 'character.manage', obj({...op, ...uni, ...rev, character_id: id, status: oneOf(['alive', 'unconscious', 'dead']), reason: str(1000, 1)},
     ['operation_id', 'universe_id', 'expected_revision', 'character_id', 'status', 'reason']), true, 'Изменить статус персонажа (только владелец или доверенный сервер мира).'],
-  ['set_scene', 'scene.set', obj({...op, ...uni, ...rev, scene: sceneSchema, returns: arr(obj({id, reason: str(500, 1)}, ['id', 'reason']), 50)}, ['operation_id', 'universe_id', 'expected_revision', 'scene']), true,
+  ['set_scene', 'scene.set', obj({...op, ...uni, ...rev, scene: sceneSchema, returns: arr(obj({id, reason: str(500, 1)}, ['id', 'reason']), 50), travel_minutes: int(1, 1440)}, ['operation_id', 'universe_id', 'expected_revision', 'scene']), true,
     'Задать социальный контекст сцены: кто присутствует, публичность, шум, роли (staff), выходы (exits) и доступная помощь (help). Новая id сцены — смена сцены; устойчивые последствия сохраняются. Персонаж, ушедший из этой же сцены, возвращается только явным returns с причиной (это новое событие).'],
   ['get_turn_context', 'read.public', obj({...uni, detail: oneOf(['compact', 'full'])}, ['universe_id']), false,
     'Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC. Lite: по умолчанию компактно (detail=compact) — память NPC только помнящаяся и значимая, портрет вместо числовой личности, конституция — уровни статей (полный текст — get_constitution, полная карточка — get_character); detail=full — всё целиком.'],
@@ -380,6 +380,17 @@ export class SocialEngine {
         if (!changed && !r) fail('NPC_DEPARTED', `${state.characters[d.npc]?.name ?? d.npc} ушёл(ушла) из этой сцены. Вернуть персонажа можно только явным returns с причиной.`, {details: {npc: d.npc, because_of: d.because_of}});
         returning.push({npc: d.npc, reason: r?.reason ?? 'появляется в новой сцене', via: r ? 'explicit_return' : 'scene_change'});
       }
+      // v3.5, правка А9: дорога занимает время. Прежнее место оставлено в начале пути; в пути — только те, кто идёт
+      // вместе (есть и в прежней, и в новой сцене); время идёт как при ожидании; новое место занято с прибытия.
+      if (input.travel_minutes !== undefined) {
+        if (!this.isLite(state) || !isV35(state)) fail('INVALID_STATE', 'travel_minutes — правила lite-3.5.');
+        const together = state.scene.present.filter(p => scene.present.some(q => q.id === p.id)).map(p => ({id: p.id, distance: 'near'}));
+        emit('scene_set', {scene: {id: `${scene.id}~travel`, title: 'В пути', tags: [], publicness: scene.publicness ?? 'public', noise: scene.noise ?? 0.3,
+          location: `В пути: ${scene.location}`, place: `В пути: ${scene.location}`, time_slot: gameTime(state).slot, present: together, travel: {to: scene.id, minutes: input.travel_minutes}},
+        ambience: null});
+        advanceLite({state, ms: input.travel_minutes * 60_000, seed: this.store.seed(state.id), emit, wait: true});
+        if (this.isLite(state)) scene = {...scene, time_slot: input.scene.time_slot ?? gameTime(state).slot};
+      }
       let entering;
       if (this.isLite(state) && isV35(state)) {
         if (!scene.place_id) fail('INVALID_INPUT', 'В правилах lite-3.5 сцена ссылается на описанное место: scene.place_id (list_places; новое место — describe_place).');
@@ -387,7 +398,11 @@ export class SocialEngine {
         if (scene.place_id !== state.ambience?.place_id || !state.ambience) {
           const P = state.places?.[scene.place_id];
           const now = absMs(state);
-          entering = P ? {place_id: P.id, scene_seq: state.clock.scene_seq + (changed ? 1 : 0), cursor: Math.floor(now / 60_000), seq: state.ambience?.seq ?? 0,
+          // Правка А5: при входе сначала разыгрываются минуты отсутствия текущего периода до входа (события — раньше
+          // входа; их последствия, например отсутствие постоянного лица, учитываются уже при восстановлении людей).
+          const off = P ? offscreenEntry({state, seed: this.store.seed(state.id), placeId: P.id}) : null;
+          if (off) emit('offscreen_period', off);
+          entering = P ? {place_id: P.id, scene_seq: state.clock.scene_seq + (input.scene.id !== state.scene.id ? 1 : 0), cursor: Math.floor(now / 60_000), seq: state.ambience?.seq ?? 0,
             extras: warmExtras({state, seed: this.store.seed(state.id), place: P, toMs: now}), happenings: [], pending: []} : null;
         }
       }
@@ -610,7 +625,7 @@ export class SocialEngine {
       const step = ambienceStep({state, seed: this.store.seed(state.id), toMs: absMs(state) + t.duration_ms, mode: 'turn', mind});
       const reactions = ambienceReactions(turnId, state, step);
       consequences.ambience = {...step, pending_consumed: state.ambience.pending.length,
-        shown_conditions: reactions.filter(r => r.condition).map(r => r.condition), shown_happenings: reactions.filter(r => r.happening).map(r => r.happening)};
+        shown_conditions: reactions.filter(r => r.condition).flatMap(r => r.conditions ?? [r.condition]), shown_happenings: reactions.filter(r => r.happening).map(r => r.happening)};
       consequences.reactions.push(...reactions);
     }
     consequences.hidden = mind.consequences({world_facts: worldFacts});
@@ -698,11 +713,27 @@ export class SocialEngine {
     if (t.constitution) {
       const c = this.constitution.at(t.constitution.version);
       const recent = state.turn_order.map(x => state.turns[x]).filter(x => x.status === 'committed').slice(-3).map(x => x.final.narration);
-      violations.push(...checkPresentation({narration, state, turn: t, constitution: c, recent}));
+      violations.push(...checkPresentation({narration, state, turn: t, constitution: c, recent, timeline: isV35(state) ? this.timeline(state, t) : null}));
       constitution = {constitution: t.constitution, constitution_unverified: this.constitutionUnverified(c)};
     }
     return {passed: violations.length === 0, violations, rules_passed: rules.passed, llm_checklist: this.checklistFor(t),
       artistic_unverified: rules.artistic_unverified, skipped: rules.skipped, ruleset: t.ruleset, ...constitution};
+  }
+  /**
+   * v3.5 (правка А7): время для проверки заголовка и воспоминаний. Подтверждение воспоминания — журнал вселенной:
+   * сохранённый ход или событие фона (в сцене или вне присутствия, в любом месте) в пределах ±30 мин.
+   */
+  timeline(state, t) {
+    const epoch = epochMs(state);
+    const turns = state.turn_order.map(x => state.turns[x]).filter(x => x.status === 'committed' && x.turn_id !== t.turn_id && x.ends_ms !== undefined);
+    const prev = turns.at(-1);
+    let spans = null;
+    const happened = () => spans ??= this.store.eventsOfTypes(state.id, ['ambience_minutes', 'offscreen_period', 'turn_committed']).flatMap(e =>
+      e.type === 'ambience_minutes' ? e.payload.ambience.started ?? [] : e.type === 'offscreen_period' ? e.payload.happenings ?? []
+        : state.turns[e.payload.turn_id]?.consequences?.ambience?.started ?? []).map(h => [h.started_ms, h.ends_ms]);
+    const near = (at, [a, b]) => at >= a - RETRO_BACKING_MS && at <= b + RETRO_BACKING_MS;
+    return {now_ms: absMs(state), start_ms: epoch, previous_end_ms: prev ? epoch + prev.ends_ms : null,
+      backed: at => turns.some(x => near(at, [epoch + x.started_ms, epoch + x.ends_ms])) || happened().some(s => near(at, s))};
   }
   t_submit_narration(principal, input) {
     return this.mutate(principal, input, (state, emit) => {

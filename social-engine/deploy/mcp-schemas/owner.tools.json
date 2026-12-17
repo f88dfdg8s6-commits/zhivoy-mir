@@ -1425,6 +1425,11 @@
                     ],
                     "additionalProperties": false
                   },
+                  "physique": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
                   "reputation_sensitivity": {
                     "type": "number",
                     "minimum": 0,
@@ -2739,6 +2744,11 @@
                     ],
                     "additionalProperties": false
                   },
+                  "physique": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
                   "reputation_sensitivity": {
                     "type": "number",
                     "minimum": 0,
@@ -3331,6 +3341,11 @@
             },
             "maxItems": 50,
             "minItems": 0
+          },
+          "travel_minutes": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1440
           }
         },
         "required": [
@@ -6310,6 +6325,11 @@
                       ],
                       "additionalProperties": false
                     },
+                    "physique": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
                     "reputation_sensitivity": {
                       "type": "number",
                       "minimum": 0,
@@ -8419,7 +8439,7 @@
     },
     {
       "name": "record_place_change",
-      "description": "Lite v3.5: изменение места, установленное сохранённым ходом (разбили стекло, починили дверь, постоянного посетителя положили в больницу). quote — дословная цитата из текста этого хода; без неё изменение не принимается. Прежняя редакция места сохраняется.",
+      "description": "Lite v3.5: изменение места, установленное сохранённым ходом (разбили стекло, починили дверь, постоянного посетителя положили в больницу; собаку увезли — happening_suppressed с happening=тип события, вернули — happening_restored). quote — дословная цитата из текста этого хода; без неё изменение не принимается. Прежняя редакция места сохраняется.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -8466,7 +8486,9 @@
                   "condition_set",
                   "condition_cleared",
                   "regular_absent",
-                  "regular_back"
+                  "regular_back",
+                  "happening_suppressed",
+                  "happening_restored"
                 ]
               },
               "label": {
@@ -8480,6 +8502,12 @@
                 "minLength": 1
               },
               "figure": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
+              },
+              "happening": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 100,

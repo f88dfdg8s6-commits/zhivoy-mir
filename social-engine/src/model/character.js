@@ -55,6 +55,8 @@ export const personalitySchema = obj({
   grudge: obj({holds: unit, forgiveness: unit, permanent_on: actList}, ['holds', 'forgiveness', 'permanent_on']),
   plan_flexibility: unit,
   restraint: obj({physical: unit, code: str(300)}, ['physical']),
+  // v3.5 (правка Б1): относительная физическая сила 0..1 (нет поля — 0,5). Влияет только на ответ на нападение в lite-3.5.
+  physique: unit,
   reputation_sensitivity: unit,
   stranger_baseline: fullRelationVector,
   goal_triggers: arr(obj({on: oneOf(GOAL_TRIGGERS), intention: oneOf(INTENTION_KINDS), weight: unit}, ['on', 'intention', 'weight']), 30),

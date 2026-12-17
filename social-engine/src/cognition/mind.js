@@ -67,7 +67,7 @@ export class Mind {
    *  - выводы и подозрения (roots) — первоисточники, на которых они основаны;
    *  - иначе — голословное утверждение информатора (первоисточник — сам информатор).
    */
-  remember(npcId, {kind, claim, source, circumstances = '', reliability, relay = null, roots: givenRoots = null, basis = null}) {
+  remember(npcId, {kind, claim, source, circumstances = '', reliability, relay = null, roots: givenRoots = null, basis = null, at: where = null}) {
     const npc = this.state.characters[npcId];
     if (!isNpc(npc) || !isAlive(npc) || !this.cog(npcId)) return null;
     let roots, chain, informantBasis;
@@ -121,11 +121,13 @@ export class Mind {
     const id = this.next('m');
     if (!roots) {
       roots = ['obs:' + id];
-      this.work.provenance.roots['obs:' + id] = {kind: 'observation', agent: npcId, claim, tick: this.tick, scene_id: s.id};
+      this.work.provenance.roots['obs:' + id] = {kind: 'observation', agent: npcId, claim, tick: this.tick, scene_id: where ? where.scene_id : s.id};
     }
     this.work.provenance.memories[id] = {roots, chain, alt_chains: []};
     const m = {id, npc: npcId, kind, claim, source, informant_basis: informantBasis,
-      at: {turn_seq: this.state.turn_seq, tick: this.tick, social_hours: this.state.clock.social_hours, scene_id: s.id, place: s.place ?? null, slot: s.time_slot ?? null},
+      // where — где и когда персонаж узнал, если не в сцене игрока (v3.5, события мест вне присутствия: правка А4).
+      at: {turn_seq: this.state.turn_seq, tick: this.tick, social_hours: this.state.clock.social_hours,
+        ...(where ? {scene_id: where.scene_id ?? null, place: where.place ?? null, slot: where.slot ?? null} : {scene_id: s.id, place: s.place ?? null, slot: s.time_slot ?? null})},
       circumstances, reliability: r, base_reliability: r, notes: [], also_heard_from: []};
     if (changed) {
       // Число смен позиции этого информатора по вопросу, включая нынешнюю. Одна смена — честная поправка;

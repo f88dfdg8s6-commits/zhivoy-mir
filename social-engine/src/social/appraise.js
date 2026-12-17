@@ -4,6 +4,7 @@
 import {ACTS, ACTION_LABELS, CONSENT_ACTS, PHYSICAL, REACTION_AS_ACT, REACTION_LABELS} from '../model/acts.js';
 import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, relation} from './state.js';
 import {clamp, round} from '../util.js';
+import {isV35} from '../lite/rules.js';
 
 const HUMILIATING = new Set(['mock', 'insult', 'provoke', 'touch_unwanted', 'spit', 'strike', 'shove', 'tease']);
 const SOCIAL_BLOCKING = new Set(['no_contact', 'relationship_ended', 'conversation_ended']);
@@ -12,6 +13,44 @@ export const EXPLICIT = new Set(['refuse', 'warn', 'confront', 'end_conversation
   'stop_cooperation', 'break_relationship', 'call_help']);
 const SERVICE_STOPPING = new Set(['refuse', 'end_conversation', 'withdraw', 'stop_cooperation', 'break_relationship', 'physical_resistance', 'confront', 'call_help']);
 const hostileKinds = kinds => (kinds ?? []).some(k => (ACTS[k]?.severity ?? 0) >= 2);
+
+/*
+ * v3.5, правка Б1 (только lite-3.5): уровень тяжести агрессии хода для адресата — до выбора реакции.
+ *  A0 — словесное без угрозы; A1 — угроза, вызов, вторжение в пространство, преграждение;
+ *  A2 — толчок, плевок, нежелательное прикосновение; A3 — удар, а также A2, совершённое публично и унижающее.
+ */
+export const AGGRESSION = Object.freeze({A1: new Set(['threaten', 'challenge', 'invade_space', 'block_path']), A2: new Set(['shove', 'spit', 'touch_unwanted']), A3: new Set(['strike'])});
+/** Мирные ответы — при A2 и выше недоступны. */
+export const PEACEFUL = Object.freeze(new Set(['ignore', 'comply', 'irritation', 'warn', 'refuse', 'end_conversation', 'stop_cooperation', 'break_relationship']));
+export function aggressionLevel(kinds, {isPublic = false} = {}) {
+  let level = 0;
+  for (const k of kinds) {
+    if (AGGRESSION.A3.has(k)) level = Math.max(level, 3);
+    else if (AGGRESSION.A2.has(k)) level = Math.max(level, isPublic && HUMILIATING.has(k) ? 3 : 2);
+    else if (AGGRESSION.A1.has(k)) level = Math.max(level, 1);
+  }
+  return level;
+}
+/** Сила относительно обидчика: 0..1, 0,5 — равные (у кого поля нет — 0,5). */
+const physique = c => c?.personality?.physique ?? 0.5;
+export const relativeStrength = (npc, actor) => clamp(0.5 + physique(npc) - physique(actor), 0, 1);
+
+/**
+ * Ответ адресата на нападение (A2 и выше): только драка или самооборона, зов на помощь (если помощь есть), уход;
+ * при A2 — ещё конфронтация. Веса — из личности: напористость, вспыльчивость, импульсивность — к драке;
+ * сдержанность и боязнь — от неё; сила относительно обидчика — к драке и от бегства.
+ */
+export function assaultFits({p, level, strength, fear, help}) {
+  const T = p.temperament, flee = 1 - strength;
+  const fit = {
+    physical_resistance: (0.35 + 0.35 * T.assertiveness + 0.2 * T.volatility + 0.1 * T.impulsivity) * (1 - 0.75 * p.restraint.physical)
+      * (0.4 + 1.2 * strength) * (1 - 0.6 * fear) * (level >= 3 ? 1.2 : 1),
+    withdraw: (0.3 + 0.4 * (1 - T.assertiveness)) * (0.4 + 1.2 * flee) * (1 + fear)
+  };
+  if (help) fit.call_help = (0.3 + 0.4 * (1 - T.assertiveness)) * (0.4 + 1.2 * flee) * (1 + fear);
+  if (level === 2) fit.confront = 0.6 + 0.4 * T.assertiveness;
+  return fit;
+}
 
 /**
  * v3.2: возможности сцены, заданные доверенным слоем мира (set_scene). Ничего не придумывается:
@@ -223,6 +262,14 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
   const resentmentAfter = rel.resentment + (Object.values(deltas)[0]?.delta.resentment ?? 0);
   const bond = before.sympathy >= 60 || before.attraction >= 50 || attachment(npc, actorId) >= 0.5;
   const hostile = pressure > 0;
+  // v3.5, правка Б1: уровень агрессии; в сцене он не падает — после A2+ того же обидчика враждебный ход не ниже A2.
+  let level = null;
+  if (isV35(state)) {
+    level = aggressionLevel(acts.map(a => a.kind), {isPublic});
+    const before2 = hist.interactions.some(i => i.scene_seq === state.clock.scene_seq && aggressionLevel(i.acts ?? []) >= 2);
+    if (hostile && before2 && level < 2) { level = 2; reasons.push('после нападения в этой сцене враждебность — продолжение драки'); }
+    if (level >= 2) reasons.push(`нападение (уровень A${level}): мирный ответ невозможен`);
+  }
 
   const fit = {};
   if (blocked && !hostile) {
@@ -256,6 +303,12 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
     // Реакция, уже испробованная против продолжающейся враждебности, теряет вес («не помогло»), но не запрещена:
     // несколько словесных ответов подряд возможны, бесконечный выбор одного и того же по весу — нет.
     for (const k of Object.keys(fit)) if (rep.tried[k]) fit[k] *= 0.55 ** rep.tried[k];
+  }
+  if (level >= 2) {
+    // Правка Б1: мирные ветви исключены; «не помогло» ослабляет только словесный ответ — драка и зов на помощь от повторов не слабеют.
+    for (const k of Object.keys(fit)) delete fit[k];
+    Object.assign(fit, assaultFits({p, level, strength: relativeStrength(npc, state.characters[actorId]), fear: Math.max(fearHit, (rel.fear ?? 0) / 100), help: aff.help.length > 0}));
+    if (fit.confront && rep.tried.confront) fit.confront *= 0.55 ** rep.tried.confront;
   }
   const chosen = pick(fit, {...p.reaction_tendencies, call_help: callHelpTendency(p)}, rng, T.impulsivity) ?? {kind: 'ignore', score: 0, fit: 0};
   const reaction = chosen.kind;
@@ -324,7 +377,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
   const intentions = goalIntentions({npc, triggers, about: actorId, rng});
   return {
     npc: npc.id, role: 'target', subject: actorId, reaction: main, label: REACTION_LABELS[main],
-    score: chosen.score, ratio: round(ratio, 3), tolerance: round(tolerance, 3), can_act: canAct,
+    score: chosen.score, ratio: round(ratio, 3), tolerance: round(tolerance, 3), can_act: canAct, ...(level !== null ? {aggression: level} : {}),
     reasons: [...new Set(reasons)], deltas: Object.values(deltas), boundary_updates: boundaryUpdates,
     decisions, repairs, triggers: [...triggers], intentions, actions, answers, answers_only: answersOnly,
     repeats: {hostile: rep.hostile, ignored_signals: rep.signals, tried: rep.tried}
@@ -374,6 +427,18 @@ export function perceive({state, witness, presence, acts, rng}) {
   const perceived = acts.filter(a => PHYSICAL.has(a.kind) || (a.volume && a.volume !== 'normal'
     ? audible({state, presence, volume: a.volume, addressee: a.target, rng, witness}) : hears));
   return {hears, perceived, missed: acts.filter(a => !perceived.includes(a))};
+}
+
+/** Ответ свидетеля нападения (правка Б2): из ценностей, привязанностей, напористости и боязни. */
+export function witnessAssaultFits({T, maxAttach, neg, fearHit, actorAttach, help}) {
+  const fit = {
+    intervene: (0.3 + 0.7 * T.assertiveness) * (0.5 + 0.5 * maxAttach + 0.5 * Math.min(1, neg)) * (1 - 0.5 * fearHit),
+    disapprove: 0.4 + 0.3 * Math.min(1, neg),
+    leave: 0.3 + 0.7 * fearHit
+  };
+  if (help) fit.call_help = 0.4 + 0.3 * (1 - T.assertiveness) + 0.3 * fearHit;
+  if (actorAttach > 0.3) fit.support_actor = 0.6 + 0.4 * actorAttach;
+  return fit;
 }
 
 export function appraiseWitness({state, npc, presence, actorId, acts, targetResults, rng}) {
@@ -448,6 +513,22 @@ export function appraiseWitness({state, npc, presence, actorId, acts, targetResu
     const aff = sceneAffordances(state, npc.id, actorId);
     if (perceived.length && aff.help.length && worst >= 2 && (valueScore < 0 || maxAttach > 0.2)) fit.call_help = 0.4 + 0.3 * Math.min(1, -valueScore) + 0.3 * fearHit;
   } else fit.ignore = 1;
+  // v3.5, правка Б2: нападение (A2+) или громкая враждебность в сцене обязательна для каждого незаметного свидетеля —
+  // даже если он прекратил разговор с игроком. Безразличие недоступно: вмешаться, позвать на помощь, убежать,
+  // осудить вслух; поддержать нападающего — только при привязанности к нему.
+  // Уровень — тот же, что у адресата (в сцене он не падает: продолжение драки после нападения — тоже нападение);
+  // драка на глазах (физический ответ адресата) — громкое событие.
+  const forced = isV35(state) && !presence.concealed && (aggressionLevel(perceived.map(a => a.kind)) >= 2
+    || perceived.some(a => a.volume === 'loud' && ACTS[a.kind].severity >= 2)
+    || targetResults.some(tr => (tr.aggression ?? 0) >= 2 && perceived.some(a => a.target === tr.npc))
+    || seenReactions.some(tr => PHYSICAL.has(REACTION_AS_ACT[tr.reaction])));
+  if (forced) {
+    const help = sceneAffordances(state, npc.id, actorId).help.length > 0;
+    const neg = Math.max(0, -valueScore);
+    for (const k of Object.keys(fit)) delete fit[k];
+    Object.assign(fit, witnessAssaultFits({T, maxAttach, neg, fearHit, actorAttach, help}));
+    reasons.push('на глазах нападение: остаться безучастным нельзя');
+  }
   const chosen = pick(fit, {...p.reaction_tendencies, call_help: callHelpTendency(p)}, rng, T.impulsivity) ?? {kind: 'ignore', score: 0, fit: 0};
   const actions = actionsFor({npcId: npc.id, actorId, reaction: chosen.kind, aff: sceneAffordances(state, npc.id, actorId), role: 'witness'});
 
@@ -481,7 +562,7 @@ export function appraiseWitness({state, npc, presence, actorId, acts, targetResu
   const intentions = goalIntentions({npc, triggers, about: actorId, rng});
   return {
     npc: npc.id, role: 'witness', subject: actorId, reaction: chosen.kind, label: REACTION_LABELS[chosen.kind],
-    score: chosen.score, perceived: perceived.map(a => a.kind), heard: hears,
+    score: chosen.score, perceived: perceived.map(a => a.kind), heard: hears, ...(forced ? {forced: true} : {}),
     reasons: [...new Set(reasons)], deltas: Object.values(deltas), knowledge, triggers: [...triggers], intentions, actions
   };
 }

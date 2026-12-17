@@ -2,7 +2,8 @@ import {readContinuityWorld,realContinuity} from './continuity.js';
 import {continuityOwnerAction,continuityOwner} from './continuity-owner.js';
 import {authorPatch,controlAudit,controlOperation,controlView} from './controls.js';
 import {playerOperation} from './player.js';
-import {validateWorld,createWorld,demoWorld,diffWorld,timestamp,bytes,MAX_BYTES} from '../web/model.js';
+import {buildWorld,checkSettings,insertWorld} from './world-factory.js';
+import {validateWorld,demoWorld,diffWorld,timestamp,bytes,MAX_BYTES} from '../web/model.js';
 
 const json = (data,status=200) => Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
 const error = (message,status) => json({error:message},status);
@@ -77,14 +78,12 @@ export async function api(request,{DB},path) {
     return json({worlds});
   }
   if (path === '/api/worlds' && request.method === 'POST') {
-    let world;
+    let world, settings;
     try {
-      world = validateWorld(input?.world ? {...input.world,id:input.id} : {...createWorld(input?.title),id:input?.id});
+      world = buildWorld({...input,id:input?.id});
+      settings = checkSettings({density:input?.density??'normal',romance:input?.romance??'opposite_sex'});
     } catch(e) { return error(e.message,400); }
-    const density=input?.density??'normal',romance=input?.romance??'opposite_sex';
-    if (!['quiet','normal','active'].includes(density)||!['opposite_sex','author_defined'].includes(romance)) return error('Проверьте настройки новой вселенной.',400);
-    const data = await add(world,input?.world ? 'Сохранение импортировано' : 'Вселенная создана');
-    if (density!=='normal'||romance!=='opposite_sex') await DB.prepare('INSERT OR IGNORE INTO world_controls(owner,world_id,mode,density,romance) VALUES (?,?,?,?,?)').bind(owner,data.id,'survival',density,romance).run();
+    const {world:data} = await insertWorld(DB,owner,world,{...settings,note:input?.world ? 'Сохранение импортировано' : 'Вселенная создана'});
     return json({world:data,summary:item(data)},201);
   }
   const route = path.match(/^\/api\/worlds\/([\w-]+)$/);

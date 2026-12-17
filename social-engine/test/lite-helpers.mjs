@@ -41,7 +41,8 @@ export function liteNarration(ctx, u, res, {extra = [], playerLines} = {}) {
   const speech = playerLines ?? res.narration_requirements.verbatim_speech;
   if (speech.length) lines.push('**Ты:**', ...speech.map(s => `— ${s}`));
   const spans = {};
-  for (const r of res.consequences.reactions) { const t = `${r.npc_name} ${r.label}.`; spans[r.id] = t; lines.push(`*${t}*`); }
+  // v3.5: фон места (role: background) не принадлежит персонажу — изображается своей строкой без имени.
+  for (const r of res.consequences.reactions) { const t = r.role === 'background' ? `${r.label}.` : `${r.npc_name} ${r.label}.`; spans[r.id] = t; lines.push(`*${t}*`); }
   lines.push(...extra);
   return {narration: lines.join('\n\n'), reaction_spans: spans};
 }

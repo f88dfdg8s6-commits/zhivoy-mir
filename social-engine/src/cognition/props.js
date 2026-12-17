@@ -43,6 +43,8 @@ export function render(p, names = {}) {
     case 'location': return `${who} ${not}был(а) в месте «${p.value}»${when}`;
     case 'visited': return `${who} ${not}бывал(а) в месте «${p.value}»${when}`;
     case 'did': return `${who} ${not}совершил(а) «${p.value}»${p.place ? ` в месте «${p.place}»` : ''}${when}`;
+    // v3.5: случившееся в месте (фон, следы вне присутствия)
+    case 'happened': return `${p.place ? `в месте «${p.place}» ` : ''}${not ? 'не ' : ''}случилось: «${p.value}»${when}`;
     default: return `${who}: ${p.predicate} ${not}= «${p.value}»${when}`;
   }
 }

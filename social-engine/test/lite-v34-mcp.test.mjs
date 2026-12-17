@@ -12,6 +12,8 @@ const NARRATOR_V33 = ['list_universes', 'set_scene', 'get_turn_context', 'submit
   'get_constitution_coverage', 'get_constitution_history', 'record_canon', 'get_canon', 'get_game_brief', 'rewrite_narration', 'mark_contact'];
 // Создание игр из чата (v3.4, пользовательское управление вселенными): ровно эти три сверх прежних 22.
 const NARRATOR_NEW = ['create_universe', 'import_universe', 'introduce_character'];
+// v3.5: места (работают только во вселенных lite-3.5; во вселенных v3.3/v3.4 отвечают INVALID_STATE).
+const NARRATOR_V35 = ['describe_place', 'list_places', 'record_place_change'];
 const REQUIRED_V33 = {submit_action: ['acts', 'actor_id', 'expected_revision', 'operation_id', 'player_text', 'turn_id', 'universe_id'],
   submit_narration: ['expected_revision', 'narration', 'operation_id', 'reaction_spans', 'turn_id', 'universe_id'],
   advance_time: ['expected_revision', 'hours', 'operation_id', 'universe_id'], get_turn_context: ['universe_id']};
@@ -36,8 +38,8 @@ test('v3.4 MCP: прежние 22 инструмента рассказчика 
   const ctx = liteSetup();
   await withServer(ctx, async base => {
     const tools = (await rpc(base, ctx.tokens.narrator, 'tools/list')).tools;
-    assert.deepEqual(tools.map(t => t.name).sort(), [...NARRATOR_V33, ...NARRATOR_NEW].sort());
-    for (const t of ['upsert_character', 'set_character_status', 'get_cognition', 'get_history', 'upgrade_rules', 'world_observation', 'amend_canon']) assert.ok(!tools.some(x => x.name === t), t);
+    assert.deepEqual(tools.map(t => t.name).sort(), [...NARRATOR_V33, ...NARRATOR_NEW, ...NARRATOR_V35].sort());
+    for (const t of ['upsert_character', 'set_character_status', 'get_cognition', 'get_history', 'upgrade_rules', 'world_observation', 'amend_canon', 'amend_place']) assert.ok(!tools.some(x => x.name === t), t);
     for (const [name, req] of Object.entries(REQUIRED_V33)) assert.deepEqual([...tools.find(t => t.name === name).inputSchema.required].sort(), [...req].sort(), name);
     assert.ok((await rpc(base, ctx.tokens.owner, 'tools/list')).tools.some(t => t.name === 'upgrade_rules'));
     const init = await rpc(base, ctx.tokens.narrator, 'initialize', {protocolVersion: '2025-06-18'});

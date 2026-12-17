@@ -8,7 +8,9 @@ import {propositionSchema} from '../cognition/props.js';
 import {LEVELS, enforcementRegistry} from '../constitution/store.js';
 import {stampFor} from './presentation.js';
 import {gameTime, parseStart} from './calendar.js';
-import {RULES, RULES_V34, isV34} from './rules.js';
+import {RULES, RULES_V34, RULES_V35, isV34, isV35} from './rules.js';
+import {ambienceView} from './ambience.js';
+import {placeProblems, placeSchema} from './places.js';
 import {nowMs} from './time.js';
 
 const op = {operation_id: id};
@@ -36,7 +38,7 @@ export function liteToolDefs({sceneSchema}) {
     ['approve_constitution', 'constitution.amend', obj({...op, version: int(1, 1e6), hash: str(64, 64)}, ['operation_id', 'version', 'hash']), true,
       'Только автор: утвердить предложенную редакцию по хешу. Правила владельцев, противоречащие ей, приостанавливаются с указанием статьи.'],
     ['import_universe', 'universe.create', obj({...op, universe: universeSpec, characters: arr(characterSchema, 200, 1), canon: arr(canonEntry, 2000), scene: sceneSchema,
-      knowledge: arr(knowledgeSpec, 2000)}, ['operation_id', 'universe', 'characters']), true,
+      knowledge: arr(knowledgeSpec, 2000), places: arr(placeSchema, 200)}, ['operation_id', 'universe', 'characters']), true,
       'Создать новую отдельную игру «Живой мир Lite» целиком: universe (universe_id — новый, title — название, calendar.start — игровые дата и время ГГГГ-ММ-ДДTЧЧ:ММ, genre; rules по умолчанию lite-3.4), characters (персонаж игрока и NPC: биография, полная личность, цели, отношения), canon (стартовые обстоятельства), knowledge (что конкретный NPC знает к началу), scene (начальная сцена с местом). Ничего не достраивается: при неполных данных импорт отклоняется целиком со списком недостающего. Существующая вселенная не перезаписывается; рассказчику — без совпадения названия с уже доступной игрой. Повтор с тем же operation_id не создаёт второй мир.'],
     ['record_canon', 'turn.narrate', obj({...op, ...uni, ...rev, entry: canonEntry, turn_id: id, quote: str(2000, 1), goal: goalSpec}, ['operation_id', 'universe_id', 'expected_revision', 'entry', 'turn_id', 'quote']), true,
       'Рассказчик: занести в канон то, что установлено сохранённым ходом (цитата из его текста обязательна). Существующие записи рассказчик не меняет. v3.4: entry.proposition — формальная запись факта; goal — цель NPC, которую он сам высказал в этом ходе, с проектом aim (этапы и требования: help, relation, knowledge, effort, confirmed).'],
@@ -165,6 +167,16 @@ export const liteHandlers = {
       if (!c) problems.push(`знание ${j + 1}: неизвестный персонаж ${k.npc}`);
       else if (c.kind !== 'npc') problems.push(`знание ${j + 1}: ${k.npc} — не NPC (знания игрока не моделируются)`);
     }
+    // v3.5: стартовые места — только в правилах lite-3.5; связанные NPC — из импортируемых персонажей.
+    if (input.places?.length) {
+      if (spec.rules !== RULES_V35) problems.push('места (places) — правила lite-3.5');
+      const chars = Object.fromEntries(input.characters.map(c => [c.id, c]));
+      const seen = new Set();
+      for (const P of input.places) {
+        if (seen.has(P.id)) problems.push(`место ${P.id} указано дважды`); seen.add(P.id);
+        problems.push(...placeProblems(P, chars).map(x => `место ${P.id}: ${x}`));
+      }
+    }
     if (problems.length) fail('IMPORT_INCOMPLETE', 'Импорт отклонён целиком: исправьте исходные данные. Отсутствующие сведения не придумываются.', {details: {problems}});
     const created = this.t_create_universe(principal, {universe_id: spec.universe_id, title: spec.title, mode: spec.mode ?? 'standard', profile: 'lite',
       calendar: spec.calendar, ...(spec.sandbox !== undefined ? {sandbox: spec.sandbox} : {}), genre: spec.genre ?? '', ...(spec.rules ? {rules: spec.rules} : {})});
@@ -177,6 +189,10 @@ export const liteHandlers = {
     });
     for (const k of input.knowledge ?? []) this.t_world_observation(principal, {universe_id: u, expected_revision: r(), npc_ids: [k.npc], proposition: k.proposition,
       circumstances: k.circumstances ?? 'знал(а) до начала истории', ...(k.reliability !== undefined ? {reliability: k.reliability} : {})});
+    if (input.places?.length) this.mutate(principal, {universe_id: u, expected_revision: r()}, (state, emit) => {
+      for (const P of input.places) emit('place_registered', {place: P, at_ms: nowMs(state), cause: {kind: 'imported', by: principal.id}});
+      return {};
+    });
     if (input.scene) this.t_set_scene(principal, {universe_id: u, expected_revision: r(), scene: input.scene});
     const st = this.store.universe(u).state;
     return {universe_id: u, title: st.title, rules: st.rules ?? 'lite-3.3', revision: r(), characters: input.characters.length, canon: input.canon?.length ?? 0,
@@ -284,6 +300,8 @@ export const liteHandlers = {
       // v3.2: длительность хода и смысл строки оформления.
       ...(compact ? {} : {turn_time: {stamp_means: 'начало хода', duration: 'submit_action.duration_seconds (обязательно; 0 — мгновенно; OOC, «перепиши», отозванные и несохранённые ходы времени не занимают)',
         manual: 'advance_time — только время вне хода (перемотка, сон, дорога); время хода туда не добавляйте'}}), // компактно: это есть в инструкции сервера
+      // v3.5: фон места — только воспринимаемое персонажем игрока и явное состояние места.
+      ...(isV35(state) ? {ambience: ambienceView(state, {full: !compact})} : {}),
       present_bonds: (state.bonds ?? []).filter(b => b.status === 'active' && here.has(b.a) && here.has(b.b)).map(b => ({kind: b.kind, a: b.a, b: b.b})),
       canon_recent: (state.canon ?? []).slice(-20).map(e => ({id: e.id, text: e.text, kind: e.kind, holder: e.holder ?? null}))
     };

@@ -6,6 +6,7 @@ import {applyConsequences} from './social/resolve.js';
 import {emptyCognition} from './social/state.js';
 import {reduceLite} from './lite/reduce.js';
 import {applyScene} from './lite/scene.js';
+import {commitAmbience, enterPlace} from './lite/ambience.js';
 import {absMs, isV34} from './lite/rules.js';
 
 export function reduce(state, {type, payload: p}) {
@@ -42,6 +43,7 @@ export function reduce(state, {type, payload: p}) {
         // Новая сцена — новый отсчёт инициатив; несказанная сводка прежней сцены к новой не относится.
         if (p.scene.id !== state.scene.id || !state.scene_life) state.scene_life = {scene_seq: state.clock.scene_seq, cursor: Math.floor(at / 60_000), cool: {}, recap: []};
       }
+      if (p.ambience !== undefined) enterPlace(state, p); // v3.5: вход в место (или уход из описанного места)
       state.scene = p.scene;
       return state;
     }
@@ -111,6 +113,7 @@ export function reduce(state, {type, payload: p}) {
         applyScene(state, t.consequences.scene);
         state.scene_life.recap = state.scene_life.recap.slice(t.consequences.scene.recap_consumed);
       }
+      if (t.consequences.ambience) commitAmbience(state, t.consequences.ambience); // v3.5: фон окна хода
       for (const x of p.told ?? []) state.social_log.push({id: `s${++state.counters.social}`, kind: 'told_player', ...x, turn_seq: state.turn_seq});
       t.status = 'committed';
       t.final = {attempt: p.attempt, source: p.source, narration: p.narration, unverified: p.unverified};

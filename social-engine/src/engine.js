@@ -40,7 +40,9 @@ import {gameTime, parseStart} from './lite/calendar.js';
 import {stripOoc} from './lite/ooc.js';
 import {mannerOf, manifestationsFor} from './lite/voice.js';
 import {memoryView} from './social/memory.js';
-import {RULES, RULES_V34, absMs, defaultLiteRules, isV34} from './lite/rules.js';
+import {RULES, RULES_V33, RULES_V34, RULES_V35, absMs, defaultLiteRules, isV34, isV35} from './lite/rules.js';
+import {ambienceReactions, ambienceStep, warmExtras} from './lite/ambience.js';
+import {placeHandlers, placeProblems, placeSchema, placeToolDefs} from './lite/places.js';
 
 /** Компактный контекст Lite: сколько символов последних повествований повторять (полный текст уже есть в чате и в get_turn). */
 const RECENT_CHARS = 800;
@@ -56,11 +58,11 @@ const portraitOf = c => {
 export const ROLES = ['owner', 'narrator', 'controller', 'player', 'server', 'author'];
 export const CAPS = deepFreeze({
   owner: ['world.manage', 'read.hidden', 'universe.create', 'universe.manage', 'character.manage', 'character.introduce', 'rules.manage', 'rules.read', 'turn.submit', 'turn.interpret',
-    'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.review', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify', 'canon.amend'],
+    'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.review', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify', 'canon.amend', 'place.describe', 'place.amend'],
   // Рассказчик создаёт новые вселенные Lite (universe.create) и вводит в игру новых NPC (character.introduce).
   // Скрытого слоя (read.hidden), правки существующих персонажей (character.manage) и управления вселенной у него нет.
   narrator: ['rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'scene.set', 'time.advance', 'read.full', 'read.public',
-    'universe.create', 'character.introduce'],
+    'universe.create', 'character.introduce', 'place.describe'],
   controller: ['read.hidden', 'rules.read', 'turn.review', 'read.full', 'read.public', 'integrity.verify'],
   player: ['rules.read', 'turn.submit', 'turn.withdraw', 'read.public'],
   server: ['world.manage', 'rules.read', 'turn.submit', 'turn.interpret', 'turn.narrate', 'turn.commit', 'turn.commit_strict', 'turn.withdraw', 'scene.set', 'time.advance', 'read.full', 'read.public', 'integrity.verify'],
@@ -78,7 +80,9 @@ const sceneSchema = obj({id, title: str(300), publicness: oneOf(['public', 'priv
   present: arr(obj({id, distance: oneOf(['near', 'far']), concealed: bool, role: oneOf(['staff', 'guest'])}, ['id', 'distance']), 100), tags: arr(str(60), 20),
   place: str(120, 1), time_slot: str(60, 1), location: str(200, 1),
   // v3.2: явные возможности сцены. Без них движок не придумывает выходов и помощи.
-  exits: arr(str(120, 1), 10), help: arr(obj({id, label: str(200, 1)}, ['label']), 10)}, ['id', 'publicness', 'noise', 'present']);
+  exits: arr(str(120, 1), 10), help: arr(obj({id, label: str(200, 1)}, ['label']), 10),
+  // v3.5: описанное место (реестр мест); в lite-3.5 обязательно.
+  place_id: id}, ['id', 'publicness', 'noise', 'present']);
 // traces (только «Живой мир Lite»): следы, которые оставило само действие; улика указывает только на этот факт.
 // v3.4: для said — адресат (to) и громкость (volume): тихое слышит адресат и лишь случайно стоящий рядом.
 const factSchema = obj({mode: oneOf(['said', 'visible', 'covert']), quote: str(5000, 1), proposition: propositionSchema,
@@ -91,11 +95,11 @@ const scopeSchema = {type: 'string', maxLength: 120, pattern: '^(global|universe
 export const TOOLS = [
   ['list_universes', 'read.public', obj({}), false, 'Список доступных вселенных.'],
   ['create_universe', 'universe.create', obj({...op, ...uni, title: str(200, 1), mode: oneOf(['standard', 'strict']), profile: oneOf(['engine', 'lite']),
-    calendar: obj({start: str(16, 16)}, ['start']), sandbox: bool, genre: str(200), rules: oneOf(RULES)}, ['operation_id', 'universe_id', 'title', 'mode']), true,
+    calendar: obj({start: str(16, 16)}, ['start']), sandbox: bool, genre: str(200), rules: oneOf(RULES), places: arr(placeSchema, 200)}, ['operation_id', 'universe_id', 'title', 'mode']), true,
     'Создать вселенную. strict — повествование публикуется только после проверки независимым контролёром через шлюз. profile=lite — «Живой мир Lite» (конституция, календарь, оформление ответа); sandbox — изолированная тестовая вселенная.'],
   ['upsert_character', 'character.manage', obj({...op, ...uni, ...rev, character: characterSchema}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
     'Создать или изменить персонажа. Для NPC обязательна полная индивидуальная личность.'],
-  ['introduce_character', 'character.introduce', obj({...op, ...uni, ...rev, character: characterSchema}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
+  ['introduce_character', 'character.introduce', obj({...op, ...uni, ...rev, character: characterSchema, from_extra: str(160, 1)}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
     'Lite: ввести в игру нового NPC, появившегося по ходу истории. Только новый id и только NPC с полной личностью (характер, ценности, цели, отношения к уже известным). Существующих персонажей так изменить нельзя. Новый NPC ничего не знает о прошлом мира: узнаёт только в игре. Чтобы он оказался в сцене — затем set_scene.'],
   ['set_character_status', 'character.manage', obj({...op, ...uni, ...rev, character_id: id, status: oneOf(['alive', 'unconscious', 'dead']), reason: str(1000, 1)},
     ['operation_id', 'universe_id', 'expected_revision', 'character_id', 'status', 'reason']), true, 'Изменить статус персонажа (только владелец или доверенный сервер мира).'],
@@ -151,7 +155,8 @@ export const TOOLS = [
   ['edit_rule', 'rules.manage', obj({...op, rule_id: id, text: str(50000, 1), priority: int(1, 100)}, ['operation_id', 'rule_id', 'text']), true, 'Новая версия правила (требует утверждения; прежняя действует до него).'],
   ['set_rule_status', 'rules.manage', obj({...op, rule_id: id, action: oneOf(['disable', 'enable', 'archive', 'restore']), reason: str(2000)}, ['operation_id', 'rule_id', 'action']), true,
     'Отключить, включить, архивировать или восстановить правило. Только владелец.'],
-  ...liteToolDefs({sceneSchema})
+  ...liteToolDefs({sceneSchema}),
+  ...placeToolDefs()
 ].map(([name, cap, schema, write, description]) => deepFreeze({name, cap, schema, write, description}));
 Object.freeze(TOOLS);
 const TOOL_MAP = new Map(TOOLS.map(t => [t.name, t]));
@@ -291,11 +296,24 @@ export class SocialEngine {
     const rules = lite ? input.rules ?? defaultLiteRules() : null;
     const payload = {id: input.universe_id, title: input.title, mode: input.mode, owner: principal.id, created_at: nowIso(),
       ...(lite ? {profile: 'lite', calendar: {start: input.calendar.start}, genre: input.genre ?? '', constitution} : {}), ...(sandbox ? {sandbox: true} : {}),
-      ...(rules === RULES_V34 ? {rules} : {})};
-    const state = reduce({}, {type: 'universe_created', payload});
-    const revision = this.store.append(input.universe_id, {expectedRevision: 0, events: [{type: 'universe_created', payload}], state, stateHash: hashOf(state), principal, owner: principal.id});
+      ...(rules && rules !== RULES_V33 ? {rules} : {})};
+    let state = reduce({}, {type: 'universe_created', payload});
+    const events = [{type: 'universe_created', payload}];
+    // v3.5: стартовые места (их репертуар описан при создании игры).
+    if (input.places?.length) {
+      if (rules !== RULES_V35) fail('INVALID_INPUT', 'Места (places) — правила lite-3.5; в прежних версиях правил их нет.');
+      const ids = new Set();
+      for (const P of input.places) {
+        if (ids.has(P.id)) fail('INVALID_INPUT', `Место ${P.id} указано дважды.`); ids.add(P.id);
+        const problems = placeProblems(P, state.characters);
+        if (problems.length) fail('INVALID_INPUT', `Описание места ${P.id} отклонено: ${problems.join('; ')}.`, {details: {problems}});
+        const ev = {type: 'place_registered', payload: {place: P, at_ms: absMs(state), cause: {kind: 'created', by: principal.id}}};
+        state = reduce(state, ev); events.push(ev);
+      }
+    }
+    const revision = this.store.append(input.universe_id, {expectedRevision: 0, events, state, stateHash: hashOf(state), principal, owner: principal.id});
     this.store.grantUniverse(principal.id, input.universe_id);
-    return {universe_id: input.universe_id, revision};
+    return {universe_id: input.universe_id, revision, ...(rules ? {rules} : {})};
   }
   t_upsert_character(principal, input) {
     const c = validateCharacter(input.character);
@@ -317,6 +335,18 @@ export class SocialEngine {
       ...(c.personality?.attachments ?? []).filter(a => !known(a.to)).map(a => `привязанность к неизвестному персонажу ${a.to}`),
       ...(c.personality?.goals ?? []).flatMap(g => g.aim ? aimProblems(g.aim, new Set([...Object.keys(s.characters), c.id])).map(x => `цель ${g.id}: ${x}`) : [])];
     if (problems.length) fail('INVALID_INPUT', `Новый NPC задан не полностью: ${problems.join('; ')}.`, {details: {problems}});
+    // v3.5: статист фона становится полноценным NPC (по действию игрока и решению рассказчика, не движком).
+    if (input.from_extra !== undefined) {
+      if (!isV35(s)) fail('INVALID_STATE', 'from_extra — правила lite-3.5.');
+      const x = (s.ambience?.extras ?? []).find(e => e.id === input.from_extra) ?? fail('INVALID_INPUT', `Статиста ${input.from_extra} сейчас в сцене нет (или он уже стал персонажем).`);
+      const character = validateCharacter(c);
+      return this.mutate(principal, input, (state, emit) => {
+        this.noPendingTurn(state);
+        emit('character_upserted', {character: {...character, from_extra: x.id}});
+        emit('extra_promoted', {extra_id: x.id, place: s.ambience.place_id, character_id: c.id});
+        return {character_id: c.id, introduced: true, from_extra: x.id};
+      });
+    }
     const res = this.t_upsert_character(principal, input);
     return {...res, introduced: true};
   }
@@ -350,7 +380,18 @@ export class SocialEngine {
         if (!changed && !r) fail('NPC_DEPARTED', `${state.characters[d.npc]?.name ?? d.npc} ушёл(ушла) из этой сцены. Вернуть персонажа можно только явным returns с причиной.`, {details: {npc: d.npc, because_of: d.because_of}});
         returning.push({npc: d.npc, reason: r?.reason ?? 'появляется в новой сцене', via: r ? 'explicit_return' : 'scene_change'});
       }
-      emit('scene_set', {scene});
+      let entering;
+      if (this.isLite(state) && isV35(state)) {
+        if (!scene.place_id) fail('INVALID_INPUT', 'В правилах lite-3.5 сцена ссылается на описанное место: scene.place_id (list_places; новое место — describe_place).');
+        // Вход в место: люди восстанавливаются той же функцией времени (без событий и без предыстории); то же место — фон продолжается.
+        if (scene.place_id !== state.ambience?.place_id || !state.ambience) {
+          const P = state.places?.[scene.place_id];
+          const now = absMs(state);
+          entering = P ? {place_id: P.id, scene_seq: state.clock.scene_seq + (changed ? 1 : 0), cursor: Math.floor(now / 60_000), seq: state.ambience?.seq ?? 0,
+            extras: warmExtras({state, seed: this.store.seed(state.id), place: P, toMs: now}), happenings: [], pending: []} : null;
+        }
+      }
+      emit('scene_set', {scene, ...(entering !== undefined ? {ambience: entering} : {})});
       for (const r of returning) emit('npc_returned', r);
       // Присутствие в сцене — наблюдение: кто где был в какое время (если сцена указывает место и время).
       const sc = state.scene;
@@ -563,6 +604,15 @@ export class SocialEngine {
       consequences.scene = {...scene, recap_consumed: recap.length};
       consequences.reactions.push(...sceneReactions(turnId, recap, scene));
     }
+    // v3.5: фон места за время хода — запечатывается вместе с реакциями; заметное и критическое, воспринятое
+    // персонажем игрока, обязательно к изображению (role: background); обычный фон — по усмотрению рассказчика.
+    if (this.isLite(state) && isV35(state) && t.duration_ms !== undefined && state.ambience) {
+      const step = ambienceStep({state, seed: this.store.seed(state.id), toMs: absMs(state) + t.duration_ms, mode: 'turn', mind});
+      const reactions = ambienceReactions(turnId, state, step);
+      consequences.ambience = {...step, pending_consumed: state.ambience.pending.length,
+        shown_conditions: reactions.filter(r => r.condition).map(r => r.condition), shown_happenings: reactions.filter(r => r.happening).map(r => r.happening)};
+      consequences.reactions.push(...reactions);
+    }
     consequences.hidden = mind.consequences({world_facts: worldFacts});
     consequences.hash = hashOf({...consequences, hash: undefined});
     emit('turn_resolved', {turn_id: turnId, consequences});
@@ -574,7 +624,10 @@ export class SocialEngine {
     return {consequences: {hash: c.hash, reactions: c.reactions,
       decisions_created: c.decisions_created, decisions_revoked: c.decisions_revoked, decisions_kept: c.decisions_kept,
       intentions: c.intentions, ...(c.scene ? {scene: {initiatives: c.scene.initiatives.map(({id, npc, kind, label, reveal}) => ({id, npc, kind, label, ...(reveal ? {reveal} : {})})),
-        ...(c.scene.deferred.length ? {deferred: c.scene.deferred} : {})}} : {}), ...(c.actions ? {actions: c.actions.map(({npc, kind, label, to, to_label, outcome, via}) => ({npc, kind, label, ...(to !== undefined ? {to, to_label, outcome} : {}), ...(via ? {via} : {})}))} : {})},
+        ...(c.scene.deferred.length ? {deferred: c.scene.deferred} : {})}} : {}),
+      // v3.5: фон окна хода — что началось (с отметкой, воспринял ли персонаж игрока) и что отложено; чужие наблюдения не раскрываются.
+      ...(c.ambience ? {ambience: {started: c.ambience.started.map(({id, type, tier, label, zone, loud, started_ms, ends_ms, addressee, perceived}) =>
+        ({id, type, tier, label, zone, loud, started_ms, ends_ms, ...(addressee ? {addressee} : {}), perceived: {player: perceived.player}})), deferred: c.ambience.deferred}} : {}), ...(c.actions ? {actions: c.actions.map(({npc, kind, label, to, to_label, outcome, via}) => ({npc, kind, label, ...(to !== undefined ? {to, to_label, outcome} : {}), ...(via ? {via} : {})}))} : {})},
     narration_requirements: {
       reaction_spans: c.reactions.map(r => ({id: r.id, npc: r.npc_name, must_depict: r.label, ...(r.optional ? {optional: true} : {}),
         ...(t.constitution && state ? {manifestations: manifestationsFor(r, state.characters[r.npc])} : {})})),
@@ -917,7 +970,7 @@ export class SocialEngine {
   }
 }
 
-Object.assign(SocialEngine.prototype, liteHandlers, {
+Object.assign(SocialEngine.prototype, liteHandlers, placeHandlers, {
   /** Статьи, исполнение которых в этом ходе не проверено ни кодом, ни контролёром (честная пометка для обычного режима). */
   constitutionUnverified(c) {
     return constitutionUnverifiedList(c);

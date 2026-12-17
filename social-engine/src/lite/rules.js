@@ -3,8 +3,12 @@
 // без расхождений, а новое поведение включает только явный перевод владельцем (upgrade_rules).
 export const RULES_V33 = 'lite-3.3';
 export const RULES_V34 = 'lite-3.4';
-export const RULES = Object.freeze([RULES_V33, RULES_V34]);
-export const isV34 = state => state?.rules === RULES_V34;
+// v3.5: живое окружение (места, фон, следы вне присутствия). Всё поведение v3.4 в ней сохраняется.
+export const RULES_V35 = 'lite-3.5';
+export const RULES = Object.freeze([RULES_V33, RULES_V34, RULES_V35]);
+/** Правила v3.4 и новее (v3.5 включает всё поведение v3.4). */
+export const isV34 = state => state?.rules === RULES_V34 || state?.rules === RULES_V35;
+export const isV35 = state => state?.rules === RULES_V35;
 /**
  * Версия правил для НОВЫХ вселенных без явного rules: v3.4. SOCIAL_LITE_RULES=lite-3.3 — прежняя (так прогоняется
  * регрессионный набор тестов v3.3: существующие сохранения живут по ней, пока владелец их не переведёт).

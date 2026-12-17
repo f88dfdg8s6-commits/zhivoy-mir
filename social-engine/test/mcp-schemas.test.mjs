@@ -25,6 +25,9 @@ test('схемы для шлюза совпадают с ответом серв
     assert.ok(t('submit_narration').properties.told);
     assert.ok(t('record_canon').properties.goal);
     assert.ok(t('import_universe').properties.knowledge);
-    for (const n of ['unspoken', 'told', 'goal', 'knowledge']) for (const x of live) assert.ok(!(x.inputSchema.required ?? []).includes(n), `${x.name}.${n} необязателен`);
+    // v3.5: место сцены и места при импорте — необязательные параметры (обязательны только по правилам lite-3.5, проверка в движке).
+    assert.ok(t('set_scene').properties.scene.properties.place_id && !(t('set_scene').properties.scene.required ?? []).includes('place_id'));
+    assert.ok(t('import_universe').properties.places && t('create_universe').properties.places);
+    for (const n of ['unspoken', 'told', 'goal', 'knowledge', 'places']) for (const x of live) assert.ok(!(x.inputSchema.required ?? []).includes(n), `${x.name}.${n} необязателен`);
   } finally { server.close(); server.closeAllConnections(); ctx.engine.close(); }
 });

@@ -27,7 +27,8 @@ import {applyConsequences} from '../social/resolve.js';
 import {parseStart} from './calendar.js';
 import {PERIOD_HOURS, PERIOD_MS, DAY_PERIODS, lifePeriod, pairKey} from './life.js';
 import {hashOf, round} from '../util.js';
-import {isV34} from './rules.js';
+import {isV34, isV35} from './rules.js';
+import {ambienceStep, offscreenPeriod} from './ambience.js';
 import {agendaPeriod} from './agenda.js';
 import {reduce} from '../reducer.js';
 import {Mind} from '../cognition/mind.js';
@@ -81,6 +82,12 @@ export function advanceLite({state, hours, ms, seed, emit, wait = false}) {
       sceneFrom = null;
     }
   };
+  // v3.5: фон места сцены в ожидании — по тем же минутам (каждая один раз); событие пишется, только если курсор сдвинулся.
+  const ambUntil = until => {
+    if (!wait || !isV35(state) || !state.ambience) return;
+    const s = ambienceStep({state, seed, toMs: until, mode: 'wait'});
+    if (s.cursor > state.ambience.cursor) emit('ambience_minutes', {ambience: s});
+  };
   const sceneDone = () => {
     if (!sceneWait || sceneFrom === null || sceneFrom === sceneLife(state).cursor) return;
     emit('scene_minutes', {scene: {from: sceneLife(state).cursor, cursor: sceneFrom, mode: 'wait', initiatives: [], deferred: [],
@@ -89,6 +96,7 @@ export function advanceLite({state, hours, ms, seed, emit, wait = false}) {
   while ((state.life.cursor + 1) * PERIOD_MS <= end) {
     const k = state.life.cursor, boundary = (k + 1) * PERIOD_MS;
     sceneUntil(boundary);
+    ambUntil(boundary);
     if (boundary > t) { emit('clock_advanced', {ms: boundary - t}); t = boundary; }
     const weight = round((boundary - Math.max(k * PERIOD_MS, state.life.accounted_from)) / PERIOD_MS, 6);
     const h = PERIOD_HOURS * weight, pseed = `${seed}:period:${k}`;
@@ -101,9 +109,16 @@ export function advanceLite({state, hours, ms, seed, emit, wait = false}) {
     if (agenda) emit('agenda_period', {period: k, agenda});
     const cognition = cognitionTick({state, hours: h, seed: pseed, tick: state.clock.tick_seq});
     emit('cognition_updated', {consequences: cognition, period: k});
+    // v3.5: события мест без игрока — при наступлении периода (не при возвращении игрока; не задним числом).
+    if (isV35(state)) {
+      const off = offscreenPeriod({state, seed, period: k});
+      // Период записывается, если хоть одно место было рассмотрено: «проверено, ничего не случилось» — тоже след.
+      if (off.places.length || off.skipped_places) emit('offscreen_period', off);
+    }
     processed.push({period: k, tick, life, cognition, ...(agenda ? {agenda} : {})});
   }
   sceneUntil(end);
+  ambUntil(end);
   sceneDone();
   if (end > t) emit('clock_advanced', {ms: end - t});
   return processed;
@@ -130,6 +145,8 @@ export function reduceLiteTime(state, type, p) {
       for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) pairs.push(pairKey(ids[i], ids[j]));
       L.day.met = [...new Set([...L.day.met, ...pairs])].sort();
       for (const a of ids) for (const b of ids) if (state.characters[a].kind !== 'player' && state.characters[b].kind === 'player') L.last_together[`${a}|${b}`] = now;
+      // v3.5: место сцены посещалось до этого момента (для событий вне присутствия).
+      if (isV35(state) && state.ambience && state.places?.[state.ambience.place_id]) state.places[state.ambience.place_id].last_present_ms = now;
       // v3.4: сколько времени текущего периода каждый провёл в сцене — это время он не мог провести где-то ещё.
       if (isV34(state)) {
         const k = Math.floor((now - 1) / PERIOD_MS);

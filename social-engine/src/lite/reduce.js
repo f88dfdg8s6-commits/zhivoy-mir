@@ -2,10 +2,12 @@ import {reduceLiteTime} from './time.js';
 import {applyConsequences} from '../social/resolve.js';
 import {absMs, isV34} from './rules.js';
 import {applyScene} from './scene.js';
+import {reduceAmbience} from './ambience.js';
 // Чистые изменения состояния для событий режима «Живой мир Lite» (без времени, случайности и сети).
 /** Изменения редьюсера для событий режима Lite. */
 export function reduceLite(state, type, p) {
   if (reduceLiteTime(state, type, p)) return true;
+  if (reduceAmbience(state, type, p)) return true;
   switch (type) {
     case 'canon_recorded':
       state.canon ??= [];

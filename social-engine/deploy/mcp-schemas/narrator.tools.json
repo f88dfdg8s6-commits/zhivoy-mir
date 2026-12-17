@@ -15,10 +15,11 @@
     "read.full",
     "read.public",
     "universe.create",
-    "character.introduce"
+    "character.introduce",
+    "place.describe"
   ],
-  "instructions": "Social Engine рассчитывает социальные реакции NPC до повествования и хранит их на сервере.\nХод: get_turn_context → submit_action (дословный текст игрока + акты с дословными цитатами) → submit_narration (каждая запечатанная реакция изображена; reaction_spans) с commit=true.\nЗапечатанные реакции изменить нельзя. При отказе проверки исправьте текст или вызовите commit_turn с fallback=true.\nЧто игрок сообщает или делает, передавайте в submit_action.facts: said — сказанное вслух, visible — заметное присутствующим, covert — скрытое; proposition в формальном виде, единые обозначения мест и времени; quote — дословно из текста.\nNPC сами замечают противоречия и расследуют. Не намекайте на их подозрения, пока get_turn_context не даст основания (encounter_briefs, намерения при встрече).\nМысли персонажа — не реплики: невысказанное не оформляйте как said. При исправлении (revise_interpretation) передайте и acts, и facts целиком; facts: [] удаляет все факты.\nХудожественный профиль: естественная взрослая речь допустима. Не удаляйте и не заменяйте реплики игрока из-за отдельных слов; смысл определяйте по контексту, характерам и обстоятельствам, в пределах правил своей модели.\n«Живой мир Lite» (profile=lite): в начале каждого чата вызовите get_game_brief и get_constitution — это та же игра, ничего не придумывайте заново. Конституция — полный авторский текст правил; уровень исполнения каждой статьи указан честно.\nLite: каждый ответ начинайте строками presentation.heading и presentation.stamp из контекста; время двигайте только advance_time (поездки, сон, перемотка — одним вызовом, NPC за это время живут сами); «перепиши» — rewrite_narration; внеигровые сообщения не записывайте как ход.\nLite: в submit_action обязательно duration_seconds — сколько игрового времени занимает этот ход (реплика — секунды, ожидание — минуты; 0 — мгновенно). Сервер прибавит его один раз при сохранении; не дублируйте его через advance_time. Строка оформления показывает время начала хода.\nLite: у каждой просьбы свой ответ (reactions с role=answer): согласие на одну не делает согласия на другую. Исполненные действия NPC (уход, отход, прекращение обслуживания, попытка позвать на помощь) уже произошли: ушедший не говорит и не возвращается без нового события (set_scene.returns); помощь — только попытка, результат не досочиняйте. Помеченное optional неизменное бездействие свидетеля можно не повторять.\nLite, скорость: после ответа submit_narration с committed=true контекст следующего хода уже лежит в next_context — не вызывайте get_turn_context повторно. Контекст компактный: память NPC — то, что персонаж помнит сейчас (times — сколько раз повторялось; забытые мелочи не показываются, их не воскрешайте), portrait — вкусы, опасения, привязанности. Полная карточка — get_character, полный контекст — detail=full; нужны редко.\nLite: по умолчанию не добавляйте технический отчёт после хода. Никогда не сообщайте, что ход сохранён, без ответа сервера committed=true, и не изображайте вызовы инструментов, которых не было. Если сервер недоступен — так и скажите. Пункты llm_checklist без независимого контролёра остаются непроверенными.\nLite: установленное в игре заносите в канон (record_canon с цитатой). Изменить канон может только владелец по распоряжению автора. Входящие обращения NPC (incoming_contacts) покажите естественно и отметьте mark_contact.\nLite v3.4 (rules=lite-3.4): мысли и личные заметки игрока — в submit_action.unspoken (дословно): это не речь. Тихо сказанное — volume (whisper|quiet) с адресатом рядом; остальные слышат лишь случайно — решает сервер.\nLite v3.4: reactions с role=initiative — то, что NPC сделали сами за время хода (подошли, высказали, рассказали, ушли); role=recap — что произошло, пока шло время. Это уже случилось: изобразите каждое, не отменяйте и не досочиняйте исход за игрока.\nLite v3.4: may_tell — что NPC может рассказать, если зайдёт речь (своё знание, с основанием); это не значит, что он уже рассказал. Рассказанное в ходе отметьте в submit_narration.told (ref). Чужого знания NPC не приписывайте.\nНовое РП («хочу создать новое РП»): сначала согласуйте с игроком персонажа, NPC (биография, характер, цели, отношения, кто что знает), дату и время, жанр, место и начальную сцену; ничего важного не досочиняйте молча. Затем один вызов import_universe с новым universe_id (латиница, без пробелов) и operation_id; при повторе отправляйте тот же operation_id. Если ответ TITLE_EXISTS или UNIVERSE_EXISTS — прежняя игра цела: предложите продолжить её или другое название. После создания — get_game_brief и первый ход.\nПродолжить игру в новом чате: list_universes (название, жанр, игровая дата, число ходов) → игрок выбирает → get_game_brief → get_turn_context. Вселенные независимы: персонажей, знания, отношения и события из одной в другую не переносите; новая игра с теми же персонажами — только по явному решению игрока и как новый импорт.\nНовый NPC по ходу игры: introduce_character (новый id, полная личность), затем set_scene. Существующих персонажей так не меняют; знаний о прошлом мира новому NPC не давайте — он узнаёт всё в игре.\nОграничение: сервер контролирует только сохранение состояния. Он не может помешать клиенту (например, обычному ChatGPT) показать пользователю текст, не прошедший проверку. Гарантированная публикация только проверенного текста возможна лишь через внешний строгий шлюз.",
-  "tool_count": 25,
+  "instructions": "Social Engine рассчитывает социальные реакции NPC до повествования и хранит их на сервере.\nХод: get_turn_context → submit_action (дословный текст игрока + акты с дословными цитатами) → submit_narration (каждая запечатанная реакция изображена; reaction_spans) с commit=true.\nЗапечатанные реакции изменить нельзя. При отказе проверки исправьте текст или вызовите commit_turn с fallback=true.\nЧто игрок сообщает или делает, передавайте в submit_action.facts: said — сказанное вслух, visible — заметное присутствующим, covert — скрытое; proposition в формальном виде, единые обозначения мест и времени; quote — дословно из текста.\nNPC сами замечают противоречия и расследуют. Не намекайте на их подозрения, пока get_turn_context не даст основания (encounter_briefs, намерения при встрече).\nМысли персонажа — не реплики: невысказанное не оформляйте как said. При исправлении (revise_interpretation) передайте и acts, и facts целиком; facts: [] удаляет все факты.\nХудожественный профиль: естественная взрослая речь допустима. Не удаляйте и не заменяйте реплики игрока из-за отдельных слов; смысл определяйте по контексту, характерам и обстоятельствам, в пределах правил своей модели.\n«Живой мир Lite» (profile=lite): в начале каждого чата вызовите get_game_brief и get_constitution — это та же игра, ничего не придумывайте заново. Конституция — полный авторский текст правил; уровень исполнения каждой статьи указан честно.\nLite: каждый ответ начинайте строками presentation.heading и presentation.stamp из контекста; время двигайте только advance_time (поездки, сон, перемотка — одним вызовом, NPC за это время живут сами); «перепиши» — rewrite_narration; внеигровые сообщения не записывайте как ход.\nLite: в submit_action обязательно duration_seconds — сколько игрового времени занимает этот ход (реплика — секунды, ожидание — минуты; 0 — мгновенно). Сервер прибавит его один раз при сохранении; не дублируйте его через advance_time. Строка оформления показывает время начала хода.\nLite: у каждой просьбы свой ответ (reactions с role=answer): согласие на одну не делает согласия на другую. Исполненные действия NPC (уход, отход, прекращение обслуживания, попытка позвать на помощь) уже произошли: ушедший не говорит и не возвращается без нового события (set_scene.returns); помощь — только попытка, результат не досочиняйте. Помеченное optional неизменное бездействие свидетеля можно не повторять.\nLite, скорость: после ответа submit_narration с committed=true контекст следующего хода уже лежит в next_context — не вызывайте get_turn_context повторно. Контекст компактный: память NPC — то, что персонаж помнит сейчас (times — сколько раз повторялось; забытые мелочи не показываются, их не воскрешайте), portrait — вкусы, опасения, привязанности. Полная карточка — get_character, полный контекст — detail=full; нужны редко.\nLite: по умолчанию не добавляйте технический отчёт после хода. Никогда не сообщайте, что ход сохранён, без ответа сервера committed=true, и не изображайте вызовы инструментов, которых не было. Если сервер недоступен — так и скажите. Пункты llm_checklist без независимого контролёра остаются непроверенными.\nLite: установленное в игре заносите в канон (record_canon с цитатой). Изменить канон может только владелец по распоряжению автора. Входящие обращения NPC (incoming_contacts) покажите естественно и отметьте mark_contact.\nLite v3.4 (rules=lite-3.4): мысли и личные заметки игрока — в submit_action.unspoken (дословно): это не речь. Тихо сказанное — volume (whisper|quiet) с адресатом рядом; остальные слышат лишь случайно — решает сервер.\nLite v3.4: reactions с role=initiative — то, что NPC сделали сами за время хода (подошли, высказали, рассказали, ушли); role=recap — что произошло, пока шло время. Это уже случилось: изобразите каждое, не отменяйте и не досочиняйте исход за игрока.\nLite v3.4: may_tell — что NPC может рассказать, если зайдёт речь (своё знание, с основанием); это не значит, что он уже рассказал. Рассказанное в ходе отметьте в submit_narration.told (ref). Чужого знания NPC не приписывайте.\nLite v3.5 (rules=lite-3.5), места: у каждой сцены place_id. Новое место опишите один раз через describe_place при первом посещении (стартовое — places при создании игры): ритм, кто бывает, что может случиться, с причинами; ответ PLACE_EXISTS — место уже есть, используйте его. Не описывайте место заново при возвращении. Изменение места (разбили, починили) — record_place_change с цитатой сохранённого хода. В контексте ambience: now — кто сейчас вокруг (можно упоминать по желанию), state — состояние места (must_show — показать). reactions с role=background — заметные и критические события места: изобразите каждое; они происходят с местом, а не ради героя. Статиста в NPC переводит только introduce_character с from_extra.\nНовое РП («хочу создать новое РП»): сначала согласуйте с игроком персонажа, NPC (биография, характер, цели, отношения, кто что знает), дату и время, жанр, место и начальную сцену; ничего важного не досочиняйте молча. Затем один вызов import_universe с новым universe_id (латиница, без пробелов) и operation_id; при повторе отправляйте тот же operation_id. Если ответ TITLE_EXISTS или UNIVERSE_EXISTS — прежняя игра цела: предложите продолжить её или другое название. После создания — get_game_brief и первый ход.\nПродолжить игру в новом чате: list_universes (название, жанр, игровая дата, число ходов) → игрок выбирает → get_game_brief → get_turn_context. Вселенные независимы: персонажей, знания, отношения и события из одной в другую не переносите; новая игра с теми же персонажами — только по явному решению игрока и как новый импорт.\nНовый NPC по ходу игры: introduce_character (новый id, полная личность), затем set_scene. Существующих персонажей так не меняют; знаний о прошлом мира новому NPC не давайте — он узнаёт всё в игре.\nОграничение: сервер контролирует только сохранение состояния. Он не может помешать клиенту (например, обычному ChatGPT) показать пользователю текст, не прошедший проверку. Гарантированная публикация только проверенного текста возможна лишь через внешний строгий шлюз.",
+  "tool_count": 28,
   "tools": [
     {
       "name": "list_universes",
@@ -99,8 +100,330 @@
             "type": "string",
             "enum": [
               "lite-3.3",
-              "lite-3.4"
+              "lite-3.4",
+              "lite-3.5"
             ]
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "minLength": 1
+                },
+                "noise_base": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "rhythm": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "when": {
+                        "type": "string",
+                        "minLength": 11,
+                        "maxLength": 11,
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                      },
+                      "busy": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "when",
+                      "busy"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 24,
+                  "minItems": 1
+                },
+                "figures": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 120,
+                        "minLength": 1
+                      },
+                      "activity": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "minLength": 1
+                      },
+                      "when": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 11,
+                          "maxLength": 11,
+                          "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                        },
+                        "maxItems": 4,
+                        "minItems": 1
+                      },
+                      "stay_min": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "stay_max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "weight": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 60
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 20
+                      },
+                      "regular": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "label",
+                      "activity",
+                      "when",
+                      "stay_min",
+                      "stay_max",
+                      "weight",
+                      "max"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 20,
+                  "minItems": 0
+                },
+                "happenings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 120,
+                        "minLength": 1
+                      },
+                      "tier": {
+                        "type": "string",
+                        "enum": [
+                          "ambient",
+                          "notable",
+                          "critical"
+                        ]
+                      },
+                      "when": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 11,
+                          "maxLength": 11,
+                          "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                        },
+                        "maxItems": 4,
+                        "minItems": 1
+                      },
+                      "per_hour": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 60
+                      },
+                      "min_busy": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "lasts_min": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "lasts_max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "cooldown_h": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 8760
+                      },
+                      "loud": {
+                        "type": "boolean"
+                      },
+                      "reach": {
+                        "type": "string",
+                        "enum": [
+                          "whole",
+                          "part"
+                        ]
+                      },
+                      "offscreen": {
+                        "type": "boolean"
+                      },
+                      "addresses_someone": {
+                        "type": "boolean"
+                      },
+                      "effects": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "condition",
+                                "regular_absent",
+                                "rumor",
+                                "noise"
+                              ]
+                            },
+                            "label": {
+                              "type": "string",
+                              "maxLength": 120,
+                              "minLength": 1
+                            },
+                            "figure": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100,
+                              "pattern": "^[A-Za-z0-9_.:-]+$"
+                            },
+                            "lasts_h": {
+                              "type": "number",
+                              "minimum": 0.1,
+                              "maximum": 8760
+                            },
+                            "delta": {
+                              "type": "number",
+                              "minimum": -1,
+                              "maximum": 1
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 5,
+                        "minItems": 0
+                      },
+                      "cause": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "label",
+                      "tier",
+                      "when",
+                      "per_hour",
+                      "lasts_min",
+                      "lasts_max",
+                      "cooldown_h",
+                      "reach",
+                      "cause"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 20,
+                  "minItems": 0
+                },
+                "associated_npcs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "lives",
+                          "works",
+                          "frequents"
+                        ]
+                      },
+                      "when": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 11,
+                          "maxLength": 11,
+                          "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                        },
+                        "maxItems": 4,
+                        "minItems": 0
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "role"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 30,
+                  "minItems": 0
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "kind",
+                "noise_base",
+                "rhythm",
+                "figures",
+                "happenings"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 200,
+            "minItems": 0
           }
         },
         "required": [
@@ -1415,6 +1738,11 @@
               "kind"
             ],
             "additionalProperties": false
+          },
+          "from_extra": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
           }
         },
         "required": [
@@ -1578,6 +1906,12 @@
                 },
                 "maxItems": 10,
                 "minItems": 0
+              },
+              "place_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
               }
             },
             "required": [
@@ -2672,7 +3006,8 @@
                 "type": "string",
                 "enum": [
                   "lite-3.3",
-                  "lite-3.4"
+                  "lite-3.4",
+                  "lite-3.5"
                 ]
               }
             },
@@ -4195,6 +4530,12 @@
                 },
                 "maxItems": 10,
                 "minItems": 0
+              },
+              "place_id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
               }
             },
             "required": [
@@ -4291,6 +4632,327 @@
               "additionalProperties": false
             },
             "maxItems": 2000,
+            "minItems": 0
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "minLength": 1
+                },
+                "kind": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "minLength": 1
+                },
+                "noise_base": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                "rhythm": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "when": {
+                        "type": "string",
+                        "minLength": 11,
+                        "maxLength": 11,
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                      },
+                      "busy": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      }
+                    },
+                    "required": [
+                      "when",
+                      "busy"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 24,
+                  "minItems": 1
+                },
+                "figures": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 120,
+                        "minLength": 1
+                      },
+                      "activity": {
+                        "type": "string",
+                        "maxLength": 200,
+                        "minLength": 1
+                      },
+                      "when": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 11,
+                          "maxLength": 11,
+                          "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                        },
+                        "maxItems": 4,
+                        "minItems": 1
+                      },
+                      "stay_min": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "stay_max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "weight": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 60
+                      },
+                      "max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 20
+                      },
+                      "regular": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "label",
+                      "activity",
+                      "when",
+                      "stay_min",
+                      "stay_max",
+                      "weight",
+                      "max"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 20,
+                  "minItems": 0
+                },
+                "happenings": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "label": {
+                        "type": "string",
+                        "maxLength": 120,
+                        "minLength": 1
+                      },
+                      "tier": {
+                        "type": "string",
+                        "enum": [
+                          "ambient",
+                          "notable",
+                          "critical"
+                        ]
+                      },
+                      "when": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 11,
+                          "maxLength": 11,
+                          "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                        },
+                        "maxItems": 4,
+                        "minItems": 1
+                      },
+                      "per_hour": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 60
+                      },
+                      "min_busy": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "lasts_min": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "lasts_max": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1440
+                      },
+                      "cooldown_h": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 8760
+                      },
+                      "loud": {
+                        "type": "boolean"
+                      },
+                      "reach": {
+                        "type": "string",
+                        "enum": [
+                          "whole",
+                          "part"
+                        ]
+                      },
+                      "offscreen": {
+                        "type": "boolean"
+                      },
+                      "addresses_someone": {
+                        "type": "boolean"
+                      },
+                      "effects": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "condition",
+                                "regular_absent",
+                                "rumor",
+                                "noise"
+                              ]
+                            },
+                            "label": {
+                              "type": "string",
+                              "maxLength": 120,
+                              "minLength": 1
+                            },
+                            "figure": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100,
+                              "pattern": "^[A-Za-z0-9_.:-]+$"
+                            },
+                            "lasts_h": {
+                              "type": "number",
+                              "minimum": 0.1,
+                              "maximum": 8760
+                            },
+                            "delta": {
+                              "type": "number",
+                              "minimum": -1,
+                              "maximum": 1
+                            }
+                          },
+                          "required": [
+                            "kind"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "maxItems": 5,
+                        "minItems": 0
+                      },
+                      "cause": {
+                        "type": "string",
+                        "maxLength": 300,
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "label",
+                      "tier",
+                      "when",
+                      "per_hour",
+                      "lasts_min",
+                      "lasts_max",
+                      "cooldown_h",
+                      "reach",
+                      "cause"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 20,
+                  "minItems": 0
+                },
+                "associated_npcs": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "role": {
+                        "type": "string",
+                        "enum": [
+                          "lives",
+                          "works",
+                          "frequents"
+                        ]
+                      },
+                      "when": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "minLength": 11,
+                          "maxLength": 11,
+                          "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                        },
+                        "maxItems": 4,
+                        "minItems": 0
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "role"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "maxItems": 30,
+                  "minItems": 0
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "kind",
+                "noise_base",
+                "rhythm",
+                "figures",
+                "happenings"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 200,
             "minItems": 0
           }
         },
@@ -4914,6 +5576,487 @@
           "expected_revision",
           "intention_id",
           "outcome"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "describe_place",
+      "description": "Lite v3.5: описать репертуар нового места один раз — при первом посещении (стартовое место — places в import_universe/create_universe). Данные, а не проза: ритм загруженности по часам (rhythm), кто здесь бывает (figures; regular — постоянные лица), что может случиться (happenings: ambient — обычный фон, notable — заметное, critical — критическое с последствиями effects; offscreen — может случиться без игрока; cause — причина обязательна), кто из NPC связан с местом (associated_npcs: узнают местные слухи). Место уже описано — PLACE_EXISTS (без перезаписи: используйте его id из list_places); похожее название — PLACE_SIMILAR (новое место — confirm_new=true). Соответствие эпохе и жанру — ваша ответственность: движок проверяет форму, а не смысл.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              "kind": {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              "noise_base": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "rhythm": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "when": {
+                      "type": "string",
+                      "minLength": 11,
+                      "maxLength": 11,
+                      "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                    },
+                    "busy": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  },
+                  "required": [
+                    "when",
+                    "busy"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 24,
+                "minItems": 1
+              },
+              "figures": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "minLength": 1
+                    },
+                    "activity": {
+                      "type": "string",
+                      "maxLength": 200,
+                      "minLength": 1
+                    },
+                    "when": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 11,
+                        "maxLength": 11,
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                      },
+                      "maxItems": 4,
+                      "minItems": 1
+                    },
+                    "stay_min": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1440
+                    },
+                    "stay_max": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1440
+                    },
+                    "weight": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 60
+                    },
+                    "max": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 20
+                    },
+                    "regular": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "label",
+                    "activity",
+                    "when",
+                    "stay_min",
+                    "stay_max",
+                    "weight",
+                    "max"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 20,
+                "minItems": 0
+              },
+              "happenings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "type": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "label": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "minLength": 1
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "ambient",
+                        "notable",
+                        "critical"
+                      ]
+                    },
+                    "when": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 11,
+                        "maxLength": 11,
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                      },
+                      "maxItems": 4,
+                      "minItems": 1
+                    },
+                    "per_hour": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 60
+                    },
+                    "min_busy": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "lasts_min": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1440
+                    },
+                    "lasts_max": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 1440
+                    },
+                    "cooldown_h": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 8760
+                    },
+                    "loud": {
+                      "type": "boolean"
+                    },
+                    "reach": {
+                      "type": "string",
+                      "enum": [
+                        "whole",
+                        "part"
+                      ]
+                    },
+                    "offscreen": {
+                      "type": "boolean"
+                    },
+                    "addresses_someone": {
+                      "type": "boolean"
+                    },
+                    "effects": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "condition",
+                              "regular_absent",
+                              "rumor",
+                              "noise"
+                            ]
+                          },
+                          "label": {
+                            "type": "string",
+                            "maxLength": 120,
+                            "minLength": 1
+                          },
+                          "figure": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "pattern": "^[A-Za-z0-9_.:-]+$"
+                          },
+                          "lasts_h": {
+                            "type": "number",
+                            "minimum": 0.1,
+                            "maximum": 8760
+                          },
+                          "delta": {
+                            "type": "number",
+                            "minimum": -1,
+                            "maximum": 1
+                          }
+                        },
+                        "required": [
+                          "kind"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "maxItems": 5,
+                      "minItems": 0
+                    },
+                    "cause": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "label",
+                    "tier",
+                    "when",
+                    "per_hour",
+                    "lasts_min",
+                    "lasts_max",
+                    "cooldown_h",
+                    "reach",
+                    "cause"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 20,
+                "minItems": 0
+              },
+              "associated_npcs": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "role": {
+                      "type": "string",
+                      "enum": [
+                        "lives",
+                        "works",
+                        "frequents"
+                      ]
+                    },
+                    "when": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 11,
+                        "maxLength": 11,
+                        "pattern": "^([01]\\d|2[0-4]):[0-5]\\d-([01]\\d|2[0-4]):[0-5]\\d$"
+                      },
+                      "maxItems": 4,
+                      "minItems": 0
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "role"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 30,
+                "minItems": 0
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "kind",
+              "noise_base",
+              "rhythm",
+              "figures",
+              "happenings"
+            ],
+            "additionalProperties": false
+          },
+          "confirm_new": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "operation_id",
+          "universe_id",
+          "expected_revision",
+          "place"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_places",
+      "description": "Lite v3.5: известные места вселенной (id, название, вид, версия). В новом чате используйте эти id в set_scene.scene.place_id, не описывайте место заново.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "universe_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "record_place_change",
+      "description": "Lite v3.5: изменение места, установленное сохранённым ходом (разбили стекло, починили дверь, постоянного посетителя положили в больницу). quote — дословная цитата из текста этого хода; без неё изменение не принимается. Прежняя редакция места сохраняется.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "place_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "turn_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1
+          },
+          "change": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "condition_set",
+                  "condition_cleared",
+                  "regular_absent",
+                  "regular_back"
+                ]
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              "condition_id": {
+                "type": "string",
+                "maxLength": 120,
+                "minLength": 1
+              },
+              "figure": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
+              },
+              "lasts_h": {
+                "type": "number",
+                "minimum": 0.1,
+                "maximum": 8760
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "operation_id",
+          "universe_id",
+          "expected_revision",
+          "place_id",
+          "turn_id",
+          "quote",
+          "change"
         ],
         "additionalProperties": false
       },

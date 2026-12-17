@@ -122,9 +122,9 @@ export function liteFallback({turn, state}) {
   if (speech.length) parts.push(`**${isPlayer ? 'Ты' : actor?.name ?? turn.actor}:**`, ...speech.map(x => `— ${x}`));
   const spans = {};
   for (const r of turn.consequences.reactions) {
-    const sentence = `*${r.npc_name} ${r.label}.*`;
-    parts.push(sentence);
-    spans[r.id] = `${r.npc_name} ${r.label}.`;
+    const line = r.role === 'background' ? `${r.label}.` : `${r.npc_name} ${r.label}.`;
+    parts.push(`*${line}*`);
+    spans[r.id] = line;
   }
   return {narration: parts.join('\n\n'), reaction_spans: spans};
 }

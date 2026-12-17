@@ -9,7 +9,7 @@
     "rules.read",
     "read.public"
   ],
-  "tool_count": 14,
+  "tool_count": 15,
   "tools": [
     {
       "name": "list_universes",
@@ -378,6 +378,31 @@
     {
       "name": "get_game_brief",
       "description": "Возобновление игры в новом чате: название, конституция (уровни исполнения), дата, время, место, сцена, последние ходы, канон, входящие обращения NPC.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "universe_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "list_places",
+      "description": "Lite v3.5: известные места вселенной (id, название, вид, версия). В новом чате используйте эти id в set_scene.scene.place_id, не описывайте место заново.",
       "inputSchema": {
         "type": "object",
         "properties": {

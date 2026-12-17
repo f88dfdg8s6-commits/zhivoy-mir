@@ -75,7 +75,7 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
 
   const coolMs = npc => Math.round((SCENE.COOL_MIN + (SCENE.COOL_MAX - SCENE.COOL_MIN) * (1 - npc.personality.temperament.impulsivity)) * MIN);
   const trust = (a, b) => relation(state, a, b).trust;
-  const basisOf = m => m.kind === 'observation' ? 'видел(а) сам(а)' : m.source && m.source !== 'self' ? `слышал(а) от ${nameOf(m.source)}` : 'знает';
+  const basisOf = m => m.kind === 'observation' ? 'видел(а) сам(а)' : String(m.source).startsWith('place:') ? 'слышал(а) от соседей' : m.source && m.source !== 'self' ? `слышал(а) от ${nameOf(m.source)}` : 'знает';
   const reveal = (holder, m) => ({holder, holder_name: nameOf(holder), claim: m.claim, text: render(m.claim, names), basis: basisOf(m),
     reliability: m.reliability, memory: m.id});
 
@@ -264,7 +264,7 @@ export function mayTell(state, cid, limit = 3) {
   const nameOf = id => C[id]?.name ?? id;
   return shareCandidates({mind: new Mind(state), x: npc, listenerId: player, told: toldSet(state.social_log)}).slice(0, limit).map(m => ({
     ref: `${cid}:${m.id}`, text: render(m.claim, names), claim: m.claim, key: propKey(m.claim), reliability: m.reliability,
-    basis: m.kind === 'observation' ? 'видел(а) сам(а)' : m.source && m.source !== 'self' ? `слышал(а) от ${nameOf(m.source)}` : 'знает',
+    basis: m.kind === 'observation' ? 'видел(а) сам(а)' : String(m.source).startsWith('place:') ? 'слышал(а) от соседей' : m.source && m.source !== 'self' ? `слышал(а) от ${nameOf(m.source)}` : 'знает',
     willingness: shareChance(npc, m, relation(state, cid, player).trust)}));
 }
 

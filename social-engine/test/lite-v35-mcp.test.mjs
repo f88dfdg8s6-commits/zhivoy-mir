@@ -50,6 +50,9 @@ test('35-40 HTTP MCP: игра со стартовым местом, ходы, �
     const names = (await h.rpc(N, 'tools/list', {})).tools.map(t => t.name);
     for (const t of ['describe_place', 'list_places', 'record_place_change']) assert.ok(names.includes(t), t);
     for (const t of ['amend_place', 'get_history', 'get_cognition']) assert.ok(!names.includes(t), t);
+    const init = await h.rpc(N, 'initialize', {protocolVersion: '2025-06-18'});
+    assert.match(init.instructions, /describe_place/);
+    assert.match(init.instructions, /role=background/);
 
     const night = {...YARD(), happenings: YARD().happenings.map(x => x.type === 'fight' ? {...x, per_hour: 3, cooldown_h: 1000} : x)};
     const u = 'yard-rp';

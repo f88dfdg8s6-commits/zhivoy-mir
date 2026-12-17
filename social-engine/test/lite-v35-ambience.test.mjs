@@ -724,3 +724,100 @@ test('35-39 from_extra: статист становится NPC, не дубли
   advance(ctx, u, 2);
   assert.ok(!ambienceRecords(history(ctx, u)).minutes.flatMap(m => m.arrived ?? []).some(a => a.id === extra.id && a.arrived_ms > extra.arrived_ms));
 });
+
+// ---------------------------------------------------------------- Добавлены после проверки мутантами
+// Пробелы, которые нашли выжившие мутанты: требования документа, которых не проверял ни один тест.
+
+test('35-41 изменение места — только по сохранённому ходу: несохранённый ход не основание', () => {
+  const ctx = liteSetup();
+  const u = world35(ctx);
+  scene(ctx, u, yardScene());
+  ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'draft', actor_id: 'player',
+    duration_seconds: 30, player_text: 'Бью кулаком по стеклу в двери подъезда, и оно трескается.', acts: []});
+  assert.throws(() => ctx.narrator('record_place_change', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), place_id: 'yard', turn_id: 'draft',
+    quote: 'стеклу в двери подъезда', change: {kind: 'condition_set', label: 'треснуло стекло в двери подъезда'}}), e => e.code === 'INVALID_STATE');
+  assert.equal(state(ctx, u).places.yard.version, 1);
+});
+
+/** Двор, где критическое событие вне присутствия возможно в любой час. */
+const anyHourFight = (extra = {}) => ({...YARD(), happenings: [{...YARD().happenings[3], when: ['00:00-24:00'], per_hour: 5, cooldown_h: 0, ...extra}]});
+
+test('35-42 место, где игрок был в этом периоде, не получает события вне присутствия за этот период', () => {
+  const ctx = liteSetup();
+  const u = world35(ctx, {places: [anyHourFight()]});
+  scene(ctx, u, yardScene());
+  advance(ctx, u, 0.5); // игрок во дворе 19:40–20:10
+  scene(ctx, u, elsewhere());
+  const left = state(ctx, u).places.yard.last_present_ms;
+  advance(ctx, u, 30);
+  const yard = ambienceRecords(history(ctx, u)).offscreen.flatMap(p => p.happenings).filter(h => h.place === 'yard');
+  assert.ok(yard.length > 0, 'в следующих периодах без игрока события есть');
+  for (const h of yard) assert.ok(h.period > Math.floor(left / (8 * H)), `период ${h.period}: игрок был во дворе в этот период`);
+});
+
+test('35-43 у места нет предыстории: окно события целиком до регистрации — события нет и в периоде регистрации', () => {
+  const ctx = liteSetup();
+  const u = world35(ctx, {places: []});
+  scene(ctx, u, elsewhere());
+  advance(ctx, u, 30); // 01:40 третьих суток
+  ctx.narrator('describe_place', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), place: anyHourFight({when: ['00:00-01:40']})});
+  const registered = state(ctx, u).places.yard.registered_ms;
+  advance(ctx, u, 8 * 3 + 6.5); // до 08:00 следующих суток включительно
+  const off = ambienceRecords(history(ctx, u)).offscreen.flatMap(p => p.happenings).filter(h => h.place === 'yard');
+  assert.ok(off.length > 0, 'на следующие сутки в своё окно событие есть');
+  for (const h of off) assert.ok(h.started_ms >= registered, 'ничего раньше регистрации');
+  assert.ok(!off.some(h => h.period === Math.floor(registered / (8 * H))), 'в периоде регистрации окно уже прошло');
+});
+
+test('35-44 без эффекта rumor событие вне присутствия знают только очевидцы — слуха «от соседей» нет', () => {
+  const fight = YARD().happenings[3];
+  const quiet = {...YARD(), happenings: [{...fight, when: ['00:00-24:00'], per_hour: 2, cooldown_h: 0, effects: fight.effects.filter(e => e.kind !== 'rumor')}]};
+  const {st, events} = nightAway({steps: [24 * 3], places: [quiet]});
+  const off = ambienceRecords(events).offscreen.flatMap(p => p.happenings);
+  assert.ok(off.length > 0);
+  let unseen = 0;
+  for (const h of off) for (const npc of ['vera', 'nina']) {
+    const m = st.cognition.memories.filter(x => x.npc === npc && x.happening === h.id);
+    if (h.witnesses.includes(npc)) { assert.equal(m.length, 1); assert.equal(m[0].kind, 'observation'); }
+    else { assert.equal(m.length, 0, `${npc} не видел(а) ${h.id} и слуха нет`); unseen++; }
+  }
+  assert.ok(unseen > 0, 'есть события, которые связанный NPC пропустил');
+});
+
+test('35-45 увиденное игроком во время ожидания обязательно в следующем ходе; критическое не вытесняется пределом отложенного', () => {
+  const ctx = liteSetup();
+  // Семь разных заметных видов (повторы одного вида сливаются в один пункт «не раз») и одно критическое.
+  const notables = Array.from({length: 7}, (_, i) => ({...YARD().happenings[1], type: `n${i}`, label: `заметное ${i}`, per_hour: 3, reach: 'whole', cooldown_h: 0, min_busy: 0, when: ['00:00-24:00']}));
+  const crit = {...YARD().happenings[3], reach: 'whole', when: ['00:00-24:00'], per_hour: 30, cooldown_h: 1000};
+  const u = world35(ctx, {places: [{...YARD(), happenings: [crit, ...notables]}]});
+  scene(ctx, u, yardScene());
+  advance(ctx, u, 3);
+  const started = ambienceRecords(history(ctx, u)).minutes.flatMap(m => m.started ?? []).filter(h => h.perceived.player);
+  const critical = started.find(h => h.tier === 'critical');
+  assert.ok(critical && new Set(started.filter(h => h.tier === 'notable' && h.started_ms > critical.started_ms).map(h => h.type)).size > 6, 'после критического — больше разных заметных, чем помещается');
+  const pending = state(ctx, u).ambience.pending;
+  assert.equal(new Set(pending.map(p => p.type)).size, pending.length, 'повторы одного вида слиты');
+  assert.ok(pending.length <= 6 && pending.some(p => p.happening === critical.id), 'критическое осталось среди отложенного');
+  const {res, turn_id} = wait(ctx, u, 60, {narrate: false});
+  const deferred = background(res).filter(r => r.id.startsWith(`${turn_id}:p`));
+  assert.equal(deferred.length, pending.length);
+  assert.ok(deferred.some(r => r.happening === critical.id));
+  const n = liteNarration(ctx, u, res);
+  const id = deferred[0].id;
+  const bad = ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id,
+    narration: n.narration.replace(n.reaction_spans[id], ''), reaction_spans: Object.fromEntries(Object.entries(n.reaction_spans).filter(([k]) => k !== id)), commit: true});
+  assert.equal(bad.committed, false);
+  assert.equal(ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id, ...n, commit: true}).committed, true);
+  assert.equal(state(ctx, u).ambience.pending.length, 0, 'изображённое снято с отложенного');
+});
+
+test('35-46 фон сцены в ожидании идёт в том же цикле периодов, что жизнь NPC: запись минут не пересекает границу периода', () => {
+  const ctx = liteSetup();
+  const u = world35(ctx);
+  scene(ctx, u, yardScene());
+  advance(ctx, u, 10); // 19:40 → 05:40, через границу 00:00
+  const recs = history(ctx, u).filter(e => e.type === 'ambience_minutes').map(e => e.payload.ambience);
+  assert.ok(recs.length >= 2);
+  const P = 8 * 60;
+  for (const a of recs) assert.equal(Math.floor(a.from / P), Math.floor((a.cursor - 1) / P), `минуты ${a.from}–${a.cursor} в одном периоде`);
+});

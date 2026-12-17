@@ -2,7 +2,7 @@
 // и набор тестов обязан упасть. Выживший мутант означает слабый тест.
 // Запуск: npm run mutation   (код возврата 1, если хотя бы один мутант выжил)
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {availableParallelism, tmpdir} from 'node:os';
 import {join, dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn, spawnSync} from 'node:child_process';
@@ -37,14 +37,28 @@ console.log(`Базовый прогон: ${baseline.pass} пройдено, ${b
 if (!baseline.ok) { console.error('Базовый прогон должен быть зелёным.'); process.exit(2); }
 // MUTATION_JOBS=N — сколько мутантов испытывать одновременно (каждый в своей копии; процедура та же).
 // Тайм-аут (300 с) — не обнаружение: такой мутант помечается отдельно и считается выжившим.
+// Мутант пойман, как только упал хотя бы один тест: дальше прогон не нужен (критерий тот же — «упал хотя бы один»).
+// Падение узнаётся по строке TAP «not ok» в начале строки (вывод самих тестов идёт комментариями «#»).
+// MUTATION_FULL=1 — прежний режим: весь набор до конца и точное число упавших тестов.
+const FAIL_FAST = process.env.MUTATION_FULL !== '1';
+const NOT_OK = /^\s*not ok \d+ - (.*)$/m;
 function runTestsAsync(dir) {
   return new Promise(resolve => {
-    const child = spawn(process.execPath, ARGS, {cwd: dir, env: envFor(dir)});
-    let out = '', timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, 300000);
-    child.stdout.on('data', d => { out += d; });
+    // Своя группа процессов: остановка убивает и дочерние процессы файлов тестов, иначе они продолжают писать в копию.
+    const child = spawn(process.execPath, ARGS, {cwd: dir, env: envFor(dir), detached: true});
+    const stop = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
+    let out = '', timedOut = false, first = null;
+    const timer = setTimeout(() => { timedOut = true; stop(); }, 300000);
+    child.stdout.on('data', d => {
+      out += d;
+      if (FAIL_FAST && first === null) {
+        const m = out.match(NOT_OK);
+        if (m) { first = m[1].trim(); stop(); }
+      }
+    });
     child.on('close', code => {
       clearTimeout(timer);
+      if (first !== null) return resolve({ok: false, timedOut: false, early: true, first, pass: 0, fail: 1});
       resolve({ok: code === 0, timedOut, pass: Number(out.match(/# pass (\d+)/)?.[1] ?? 0), fail: Number(out.match(/# fail (\d+)/)?.[1] ?? 0)});
     });
   });
@@ -59,14 +73,16 @@ async function trial(i) {
   if (!src.includes(find)) { rows[i] = [name, 'НЕ ПРИМЕНЁН (шаблон не найден)']; survived++; console.log(`✗ ${name}: ${rows[i][1]}`); rmSync(dir, {recursive: true, force: true}); return; }
   writeFileSync(path, src.replace(find, replace));
   let r;
-  try { r = await runTestsAsync(dir); } finally { rmSync(dir, {recursive: true, force: true}); } // копия удаляется и при сбое
+  try { r = await runTestsAsync(dir); } finally { rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200}); } // копия удаляется и при сбое
   const caught = !r.ok && !r.timedOut && r.fail > 0;
   if (!caught) survived++;
-  rows[i] = [name, r.timedOut ? 'ТАЙМ-АУТ (не считается обнаружением)' : caught ? `обнаружен (упало тестов: ${r.fail})` : 'ВЫЖИЛ'];
+  rows[i] = [name, r.timedOut ? 'ТАЙМ-АУТ (не считается обнаружением)' : caught ? (r.early ? `обнаружен (первым упал: «${r.first.slice(0, 80)}»)` : `обнаружен (упало тестов: ${r.fail})`) : 'ВЫЖИЛ'];
   console.log(`${caught ? '✓' : '✗'} ${name}: ${rows[i][1]}`);
 }
-const jobs = Math.max(1, Number(process.env.MUTATION_JOBS ?? 1));
+// По умолчанию — по числу ядер (каждый мутант в своей копии; процедура и критерий те же).
+const jobs = Math.max(1, Number(process.env.MUTATION_JOBS ?? Math.max(1, Math.floor(availableParallelism() / 2))));
+const started = Date.now();
 let next = 0;
 await Promise.all(Array.from({length: jobs}, async () => { while (next < MUTANTS.length) await trial(next++); }));
-console.log(`\nОбнаружено мутантов: ${MUTANTS.length - survived}/${MUTANTS.length}`);
+console.log(`\nОбнаружено мутантов: ${MUTANTS.length - survived}/${MUTANTS.length} (режим: ${FAIL_FAST ? 'до первого падения' : 'полный'}, параллельно: ${jobs}, время: ${Math.round((Date.now() - started) / 1000)} с)`);
 process.exit(survived ? 1 : 0);

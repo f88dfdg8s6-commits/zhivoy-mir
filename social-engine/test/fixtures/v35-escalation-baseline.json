@@ -1,0 +1,681 @@
+{
+ "seeds": 12,
+ "verbal_v35": [
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "irritation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "irritation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "irritation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "irritation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "irritation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "irritation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "irritation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "irritation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "irritation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ]
+ ],
+ "escalation_v34": [
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "physical_resistance",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ]
+ ],
+ "escalation_v33": [
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "physical_resistance",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "physical_resistance",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "end_conversation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ],
+  [
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": false
+   },
+   {
+    "target": "confront",
+    "witness": "ignore",
+    "witness_optional": true
+   },
+   {
+    "target": "stop_cooperation",
+    "witness": "ignore",
+    "witness_optional": true
+   }
+  ]
+ ]
+}

@@ -256,6 +256,7 @@ export const MUTANTS = [
   ["В4: предупреждение пересказывается с обычным шансом", "src/lite/life.js", "(warn ? Math.max(WARN.MIN_CHANCE, shareChance(x, m, cur(x.id, y.id).trust)) : shareChance(", "(warn ? shareChance(x, m, cur(x.id, y.id).trust) : shareChance("],
   ["В4: хранитель порядка предупреждает только тех, кому доверяет", "src/lite/life.js", "|| (x.personality.norm_keeper && sameCircle)))", "|| false))"],
   ["В4: хранитель порядка предупреждает и вне своего круга", "src/lite/life.js", "|| (x.personality.norm_keeper && sameCircle)))", "|| x.personality.norm_keeper))"],
+  ["В4: исполненное предупреждение закрывается как потерявшее смысл", "src/lite/agenda.js", "      if (warned) close(i, 'done', `предупреждено: ${warned}`, 'warned');\n", ""],
   ["В4: предупреждение исполняется старым каналом", "src/social/tick.js", "    if (it.kind === 'warn_others' && it.victim) continue;", "    if (false) continue;"],
   ["Р1: ответ не называет записанный поступок", "src/engine.js", "  if (c.deeds?.length) {", "  if (false) {"],
   ["Р1: нет требования глубины сцены", "src/engine.js", "  if (grave) out.depth = ", "  if (false) out.depth = "],

@@ -111,7 +111,13 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
       }
       continue;
     }
-    if (i.created_ms !== undefined && endMs - i.created_ms >= ttlMs(i, npc)) close(i, 'expired', 'время прошло, намерение потеряло смысл', 'expired');
+    if (i.created_ms !== undefined && endMs - i.created_ms >= ttlMs(i, npc)) {
+      // v3.5, В4: предупреждение о поступке (с пострадавшим) исполняется пересказами при встречах; к сроку оно исполнено, если было кому.
+      const warned = i.kind === 'warn_others' && i.victim ? new Set((state.social_log ?? []).filter(e => e.kind === 'npc_told' && e.from === i.npc
+        && e.subject === i.about && e.predicate === 'did' && e.to !== i.victim && (e.period + 1) * PERIOD_MS > i.created_ms).map(e => e.to)).size : 0;
+      if (warned) close(i, 'done', `предупреждено: ${warned}`, 'warned');
+      else close(i, 'expired', 'время прошло, намерение потеряло смысл', 'expired');
+    }
   }
 
   // ---------- 2. Исполнение намерений, обращённых к другим NPC ----------

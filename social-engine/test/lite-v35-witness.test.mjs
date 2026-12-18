@@ -273,13 +273,28 @@ test('35-115 хранитель порядка без близких (довер
       const w = world(ctx, `w115-${own}-${i}`, {patch: {nina: c => {
         c.personality.norm_keeper = true;
         c.relations = {};
+        Object.assign(c.personality.cognition, {gossip: 0, discretion: 1}); // обычный пересказ — редкость; предупреждение — отдельный канал
         if (!own) c.personality.social.circles = ['odinochka'];
       }, timur: c => Object.assign(c.personality.cognition, {gossip: 0.05, discretion: 0.95})}});
       hit(ctx, w, 't1', [ACT.strike]);
-      away(ctx, w, 24);
+      away(ctx, w, 48);
       add(told(state(ctx, w)).filter(e => e.from === 'nina').length);
     }
   }
   assert.ok(circle > 0, 'хранитель порядка предупреждает своих по кругу и без личного доверия');
-  assert.ok(circle > alone, `по кругу ${circle}, вне круга ${alone}`);
+  // Исполненное предупреждение к сроку закрывается как исполненное, а не «потерявшее смысл».
+  let done = 0;
+  for (let i = 0; i < N; i++) {
+    const st = state(ctx, `w115-true-${i}`);
+    const w = st.intentions.find(x => x.npc === 'nina' && x.kind === 'warn_others');
+    assert.notEqual(w.status, 'active', `зерно ${i}: за двое суток срок предупреждения истёк`);
+    const closedAt = st.social_log.find(e => e.kind === 'intention_closed' && e.intention === w.id).period;
+    const n = new Set(told(st).filter(e => e.from === 'nina' && e.period <= closedAt).map(e => e.to)).size;
+    done += n ? 1 : 0;
+    assert.equal(w.status, n ? 'done' : 'expired', `зерно ${i}: предупреждено ${n}, статус ${w.status}`);
+    if (n) assert.equal(w.outcome, `предупреждено: ${n}`);
+  }
+  assert.ok(done > 0, 'есть исполненные предупреждения');
+  // Вне круга и без доверия предупреждение не исполняется: остаётся только обычный пересказ, во много раз реже.
+  assert.ok(alone * 3 < circle, `по кругу ${circle}, вне круга ${alone}`);
 });

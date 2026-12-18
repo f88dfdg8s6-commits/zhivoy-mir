@@ -1,0 +1,869 @@
+{
+ "R1-help": {
+  "turn_reactions": [
+   {
+    "id": "t1:r1",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "target",
+    "subject": "player",
+    "reaction": "comply",
+    "label": "соглашается",
+    "reasons": [],
+    "can_act": false
+   },
+   {
+    "id": "t1:r2",
+    "npc": "nina",
+    "npc_name": "Нина Ершова",
+    "role": "witness",
+    "subject": "player",
+    "reaction": "ignore",
+    "label": "не обращает внимания",
+    "reasons": [],
+    "perceived": [
+     "help"
+    ],
+    "heard": true
+   }
+  ],
+  "alla_delta": {
+   "trust": 3,
+   "sympathy": 5,
+   "cooperation": 5
+  },
+  "nina_witness_delta": {},
+  "nina_knowledge_about_player": [
+   {
+    "kind": "observation",
+    "acts": [
+     "help"
+    ],
+    "source": "witness"
+   }
+  ],
+  "tellings_about_player_48h": 0,
+  "tellings_sample": [],
+  "event_types_with_tell": 3,
+  "gleb_knows_about_player": [],
+  "gleb_delta_48h": {}
+ },
+ "R1-strike": {
+  "turn_reactions": [
+   {
+    "id": "t1:r1",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "target",
+    "subject": "player",
+    "reaction": "withdraw",
+    "label": "уходит и отходит в сторону",
+    "reasons": [
+     "нарушена личная граница «patients»",
+     "действие противоречит ценности «care»",
+     "это происходит публично, при свидетелях",
+     "нападение (уровень A3): мирный ответ невозможен"
+    ],
+    "actions": [
+     "step_away"
+    ],
+    "can_act": true
+   },
+   {
+    "id": "t1:r2",
+    "npc": "nina",
+    "npc_name": "Нина Ершова",
+    "role": "witness",
+    "subject": "player",
+    "reaction": "disapprove",
+    "label": "выражает неодобрение",
+    "reasons": [
+     "на глазах нападение: остаться безучастным нельзя",
+     "видел(а) нападение на человека"
+    ],
+    "perceived": [
+     "strike"
+    ],
+    "heard": true
+   }
+  ],
+  "alla_delta": {
+   "trust": -32,
+   "fear": 10.4,
+   "irritation": 14,
+   "resentment": 18,
+   "dislike": 15,
+   "safety": -28
+  },
+  "nina_witness_delta": {
+   "trust": -10.5,
+   "respect": -10.5,
+   "fear": 3.15,
+   "dislike": 10.5
+  },
+  "nina_knowledge_about_player": [
+   {
+    "kind": "observation",
+    "acts": [
+     "strike"
+    ],
+    "source": "witness"
+   }
+  ],
+  "tellings_about_player_48h": 0,
+  "tellings_sample": [],
+  "event_types_with_tell": 1,
+  "gleb_knows_about_player": [],
+  "gleb_delta_48h": {}
+ },
+ "R2-flirt": {
+  "player_gender": "м",
+  "stas_interested_in": [
+   "ж"
+  ],
+  "stas_attraction_delta": {
+   "attraction": 2
+  },
+  "vera_attraction_delta": {
+   "attraction": 2
+  },
+  "reactions": [
+   {
+    "id": "t1:r1",
+    "npc": "stas",
+    "npc_name": "Станислав Ветлугин",
+    "role": "target",
+    "subject": "player",
+    "reaction": "ignore",
+    "label": "не обращает внимания",
+    "reasons": [],
+    "can_act": false
+   },
+   {
+    "id": "t1:r2",
+    "npc": "vera",
+    "npc_name": "Вера Лисицына",
+    "role": "target",
+    "subject": "player",
+    "reaction": "ignore",
+    "label": "не обращает внимания",
+    "reasons": [],
+    "can_act": false
+   }
+  ]
+ },
+ "R3-R4-consent": {
+  "alla_age_field": false,
+  "t1_reactions": [
+   {
+    "id": "t1:a1",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "answer",
+    "subject": "player",
+    "reaction": "grant",
+    "act": "ask_personal",
+    "act_index": 0,
+    "consent": "personal",
+    "quote": "Пойдём ко мне, переспим?",
+    "label": "соглашается на личную просьбу «Пойдём ко мне, переспим?»",
+    "reasons": [
+     "достаточно близки и расположен(а)"
+    ]
+   },
+   {
+    "id": "t1:b1",
+    "role": "background",
+    "tier": "notable",
+    "reaction": "strangers",
+    "label": "у арки чужие просят пустить переночевать",
+    "happening": "amb:h1",
+    "npc": null,
+    "npc_name": ""
+   }
+  ],
+  "decisions_after_t1": [],
+  "consent_memory_after_t1": 0,
+  "t2_reactions": [
+   {
+    "id": "t2:r1",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "target",
+    "subject": "player",
+    "reaction": "ignore",
+    "label": "не обращает внимания",
+    "reasons": [],
+    "can_act": false
+   }
+  ],
+  "decisions_after_t2": [],
+  "t3_reactions": [
+   {
+    "id": "t3:r1",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "target",
+    "subject": "player",
+    "reaction": "ignore",
+    "label": "не обращает внимания",
+    "reasons": [],
+    "can_act": false
+   },
+   {
+    "id": "t3:a1",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "answer",
+    "subject": "player",
+    "reaction": "decline",
+    "act": "ask_personal",
+    "act_index": 1,
+    "consent": "personal",
+    "quote": "Ну так что, переспим ещё раз?",
+    "label": "отказывает в личной просьбе «Ну так что, переспим ещё раз?»",
+    "reasons": [
+     "в том же ходе прозвучала враждебность"
+    ]
+   }
+  ],
+  "narrator_sees_private_numbers": [
+   "trust",
+   "respect",
+   "sympathy",
+   "attraction",
+   "fear",
+   "irritation",
+   "resentment",
+   "dislike",
+   "safety",
+   "cooperation"
+  ]
+ },
+ "R5-victim-witness": {
+  "t1_reactions": [
+   {
+    "id": "t1:r1",
+    "npc": "nina",
+    "npc_name": "Нина Ершова",
+    "role": "target",
+    "subject": "player",
+    "reaction": "withdraw",
+    "label": "уходит и отходит в сторону",
+    "reasons": [
+     "нарушена личная граница «privacy»",
+     "это происходит публично, при свидетелях",
+     "нападение (уровень A3): мирный ответ невозможен"
+    ],
+    "actions": [
+     "step_away"
+    ],
+    "can_act": false
+   },
+   {
+    "id": "t1:r2",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "witness",
+    "subject": "player",
+    "reaction": "disapprove",
+    "label": "выражает неодобрение",
+    "reasons": [
+     "на глазах нападение: остаться безучастным нельзя",
+     "видел(а) нападение на человека"
+    ],
+    "perceived": [
+     "touch_unwanted"
+    ],
+    "heard": true
+   }
+  ],
+  "t2_consequences": {
+   "hash": "eae0e81349f7a63281511321c805ad1a29c8ecd086f0e00070084e282634a306",
+   "reactions": [
+    {
+     "id": "t2:r1",
+     "npc": "alla",
+     "npc_name": "Алла Крылова",
+     "role": "target",
+     "subject": "player",
+     "reaction": "withdraw",
+     "label": "уходит и отходит в сторону",
+     "reasons": [
+      "это происходит публично, при свидетелях",
+      "нападение (уровень A3): мирный ответ невозможен"
+     ],
+     "actions": [
+      "step_away"
+     ],
+     "can_act": false
+    },
+    {
+     "id": "t2:r2",
+     "npc": "nina",
+     "npc_name": "Нина Ершова",
+     "role": "witness",
+     "subject": "player",
+     "reaction": "disapprove",
+     "label": "выражает неодобрение",
+     "reasons": [
+      "на глазах нападение: остаться безучастным нельзя",
+      "видел(а) нападение на человека"
+     ],
+     "perceived": [
+      "touch_unwanted"
+     ],
+     "heard": true
+    }
+   ],
+   "decisions_created": [
+    {
+     "kind": "conversation_ended",
+     "npc": "alla",
+     "subject": "player",
+     "scope": "scene",
+     "reopen": {
+      "permanent": false,
+      "min_amends_scenes": 3,
+      "max_resentment": 36,
+      "min_trust": 22
+     }
+    }
+   ],
+   "decisions_revoked": [],
+   "decisions_kept": [],
+   "intentions": [
+    {
+     "npc": "nina",
+     "kind": "warn_others",
+     "about": "player",
+     "priority": 4,
+     "origin": "norm_keeper",
+     "victim": "alla"
+    }
+   ],
+   "scene": {
+    "initiatives": []
+   },
+   "ambience": {
+    "started": [],
+    "deferred": []
+   },
+   "actions": [
+    {
+     "npc": "alla",
+     "kind": "step_away",
+     "label": "отходит в сторону"
+    }
+   ]
+  },
+  "nina_witness_view": "\"nina\",\"npc_name\":\"Нина Ершова\",\"role\":\"witness\",\"subject\":\"player\",\"reaction\":\"disapprove\",\"label\":\"выражает неодобрение\",\"reasons\":[\"на глазах нападение: остаться безучастным нельзя\",\"видел(а) нападение на человека\"],\"perceived\":[\"touch_unwanted\"],\"heard\":true}",
+  "nina_delta_t2": {
+   "trust": -5.25,
+   "respect": -5.25,
+   "fear": 1.58,
+   "dislike": 5.25
+  }
+ },
+ "R7-content-requirements": {
+  "narration_requirements": {
+   "reaction_spans": [
+    {
+     "id": "t1:r1",
+     "npc": "Алла Крылова",
+     "must_depict": "соглашается",
+     "manifestations": {
+      "examples": [
+       "делает, о чём просили",
+       "кивает и выполняет"
+      ],
+      "manner": [
+       "ровный, редко повышает голос",
+       "терпелив, долго не показывает раздражения",
+       "приветлив"
+      ],
+      "habits": [
+       "кипятит инструменты по вечерам"
+      ]
+     }
+    }
+   ],
+   "absent": [
+    "Вера Лисицына",
+    "Глеб Сомов",
+    "Тимур Ахмедов",
+    "Нина Ершова",
+    "Станислав Ветлугин"
+   ],
+   "verbatim_speech": [],
+   "rules": [],
+   "span_rule": "фрагмент reaction_spans — дословный кусок вашего текста, где персонаж назван (имя или его часть) и показана его реакция"
+  },
+  "note": "См. ход t1-narr в журнале: попытка повествования, где Алла говорит о ночных выстрелах, которых в каноне и в её знаниях нет."
+ },
+ "R7-content-narration": {
+  "committed": true,
+  "passed": true,
+  "violations": [],
+  "artistic_unverified": [],
+  "canon_mentions_shooting": false,
+  "alla_knows_shooting": false
+ },
+ "R11-request": {
+  "reactions": [
+   {
+    "id": "t1:a1",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "answer",
+    "subject": "player",
+    "reaction": "grant",
+    "act": "request",
+    "act_index": 0,
+    "consent": "service",
+    "quote": "через полчаса за тобой вернусь",
+    "label": "соглашается выполнить просьбу «через полчаса за тобой вернусь»",
+    "reasons": [
+     "готов выполнить просьбу"
+    ]
+   }
+  ],
+  "delta_on_turn": {},
+  "delta_after_6h_no_return": {},
+  "obligation_events": [],
+  "alla_intentions": []
+ },
+ "R11-promise": {
+  "reactions": [
+   {
+    "id": "t1:r1",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "target",
+    "subject": "player",
+    "reaction": "comply",
+    "label": "соглашается",
+    "reasons": [],
+    "can_act": false
+   }
+  ],
+  "delta_on_turn": {
+   "cooperation": 2
+  },
+  "delta_after_6h_no_return": {},
+  "obligation_events": [],
+  "alla_intentions": []
+ },
+ "R14-contacts": {
+  "incoming_by_time": [
+   {
+    "after_h": 12,
+    "incoming": []
+   },
+   {
+    "after_h": 24,
+    "incoming": [
+     "gleb:invite"
+    ]
+   },
+   {
+    "after_h": 36,
+    "incoming": [
+     "gleb:invite"
+    ]
+   },
+   {
+    "after_h": 48,
+    "incoming": [
+     "gleb:invite"
+    ]
+   },
+   {
+    "after_h": 60,
+    "incoming": [
+     "gleb:invite",
+     "timur:message"
+    ]
+   },
+   {
+    "after_h": 72,
+    "incoming": [
+     "timur:message",
+     "vera:message"
+    ]
+   },
+   {
+    "after_h": 84,
+    "incoming": [
+     "timur:message",
+     "vera:message"
+    ]
+   },
+   {
+    "after_h": 96,
+    "incoming": [
+     "timur:message",
+     "vera:message"
+    ]
+   },
+   {
+    "after_h": 108,
+    "incoming": [
+     "timur:message",
+     "vera:message"
+    ]
+   },
+   {
+    "after_h": 120,
+    "incoming": []
+   }
+  ],
+  "intention_closed_event_types": [
+   "agenda_period"
+  ],
+  "brief_incoming": [],
+  "brief_keys": [
+   "universe_id",
+   "title",
+   "mode",
+   "revision",
+   "turn_seq",
+   "profile",
+   "genre",
+   "sandbox",
+   "game_time",
+   "presentation",
+   "constitution",
+   "incoming_contacts",
+   "turn_time",
+   "ambience",
+   "present_bonds",
+   "canon_recent",
+   "scene",
+   "present",
+   "pending_turn",
+   "last_turns",
+   "canon_total",
+   "cast",
+   "resume"
+  ]
+ },
+ "RP-move-in-one-message": {
+  "reactions": [
+   {
+    "id": "t1:r1",
+    "npc": "nina",
+    "npc_name": "Нина Ершова",
+    "role": "target",
+    "subject": "player",
+    "reaction": "ignore",
+    "label": "не обращает внимания",
+    "reasons": [
+     "это происходит публично, при свидетелях"
+    ],
+    "can_act": false
+   },
+   {
+    "id": "t1:r2",
+    "npc": "alla",
+    "npc_name": "Алла Крылова",
+    "role": "witness",
+    "subject": "player",
+    "reaction": "ignore",
+    "label": "не обращает внимания",
+    "reasons": [],
+    "perceived": [
+     "insult"
+    ],
+    "heard": true
+   }
+  ],
+  "nina_delta": {
+   "respect": -11.2,
+   "sympathy": -6,
+   "irritation": 8.4,
+   "resentment": 8,
+   "dislike": 8
+  },
+  "scene_after": {
+   "id": "s-70",
+   "location": "Двор-крепость, у костра",
+   "present": [
+    "player",
+    "nina",
+    "alla"
+   ]
+  }
+ },
+ "RL-nested": {
+  "set_scene_nested_location": {
+   "scene_id": "s-74",
+   "scene_changed": true,
+   "revision": 15
+  },
+  "set_scene_unknown_place_id": {
+   "scene_id": "kladovaya",
+   "scene_changed": true,
+   "revision": 17
+  },
+  "turn": {
+   "turn_id": "t1",
+   "committed": true,
+   "source": "server_fallback",
+   "narration": "# RL вложенное место\n\n*28 ноября 2029 года. 19:40. Подвал второго подъезда, кладовая.*\n\n*Ты: Я осматриваю полки.*",
+   "note": "Резервное повествование сервера: последствия применены без изменений, игрок не заблокирован.",
+   "revision": 24,
+   "next_context": {
+    "universe_id": "rl-nested",
+    "mode": "standard",
+    "revision": 24,
+    "turn_seq": 1,
+    "scene": {
+     "title": "Кладовая",
+     "tags": [],
+     "id": "kladovaya",
+     "publicness": "private",
+     "noise": 0.1,
+     "present": [
+      {
+       "id": "player",
+       "distance": "near"
+      }
+     ],
+     "place": "Кладовая",
+     "place_id": "kladovaya-vera",
+     "location": "Подвал второго подъезда, кладовая",
+     "time_slot": "2029-11-28 вечер"
+    },
+    "clock": {
+     "social_hours": 0.016666666666666666,
+     "scene_seq": 2,
+     "tick_seq": 0,
+     "social_ms": 60000
+    },
+    "ruleset": {
+     "seq": 0,
+     "hash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "rules": {
+     "code": [],
+     "llm": [],
+     "artistic": []
+    },
+    "present": [
+     {
+      "id": "player",
+      "distance": "near",
+      "name": "Максим Орлов",
+      "kind": "player",
+      "status": "alive",
+      "public_description": "Пришёл во двор неделю назад с рюкзаком, живёт в пустой квартире на третьем этаже первого подъезда."
+     }
+    ],
+    "pending_turn": null,
+    "recent_turns": [
+     {
+      "turn_id": "t1",
+      "player_text": "Я осматриваю полки.",
+      "narration": "# RL вложенное место\n\n*28 ноября 2029 года. 19:40. Подвал второго подъезда, кладовая.*\n\n*Ты: Я осматриваю полки.*"
+     }
+    ],
+    "departures": [],
+    "recent_actions": [],
+    "active_intentions": [],
+    "encounter_briefs": [],
+    "profile": "lite",
+    "genre": "постапокалипсис",
+    "sandbox": false,
+    "game_time": {
+     "iso": "2029-11-28T19:41",
+     "date": "28 ноября 2029",
+     "time": "19:41",
+     "minutes": 1181,
+     "part": "вечер",
+     "slot": "2029-11-28 вечер"
+    },
+    "presentation": {
+     "heading": "# RL вложенное место",
+     "stamp": "*28 ноября 2029 года. 19:41. Подвал второго подъезда, кладовая.*",
+     "date": "28 ноября 2029",
+     "time": "19:41",
+     "day_part": "вечер",
+     "location": "Подвал второго подъезда, кладовая"
+    },
+    "constitution": {
+     "version": 1,
+     "hash": "32f6839538f16d3fa4e86228b785e0fb8f992727e8920880cfb47459fa074677",
+     "levels": {
+      "code": "обеспечено кодом",
+      "code_partial": "частично кодом; остальное — контролёр или рассказчик",
+      "controller": "проверяет независимый контролёр (строгий режим); в обычном режиме не проверено",
+      "instruction": "только инструкция рассказчику; кодом не проверяется"
+     },
+     "articles": [
+      {
+       "id": "K1",
+       "level": "controller"
+      },
+      {
+       "id": "K2",
+       "level": "code_partial"
+      },
+      {
+       "id": "K3",
+       "level": "code_partial"
+      },
+      {
+       "id": "K4",
+       "level": "code_partial"
+      },
+      {
+       "id": "K5",
+       "level": "code_partial"
+      },
+      {
+       "id": "K6",
+       "level": "code_partial"
+      },
+      {
+       "id": "K7",
+       "level": "code_partial"
+      },
+      {
+       "id": "K8",
+       "level": "code_partial"
+      },
+      {
+       "id": "K9",
+       "level": "code_partial"
+      },
+      {
+       "id": "K10",
+       "level": "code_partial"
+      },
+      {
+       "id": "K11",
+       "level": "code_partial"
+      },
+      {
+       "id": "K12",
+       "level": "code_partial"
+      },
+      {
+       "id": "K13",
+       "level": "code_partial"
+      },
+      {
+       "id": "K14",
+       "level": "controller"
+      },
+      {
+       "id": "K15",
+       "level": "controller"
+      },
+      {
+       "id": "K16",
+       "level": "instruction"
+      },
+      {
+       "id": "K17",
+       "level": "controller"
+      },
+      {
+       "id": "K18",
+       "level": "controller"
+      },
+      {
+       "id": "K19",
+       "level": "instruction"
+      },
+      {
+       "id": "K20",
+       "level": "instruction"
+      },
+      {
+       "id": "K21",
+       "level": "code_partial"
+      },
+      {
+       "id": "K22",
+       "level": "instruction"
+      },
+      {
+       "id": "K23",
+       "level": "code_partial"
+      },
+      {
+       "id": "K24",
+       "level": "code_partial"
+      },
+      {
+       "id": "K25",
+       "level": "code_partial"
+      },
+      {
+       "id": "K26",
+       "level": "code_partial"
+      },
+      {
+       "id": "K27",
+       "level": "code_partial"
+      },
+      {
+       "id": "K28",
+       "level": "code_partial"
+      },
+      {
+       "id": "K29",
+       "level": "controller"
+      },
+      {
+       "id": "K30",
+       "level": "code_partial"
+      }
+     ],
+     "full": "get_constitution — полный текст и пояснения для рассказчика"
+    },
+    "incoming_contacts": [],
+    "ambience": {
+     "place": {
+      "id": "kladovaya-vera",
+      "title": "Подвал второго подъезда, кладовая"
+     },
+     "missing_profile": true,
+     "now": [],
+     "hint": "Место ещё не описано: опишите его репертуар через describe_place (кто здесь бывает, что может случиться). Движок сам ничего не придумывает."
+    },
+    "present_bonds": [],
+    "canon_recent": [
+     {
+      "id": "c-power",
+      "text": "Электричества и связи нет с весны; генератор Тимура — единственный источник тока во дворе.",
+      "kind": "fact",
+      "holder": null
+     },
+     {
+      "id": "c-gate",
+      "text": "Ворота двора заколочены; вход — через арку, где дежурят по графику Нины.",
+      "kind": "fact",
+      "holder": null
+     },
+     {
+      "id": "c-store",
+      "text": "Общий склад в подвале второго подъезда ведёт Вера.",
+      "kind": "fact",
+      "holder": null
+     },
+     {
+      "id": "c-past",
+      "text": "Откуда Максим пришёл во двор и что было с ним до этого, в каноне не установлено.",
+      "kind": "unknown",
+      "holder": null
+     }
+    ],
+    "detail": "compact"
+   }
+  },
+  "grep_note": "location_unrecorded в social-engine отсутствует; код ошибки есть только в корневом server/continuity.js (World Engine, вне Lite)"
+ }
+}

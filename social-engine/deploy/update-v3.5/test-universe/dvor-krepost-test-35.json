@@ -1,0 +1,1291 @@
+{
+  "universe": {
+    "universe_id": "dvor-krepost-test-35",
+    "title": "Двор-крепость — проба v3.5",
+    "mode": "standard",
+    "profile": "lite",
+    "calendar": {
+      "start": "2029-11-28T19:40"
+    },
+    "genre": "постапокалипсис",
+    "rules": "lite-3.5"
+  },
+  "characters": [
+    {
+      "id": "player",
+      "name": "Максим Орлов",
+      "kind": "player",
+      "gender": "м",
+      "public_description": "Пришёл во двор неделю назад с рюкзаком, живёт в пустой квартире на третьем этаже первого подъезда."
+    },
+    {
+      "id": "vera",
+      "name": "Вера Лисицына",
+      "kind": "npc",
+      "gender": "ж",
+      "public_description": "Держит общий склад в подвале второго подъезда и ведёт учёт каждой банки.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.4,
+          "patience": 0.6,
+          "assertiveness": 0.7,
+          "warmth": 0.5,
+          "impulsivity": 0.3
+        },
+        "values": [
+          {
+            "id": "honesty",
+            "weight": 0.9,
+            "violated_by": [
+              "betray",
+              "lie_exposed"
+            ],
+            "upheld_by": [
+              "keep_promise"
+            ]
+          },
+          {
+            "id": "order",
+            "weight": 0.7,
+            "violated_by": [
+              "invade_space"
+            ],
+            "upheld_by": [
+              "help"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "cashbox",
+            "acts": [
+              "threaten",
+              "invade_space"
+            ],
+            "severity": 3,
+            "warnings_before_action": 1
+          }
+        ],
+        "conflict_tolerance": 0.4,
+        "habits": [
+          "пересчитывает запасы каждое утро"
+        ],
+        "preferences": {
+          "likes": [
+            "порядок",
+            "учёт"
+          ],
+          "dislikes": [
+            "воровство"
+          ]
+        },
+        "fears": [
+          {
+            "id": "ruin",
+            "triggers": [
+              "threaten"
+            ],
+            "weight": 0.6
+          }
+        ],
+        "attachments": [
+          {
+            "to": "stas",
+            "kind": "участковый, давний знакомый",
+            "strength": 0.4
+          }
+        ],
+        "goals": [
+          {
+            "id": "main",
+            "text": "Растянуть запасы двора до весны",
+            "priority": 4
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.5,
+          "refuse": 0.7,
+          "warn": 0.5,
+          "ignore": 0.1,
+          "irritation": 0.3,
+          "withdraw": 0.4,
+          "end_conversation": 0.6,
+          "confront": 0.7,
+          "physical_resistance": 0.1,
+          "stop_cooperation": 0.6,
+          "break_relationship": 0.4,
+          "disapprove": 0.7,
+          "laugh": 0.1,
+          "intervene": 0.4,
+          "support_target": 0.5,
+          "support_actor": 0,
+          "leave": 0.2
+        },
+        "grudge": {
+          "holds": 0.7,
+          "forgiveness": 0.3,
+          "permanent_on": [
+            "betray"
+          ]
+        },
+        "plan_flexibility": 0.4,
+        "restraint": {
+          "physical": 0.9
+        },
+        "reputation_sensitivity": 0.6,
+        "stranger_baseline": {
+          "trust": 30,
+          "respect": 40,
+          "sympathy": 45,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 45
+        },
+        "goal_triggers": [
+          {
+            "on": "betrayed",
+            "intention": "complain_to_authority",
+            "weight": 0.8
+          },
+          {
+            "on": "heard_rumor",
+            "intention": "avoid",
+            "weight": 0.5
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.7,
+          "suspicion": 0.8,
+          "diligence": 0.9,
+          "discretion": 0.5,
+          "gossip": 0.3,
+          "credulity": 0.3,
+          "access": [
+            "dvor"
+          ]
+        },
+        "social": {
+          "sociability": 0.4,
+          "romance_openness": 0.3,
+          "interested_in": [
+            "м"
+          ],
+          "circles": [
+            "dvor"
+          ]
+        }
+      },
+      "relations": {
+        "player": {
+          "trust": 55,
+          "sympathy": 50,
+          "cooperation": 60
+        },
+        "gleb": {
+          "trust": 45,
+          "sympathy": 40
+        },
+        "stas": {
+          "trust": 70,
+          "respect": 65
+        },
+        "timur": {
+          "trust": 30,
+          "irritation": 20
+        }
+      }
+    },
+    {
+      "id": "gleb",
+      "name": "Глеб Сомов",
+      "kind": "npc",
+      "gender": "м",
+      "public_description": "Бывший бармен, теперь меняла: знает, у кого во дворе что есть.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.3,
+          "patience": 0.7,
+          "assertiveness": 0.4,
+          "warmth": 0.7,
+          "impulsivity": 0.5
+        },
+        "values": [
+          {
+            "id": "friendship",
+            "weight": 0.6,
+            "violated_by": [
+              "betray"
+            ],
+            "upheld_by": [
+              "help"
+            ]
+          },
+          {
+            "id": "fun",
+            "weight": 0.5,
+            "violated_by": [
+              "mock"
+            ],
+            "upheld_by": [
+              "joke"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "bar",
+            "acts": [
+              "strike",
+              "spit"
+            ],
+            "severity": 4,
+            "warnings_before_action": 1
+          }
+        ],
+        "conflict_tolerance": 0.6,
+        "habits": [
+          "вечером сидит у костра и слушает"
+        ],
+        "preferences": {
+          "likes": [
+            "слухи",
+            "выгодный обмен"
+          ],
+          "dislikes": [
+            "скандалы на людях"
+          ]
+        },
+        "fears": [
+          {
+            "id": "police",
+            "triggers": [
+              "threaten"
+            ],
+            "weight": 0.4
+          }
+        ],
+        "attachments": [
+          {
+            "to": "alla",
+            "kind": "давняя подруга",
+            "strength": 0.5
+          }
+        ],
+        "goals": [
+          {
+            "id": "main",
+            "text": "Сделать свой обмен главным во дворе",
+            "priority": 4
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.7,
+          "refuse": 0.3,
+          "warn": 0.4,
+          "ignore": 0.3,
+          "irritation": 0.3,
+          "withdraw": 0.2,
+          "end_conversation": 0.3,
+          "confront": 0.4,
+          "physical_resistance": 0.1,
+          "stop_cooperation": 0.2,
+          "break_relationship": 0.1,
+          "disapprove": 0.3,
+          "laugh": 0.6,
+          "intervene": 0.3,
+          "support_target": 0.4,
+          "support_actor": 0.1,
+          "leave": 0.2
+        },
+        "grudge": {
+          "holds": 0.3,
+          "forgiveness": 0.7,
+          "permanent_on": []
+        },
+        "plan_flexibility": 0.6,
+        "restraint": {
+          "physical": 0.7
+        },
+        "reputation_sensitivity": 0.4,
+        "stranger_baseline": {
+          "trust": 45,
+          "respect": 40,
+          "sympathy": 55,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 75,
+          "cooperation": 55
+        },
+        "goal_triggers": [
+          {
+            "on": "heard_rumor",
+            "intention": "spread_rumor",
+            "weight": 0.7
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.6,
+          "suspicion": 0.4,
+          "diligence": 0.3,
+          "discretion": 0.1,
+          "gossip": 0.9,
+          "credulity": 0.6,
+          "access": [
+            "dvor"
+          ]
+        },
+        "social": {
+          "sociability": 0.9,
+          "romance_openness": 0.6,
+          "interested_in": [
+            "ж"
+          ],
+          "circles": [
+            "dvor"
+          ]
+        }
+      },
+      "relations": {
+        "player": {
+          "trust": 50,
+          "sympathy": 60
+        },
+        "alla": {
+          "trust": 65,
+          "sympathy": 70
+        },
+        "timur": {
+          "trust": 55,
+          "sympathy": 50
+        }
+      }
+    },
+    {
+      "id": "alla",
+      "name": "Алла Крылова",
+      "kind": "npc",
+      "gender": "ж",
+      "public_description": "Медсестра, единственная во дворе, кто умеет шить раны.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.2,
+          "patience": 0.8,
+          "assertiveness": 0.4,
+          "warmth": 0.8,
+          "impulsivity": 0.2
+        },
+        "values": [
+          {
+            "id": "care",
+            "weight": 0.9,
+            "violated_by": [
+              "strike",
+              "shove"
+            ],
+            "upheld_by": [
+              "help",
+              "defend"
+            ]
+          },
+          {
+            "id": "honesty",
+            "weight": 0.5,
+            "violated_by": [
+              "lie_exposed"
+            ],
+            "upheld_by": [
+              "keep_promise"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "patients",
+            "acts": [
+              "threaten",
+              "strike"
+            ],
+            "severity": 4,
+            "warnings_before_action": 0
+          }
+        ],
+        "conflict_tolerance": 0.5,
+        "habits": [
+          "кипятит инструменты по вечерам"
+        ],
+        "preferences": {
+          "likes": [
+            "тишина"
+          ],
+          "dislikes": [
+            "грубость"
+          ]
+        },
+        "fears": [
+          {
+            "id": "violence",
+            "triggers": [
+              "strike"
+            ],
+            "weight": 0.5
+          }
+        ],
+        "attachments": [
+          {
+            "to": "gleb",
+            "kind": "друг",
+            "strength": 0.5
+          }
+        ],
+        "goals": [
+          {
+            "id": "main",
+            "text": "Найти антибиотики до зимы",
+            "priority": 4
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.6,
+          "refuse": 0.4,
+          "warn": 0.5,
+          "ignore": 0.2,
+          "irritation": 0.2,
+          "withdraw": 0.3,
+          "end_conversation": 0.4,
+          "confront": 0.4,
+          "physical_resistance": 0,
+          "stop_cooperation": 0.3,
+          "break_relationship": 0.2,
+          "disapprove": 0.5,
+          "laugh": 0.2,
+          "intervene": 0.6,
+          "support_target": 0.7,
+          "support_actor": 0,
+          "leave": 0.3
+        },
+        "grudge": {
+          "holds": 0.4,
+          "forgiveness": 0.6,
+          "permanent_on": []
+        },
+        "plan_flexibility": 0.5,
+        "restraint": {
+          "physical": 0.95
+        },
+        "reputation_sensitivity": 0.5,
+        "stranger_baseline": {
+          "trust": 45,
+          "respect": 45,
+          "sympathy": 55,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 55
+        },
+        "goal_triggers": [
+          {
+            "on": "witnessed_violence",
+            "intention": "warn_others",
+            "weight": 0.6
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.4,
+          "suspicion": 0.3,
+          "diligence": 0.4,
+          "discretion": 0.7,
+          "gossip": 0.2,
+          "credulity": 0.5,
+          "access": [
+            "dvor"
+          ]
+        },
+        "social": {
+          "sociability": 0.6,
+          "romance_openness": 0.5,
+          "interested_in": [
+            "м"
+          ],
+          "circles": [
+            "dvor"
+          ]
+        }
+      },
+      "relations": {
+        "player": {
+          "trust": 60,
+          "sympathy": 62,
+          "attraction": 30
+        },
+        "gleb": {
+          "trust": 70,
+          "sympathy": 70
+        },
+        "timur": {
+          "trust": 40,
+          "sympathy": 45
+        }
+      }
+    },
+    {
+      "id": "timur",
+      "name": "Тимур Ахмедов",
+      "kind": "npc",
+      "gender": "м",
+      "public_description": "Механик, держит на ходу генератор во дворе; вспыльчивый и прямой.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.8,
+          "patience": 0.3,
+          "assertiveness": 0.8,
+          "warmth": 0.4,
+          "impulsivity": 0.7
+        },
+        "values": [
+          {
+            "id": "respect",
+            "weight": 0.8,
+            "violated_by": [
+              "mock",
+              "insult"
+            ],
+            "upheld_by": [
+              "praise_public"
+            ]
+          },
+          {
+            "id": "loyalty",
+            "weight": 0.6,
+            "violated_by": [
+              "betray"
+            ],
+            "upheld_by": [
+              "defend"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "pride",
+            "acts": [
+              "insult",
+              "mock",
+              "shove"
+            ],
+            "severity": 4,
+            "warnings_before_action": 0
+          }
+        ],
+        "conflict_tolerance": 0.7,
+        "habits": [
+          "возится с генератором после обеда"
+        ],
+        "preferences": {
+          "likes": [
+            "железо",
+            "прямой разговор"
+          ],
+          "dislikes": [
+            "болтовня"
+          ]
+        },
+        "fears": [
+          {
+            "id": "shame",
+            "triggers": [
+              "mock"
+            ],
+            "weight": 0.5
+          }
+        ],
+        "attachments": [],
+        "goals": [
+          {
+            "id": "main",
+            "text": "Достать солярку для генератора",
+            "priority": 4
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.3,
+          "refuse": 0.7,
+          "warn": 0.5,
+          "ignore": 0.1,
+          "irritation": 0.8,
+          "withdraw": 0.3,
+          "end_conversation": 0.4,
+          "confront": 0.8,
+          "physical_resistance": 0.5,
+          "stop_cooperation": 0.6,
+          "break_relationship": 0.4,
+          "disapprove": 0.5,
+          "laugh": 0.2,
+          "intervene": 0.5,
+          "support_target": 0.3,
+          "support_actor": 0.2,
+          "leave": 0.3
+        },
+        "grudge": {
+          "holds": 0.8,
+          "forgiveness": 0.2,
+          "permanent_on": [
+            "betray"
+          ]
+        },
+        "plan_flexibility": 0.3,
+        "restraint": {
+          "physical": 0.5
+        },
+        "reputation_sensitivity": 0.7,
+        "stranger_baseline": {
+          "trust": 35,
+          "respect": 40,
+          "sympathy": 40,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 65,
+          "cooperation": 40
+        },
+        "goal_triggers": [
+          {
+            "on": "humiliated_publicly",
+            "intention": "retaliate",
+            "weight": 0.7
+          },
+          {
+            "on": "heard_rumor",
+            "intention": "confront_later",
+            "weight": 0.5
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.3,
+          "suspicion": 0.6,
+          "diligence": 0.3,
+          "discretion": 0.4,
+          "gossip": 0.3,
+          "credulity": 0.4,
+          "access": [
+            "dvor"
+          ]
+        },
+        "social": {
+          "sociability": 0.5,
+          "romance_openness": 0.4,
+          "interested_in": [
+            "ж"
+          ],
+          "circles": [
+            "dvor"
+          ]
+        }
+      },
+      "relations": {
+        "player": {
+          "trust": 45,
+          "sympathy": 40
+        },
+        "gleb": {
+          "trust": 55,
+          "sympathy": 55
+        }
+      }
+    },
+    {
+      "id": "nina",
+      "name": "Нина Ершова",
+      "kind": "npc",
+      "gender": "ж",
+      "public_description": "Бывшая учительница, ведёт список жильцов и график дежурств.",
+      "personality": {
+        "temperament": {
+          "volatility": 0.2,
+          "patience": 0.8,
+          "assertiveness": 0.4,
+          "warmth": 0.6,
+          "impulsivity": 0.2
+        },
+        "values": [
+          {
+            "id": "privacy",
+            "weight": 0.8,
+            "violated_by": [
+              "reveal_secret",
+              "ask_personal"
+            ],
+            "upheld_by": [
+              "keep_promise"
+            ]
+          },
+          {
+            "id": "honesty",
+            "weight": 0.6,
+            "violated_by": [
+              "lie_exposed"
+            ],
+            "upheld_by": [
+              "keep_promise"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "privacy",
+            "acts": [
+              "ask_personal",
+              "touch_unwanted"
+            ],
+            "severity": 3,
+            "warnings_before_action": 1
+          }
+        ],
+        "conflict_tolerance": 0.3,
+        "habits": [
+          "записывает в тетрадь, кто где дежурил"
+        ],
+        "preferences": {
+          "likes": [
+            "книги",
+            "порядок"
+          ],
+          "dislikes": [
+            "враньё"
+          ]
+        },
+        "fears": [
+          {
+            "id": "gossip",
+            "triggers": [
+              "reveal_secret"
+            ],
+            "weight": 0.6
+          }
+        ],
+        "attachments": [],
+        "goals": [
+          {
+            "id": "main",
+            "text": "Чтобы во дворе соблюдали очередь",
+            "priority": 4
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.5,
+          "refuse": 0.6,
+          "warn": 0.5,
+          "ignore": 0.3,
+          "irritation": 0.3,
+          "withdraw": 0.6,
+          "end_conversation": 0.6,
+          "confront": 0.4,
+          "physical_resistance": 0,
+          "stop_cooperation": 0.4,
+          "break_relationship": 0.3,
+          "disapprove": 0.6,
+          "laugh": 0.1,
+          "intervene": 0.3,
+          "support_target": 0.4,
+          "support_actor": 0,
+          "leave": 0.4
+        },
+        "grudge": {
+          "holds": 0.5,
+          "forgiveness": 0.5,
+          "permanent_on": [
+            "reveal_secret"
+          ]
+        },
+        "plan_flexibility": 0.4,
+        "restraint": {
+          "physical": 0.95
+        },
+        "reputation_sensitivity": 0.8,
+        "stranger_baseline": {
+          "trust": 35,
+          "respect": 45,
+          "sympathy": 45,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 45
+        },
+        "goal_triggers": [
+          {
+            "on": "heard_rumor",
+            "intention": "avoid",
+            "weight": 0.4
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.5,
+          "suspicion": 0.5,
+          "diligence": 0.6,
+          "discretion": 0.9,
+          "gossip": 0.1,
+          "credulity": 0.3,
+          "access": [
+            "dvor"
+          ]
+        },
+        "social": {
+          "sociability": 0.35,
+          "romance_openness": 0.5,
+          "interested_in": [
+            "м"
+          ],
+          "circles": [
+            "dvor"
+          ]
+        },
+        "norm_keeper": true
+      },
+      "relations": {}
+    },
+    {
+      "id": "stas",
+      "name": "Станислав Ветлугин",
+      "kind": "npc",
+      "gender": "м",
+      "public_description": "Бывший участковый, организовал дежурства у арки.",
+      "authority": true,
+      "personality": {
+        "temperament": {
+          "volatility": 0.3,
+          "patience": 0.7,
+          "assertiveness": 0.8,
+          "warmth": 0.4,
+          "impulsivity": 0.2
+        },
+        "values": [
+          {
+            "id": "law",
+            "weight": 0.9,
+            "violated_by": [
+              "strike",
+              "threaten",
+              "betray"
+            ],
+            "upheld_by": [
+              "help"
+            ]
+          },
+          {
+            "id": "order",
+            "weight": 0.6,
+            "violated_by": [
+              "spit"
+            ],
+            "upheld_by": [
+              "keep_promise"
+            ]
+          }
+        ],
+        "beliefs": [],
+        "boundaries": [
+          {
+            "id": "authority",
+            "acts": [
+              "threaten",
+              "strike",
+              "spit"
+            ],
+            "severity": 4,
+            "warnings_before_action": 0
+          }
+        ],
+        "conflict_tolerance": 0.5,
+        "habits": [
+          "обходит ворота перед сном"
+        ],
+        "preferences": {
+          "likes": [
+            "дисциплина"
+          ],
+          "dislikes": [
+            "паника"
+          ]
+        },
+        "fears": [
+          {
+            "id": "failure",
+            "triggers": [
+              "mock"
+            ],
+            "weight": 0.3
+          }
+        ],
+        "attachments": [],
+        "goals": [
+          {
+            "id": "main",
+            "text": "Удержать двор от мародёров",
+            "priority": 4
+          }
+        ],
+        "reaction_tendencies": {
+          "comply": 0.4,
+          "refuse": 0.6,
+          "warn": 0.7,
+          "ignore": 0.1,
+          "irritation": 0.4,
+          "withdraw": 0.2,
+          "end_conversation": 0.4,
+          "confront": 0.7,
+          "physical_resistance": 0.6,
+          "stop_cooperation": 0.6,
+          "break_relationship": 0.2,
+          "disapprove": 0.6,
+          "laugh": 0,
+          "intervene": 0.7,
+          "support_target": 0.5,
+          "support_actor": 0,
+          "leave": 0.1
+        },
+        "grudge": {
+          "holds": 0.5,
+          "forgiveness": 0.4,
+          "permanent_on": []
+        },
+        "plan_flexibility": 0.5,
+        "restraint": {
+          "physical": 0.6
+        },
+        "reputation_sensitivity": 0.7,
+        "stranger_baseline": {
+          "trust": 35,
+          "respect": 45,
+          "sympathy": 40,
+          "attraction": 0,
+          "fear": 0,
+          "irritation": 0,
+          "resentment": 0,
+          "dislike": 0,
+          "safety": 70,
+          "cooperation": 40
+        },
+        "goal_triggers": [
+          {
+            "on": "heard_rumor",
+            "intention": "investigate",
+            "weight": 0.6
+          }
+        ],
+        "cognition": {
+          "curiosity": 0.8,
+          "suspicion": 0.7,
+          "diligence": 0.85,
+          "discretion": 0.7,
+          "gossip": 0.1,
+          "credulity": 0.25,
+          "access": [
+            "dvor"
+          ]
+        },
+        "social": {
+          "sociability": 0.5,
+          "romance_openness": 0.2,
+          "interested_in": [
+            "ж"
+          ],
+          "circles": [
+            "dvor"
+          ]
+        },
+        "norm_keeper": true
+      },
+      "relations": {
+        "player": {
+          "trust": 45,
+          "respect": 40
+        },
+        "vera": {
+          "trust": 65,
+          "respect": 60
+        },
+        "timur": {
+          "trust": 35,
+          "irritation": 25
+        }
+      }
+    }
+  ],
+  "canon": [
+    {
+      "id": "c-power",
+      "kind": "fact",
+      "text": "Электричества и связи нет с весны; генератор Тимура — единственный источник тока во дворе.",
+      "about": [
+        "timur"
+      ]
+    },
+    {
+      "id": "c-gate",
+      "kind": "fact",
+      "text": "Ворота двора заколочены; вход — через арку, где дежурят по графику Нины.",
+      "about": [
+        "nina",
+        "stas"
+      ]
+    },
+    {
+      "id": "c-store",
+      "kind": "fact",
+      "text": "Общий склад в подвале второго подъезда ведёт Вера.",
+      "about": [
+        "vera"
+      ]
+    },
+    {
+      "id": "c-past",
+      "kind": "unknown",
+      "text": "Откуда Максим пришёл во двор и что было с ним до этого, в каноне не установлено.",
+      "about": [
+        "player"
+      ]
+    }
+  ],
+  "places": [
+    {
+      "id": "dvor",
+      "title": "Двор-крепость на Баумана",
+      "kind": "жилой двор за заколоченными воротами",
+      "noise_base": 0.2,
+      "rhythm": [
+        {
+          "when": "00:00-06:00",
+          "busy": 0.05
+        },
+        {
+          "when": "06:00-09:00",
+          "busy": 0.4
+        },
+        {
+          "when": "09:00-17:00",
+          "busy": 0.3
+        },
+        {
+          "when": "17:00-21:00",
+          "busy": 0.7
+        },
+        {
+          "when": "21:00-24:00",
+          "busy": 0.2
+        }
+      ],
+      "figures": [
+        {
+          "type": "guard",
+          "label": "дежурный у арки",
+          "activity": "стоит у арки с обрезком трубы",
+          "when": [
+            "20:00-08:00"
+          ],
+          "stay_min": 600,
+          "stay_max": 720,
+          "weight": 1,
+          "max": 1,
+          "regular": true
+        },
+        {
+          "type": "shura",
+          "label": "баба Шура",
+          "activity": "греет руки у костра и ворчит",
+          "when": [
+            "17:00-21:00"
+          ],
+          "stay_min": 60,
+          "stay_max": 180,
+          "weight": 1,
+          "max": 1,
+          "regular": true
+        },
+        {
+          "type": "water",
+          "label": "жилец с вёдрами",
+          "activity": "несёт воду от бочки",
+          "when": [
+            "07:00-20:00"
+          ],
+          "stay_min": 1,
+          "stay_max": 5,
+          "weight": 4,
+          "max": 4
+        },
+        {
+          "type": "walkers",
+          "label": "ходоки с мешками",
+          "activity": "возвращаются с вылазки, сбрасывают добычу у склада",
+          "when": [
+            "15:00-19:00"
+          ],
+          "stay_min": 10,
+          "stay_max": 30,
+          "weight": 1,
+          "max": 2
+        }
+      ],
+      "happenings": [
+        {
+          "type": "generator",
+          "label": "тарахтит и глохнет генератор",
+          "tier": "ambient",
+          "when": [
+            "18:00-22:00"
+          ],
+          "per_hour": 1,
+          "lasts_min": 1,
+          "lasts_max": 5,
+          "cooldown_h": 1,
+          "reach": "whole",
+          "cause": "генератор Тимура работает по вечерам"
+        },
+        {
+          "type": "dogs",
+          "label": "за забором воют собаки",
+          "tier": "ambient",
+          "when": [
+            "20:00-06:00"
+          ],
+          "per_hour": 1,
+          "lasts_min": 1,
+          "lasts_max": 4,
+          "cooldown_h": 1,
+          "reach": "whole",
+          "cause": "одичавшие собаки бродят по улице"
+        },
+        {
+          "type": "water_fight",
+          "label": "ссора у бочки с водой",
+          "tier": "notable",
+          "when": [
+            "07:00-20:00"
+          ],
+          "per_hour": 0.4,
+          "min_busy": 0.3,
+          "lasts_min": 5,
+          "lasts_max": 15,
+          "cooldown_h": 6,
+          "loud": true,
+          "reach": "part",
+          "cause": "воды на всех не хватает"
+        },
+        {
+          "type": "strangers",
+          "label": "у арки чужие просят пустить переночевать",
+          "tier": "notable",
+          "when": [
+            "16:00-22:00"
+          ],
+          "per_hour": 0.25,
+          "lasts_min": 5,
+          "lasts_max": 20,
+          "cooldown_h": 8,
+          "reach": "part",
+          "cause": "по улице идут беженцы из центра"
+        },
+        {
+          "type": "raid",
+          "label": "ночью мародёры пытались вскрыть ворота",
+          "tier": "critical",
+          "when": [
+            "00:00-05:00"
+          ],
+          "per_hour": 0.06,
+          "lasts_min": 5,
+          "lasts_max": 20,
+          "cooldown_h": 48,
+          "loud": true,
+          "reach": "part",
+          "offscreen": true,
+          "cause": "двор с генератором и складом заметен с улицы",
+          "effects": [
+            {
+              "kind": "condition",
+              "label": "доски в воротах выбиты, дыра заткнута матрасом",
+              "lasts_h": 96
+            },
+            {
+              "kind": "rumor"
+            }
+          ]
+        },
+        {
+          "type": "fever",
+          "label": "бабу Шуру с жаром увели в изолятор",
+          "tier": "critical",
+          "when": [
+            "08:00-20:00"
+          ],
+          "per_hour": 0.02,
+          "lasts_min": 10,
+          "lasts_max": 20,
+          "cooldown_h": 240,
+          "reach": "whole",
+          "offscreen": true,
+          "cause": "холод, сырость и плохая вода",
+          "effects": [
+            {
+              "kind": "regular_absent",
+              "figure": "shura",
+              "lasts_h": 120
+            },
+            {
+              "kind": "rumor"
+            }
+          ]
+        }
+      ],
+      "associated_npcs": [
+        {
+          "id": "vera",
+          "role": "lives",
+          "when": [
+            "18:00-08:00"
+          ]
+        },
+        {
+          "id": "stas",
+          "role": "lives",
+          "when": [
+            "20:00-08:00"
+          ]
+        },
+        {
+          "id": "nina",
+          "role": "frequents",
+          "when": [
+            "17:00-21:00"
+          ]
+        },
+        {
+          "id": "timur",
+          "role": "frequents",
+          "when": [
+            "14:00-22:00"
+          ]
+        }
+      ]
+    }
+  ]
+}

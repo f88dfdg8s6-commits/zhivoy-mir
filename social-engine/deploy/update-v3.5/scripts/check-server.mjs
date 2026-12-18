@@ -2,7 +2,7 @@
 // Запуск: node check-server.mjs   (переменные SE_NARRATOR_TOKEN, необязательно SE_URL). Ничего не меняет.
 import {readFileSync} from 'node:fs';
 import {rpc, tool, URL_} from './mcp-call.mjs';
-const expected = JSON.parse(readFileSync(new URL('../mcp-schemas/narrator.tools.json', import.meta.url), 'utf8'));
+const expected = JSON.parse(readFileSync(new URL('../../mcp-schemas/narrator.tools.json', import.meta.url), 'utf8'));
 const init = await rpc('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'update-check', version: '1'}});
 const list = await rpc('tools/list');
 const names = list.tools.map(t => t.name).sort(), want = expected.tools.map(t => t.name).sort();

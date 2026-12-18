@@ -11,7 +11,7 @@ import {gameTime, parseStart} from './calendar.js';
 import {RULES, RULES_V34, RULES_V35, isV34, isV35} from './rules.js';
 import {ambienceView} from './ambience.js';
 import {placeProblems, placeSchema} from './places.js';
-import {nowMs} from './time.js';
+import {elapsedMs, epochMs, nowMs} from './time.js';
 
 const op = {operation_id: id};
 const uni = {universe_id: id};
@@ -28,8 +28,8 @@ export function liteToolDefs({sceneSchema}) {
   const universeSpec = obj({universe_id: id, title: str(200, 1), mode: oneOf(['standard', 'strict']), profile: oneOf(['lite']),
     calendar: obj({start: str(16, 16)}, ['start']), sandbox: bool, genre: str(200), rules: oneOf(RULES)}, ['universe_id', 'title', 'calendar']);
   return [
-    ['get_constitution', 'rules.read', obj({article_id: str(8, 2), include_text: bool}), false,
-      'Конституция «Живого мира»: полный авторский текст статей, версия, хеш и честный уровень исполнения каждой статьи. Вызывайте в начале каждого нового чата.'],
+    ['get_constitution', 'rules.read', obj({article_id: str(8, 2), include_text: bool, universe_id: id}), false,
+      'Конституция «Живого мира»: полный авторский текст статей, версия, хеш и честный уровень исполнения каждой статьи. Вызывайте в начале каждого нового чата. Конституция одна на все игры: universe_id можно не передавать (принимается и не влияет).'],
     ['get_constitution_coverage', 'rules.read', obj({article_id: str(8, 2)}), false,
       'По каждой статье: исполняющий компонент, что обеспечивает код, что проверяет контролёр, что остаётся рассказчику, тесты, мутанты, ограничения, статус.'],
     ['get_constitution_history', 'rules.read', obj({}), false, 'Версии конституции и подписанный журнал поправок.'],
@@ -56,7 +56,7 @@ export function liteToolDefs({sceneSchema}) {
     ['upgrade_rules', 'universe.manage', obj({...op, ...uni, ...rev, rules: oneOf([RULES_V34])}, ['operation_id', 'universe_id', 'expected_revision', 'rules']), true,
       'Только владелец: добровольно перевести вселенную Lite на правила v3.4 (присутствие и занятость NPC, жизненный цикл намерений, цели-проекты, обмен сведениями, инициатива в сцене). Прошлое не пересчитывается; обратного перевода нет — для отката восстановите резервную копию.'],
     ['mark_contact', 'turn.narrate', obj({...op, ...uni, ...rev, intention_id: id, outcome: oneOf(['delivered', 'expired'])}, ['operation_id', 'universe_id', 'expected_revision', 'intention_id', 'outcome']), true,
-      'Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл.']
+      'Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл. Lite v3.5: отмечайте после сохранения хода, в котором оно показано (при незавершённом ходе — TURN_PENDING).']
   ];
 }
 
@@ -279,6 +279,8 @@ export const liteHandlers = {
 
   t_mark_contact(principal, input) {
     return this.mutate(principal, input, (state, emit) => {
+      // v3.5 (правка Р11): обращение отмечается после сохранения хода, в котором оно показано.
+      if (isV35(state)) this.noPendingTurn(state);
       const i = state.intentions.find(x => x.id === input.intention_id && x.kind === 'contact_player' && x.status === 'active') ?? fail('NOT_FOUND', 'Активного обращения нет.');
       emit('contact_marked', {intention_id: i.id, outcome: input.outcome, turn_seq: state.turn_seq});
       return {intention_id: i.id, outcome: input.outcome};
@@ -287,13 +289,23 @@ export const liteHandlers = {
 
   liteContext(state, full, compact = false) {
     const c = this.constitution.current();
+    const v35 = isV35(state);
+    const at = ms => { const g = gameTime({...state, clock: {...state.clock, social_hours: ms / 3_600_000}}); return `${g.date}, ${g.time}`; };
     const contacts = full ? state.intentions.filter(i => i.status === 'active' && i.kind === 'contact_player').map(i => ({
       intention_id: i.id, from: i.npc, from_name: state.characters[i.npc]?.name, to: i.about, mode: i.mode,
-      hint: CONTACT_HINTS[i.mode]})) : [];
+      hint: CONTACT_HINTS[i.mode],
+      // v3.5 (правка Р7): когда обращение появилось и правило содержания. Чувства NPC (основание) по-прежнему скрыты:
+      // повод виден только из самого вида обращения (hint).
+      ...(v35 ? {...(i.created_ms !== undefined ? {since: at(i.created_ms - epochMs(state))} : {}),
+        content: 'текст — только то, что выражает hint, и только сведения, которые этот NPC мог знать к since (не позже); чужого знания и чувств сверх hint не приписывайте'} : {})})) : [];
+    // v3.5 (правка Р3): начало диапазона для строки оформления после перемотки — окончание прошлого хода.
+    const prev = v35 ? state.turn_order.map(x => state.turns[x]).filter(x => x.status === 'committed' && x.ends_ms !== undefined).at(-1) : null;
+    const rangeFrom = prev && elapsedMs(state) - prev.ends_ms >= 5 * 60_000 ? {range_from: at(prev.ends_ms),
+      range_hint: 'после перемотки можно «<range_from> – <date>, <time>»; иначе — только текущее время'} : {};
     const here = new Set(state.scene.present.map(p => p.id));
     return {
       profile: 'lite', genre: state.genre ?? '', sandbox: !!state.sandbox,
-      game_time: gameTime(state), presentation: stampFor(state),
+      game_time: gameTime(state), presentation: {...stampFor(state), ...rangeFrom},
       // Компактно: уровни исполнения статей без пояснений — полный текст и пояснения в get_constitution (читается в начале чата).
       constitution: compact ? constitutionBrief(c) : constitutionSummary(c),
       incoming_contacts: contacts,
@@ -318,6 +330,8 @@ export const liteHandlers = {
       ...this.liteContext(s, full),
       scene: s.scene, present: s.scene.present.map(p => ({...p, ...this.publicView(s, p.id)})),
       pending_turn: s.pending_turn, last_turns: turns, canon_total: (s.canon ?? []).length,
+      // v3.5 (правка Р12): кто есть в игре — id для set_scene и get_character (без скрытых сведений и без местонахождения).
+      ...(isV35(s) ? {cast: Object.values(s.characters).map(c => ({id: c.id, name: c.name, kind: c.kind, ...(c.status !== 'alive' ? {status: c.status} : {})}))} : {}),
       resume: [
         'Новый чат продолжает ту же игру: состояние хранится на сервере, ничего не придумывайте заново.',
         'Перед первым ответом прочитайте get_constitution (полный текст статей) и этот бриф.',

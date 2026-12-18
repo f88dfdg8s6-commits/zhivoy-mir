@@ -73,7 +73,13 @@ export function checkPresentation({narration, state, turn, constitution, recent 
     const loc = state.scene.location;
     if (loc && !letters(stamp).includes(letters(loc))) v('K25', 'stamp_place', stamp, `место должно совпадать с текущей сценой: «${loc}»`);
     const hm = stamp.match(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/);
-    const range = timeline ? stamp.match(RANGE) : null;
+    let range = timeline ? stamp.match(RANGE) : null;
+    // v3.5 (правка Р3): диапазон через смену даты — «28 ноября, 20:05 – 29 ноября, 08:10»: первое и последнее время через тире.
+    if (timeline && !range) {
+      const marks = [...stamp.matchAll(MARK)];
+      if (marks.length >= 2 && /[-–—]/.test(stamp.slice(marks[0].index + marks[0][0].length, marks.at(-1).index)))
+        range = [null, marks[0][1], marks[0][2], marks.at(-1)[1], marks.at(-1)[2]];
+    }
     if (range) {
       const [from, to] = [+range[1] * 60 + +range[2], +range[3] * 60 + +range[4]];
       const prev = timeline.previous_end_ms === null ? null : dayMinute(timeline.previous_end_ms);

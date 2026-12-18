@@ -51,6 +51,8 @@ export function advanceTime({state, hours, seed}) {
   for (const it of state.intentions.filter(i => i.status === 'active').sort((a, b) => a.id.localeCompare(b.id, 'en', {numeric: true}))) {
     const npc = state.characters[it.npc];
     if (!isAlive(npc)) { intentionsDone.push({id: it.id, status: 'abandoned', outcome: 'персонаж не может действовать'}); continue; }
+    // v3.5, правка В4: предупреждение о поступке (с пострадавшим) исполняется пересказом при встречах (lite/life.js), не здесь.
+    if (it.kind === 'warn_others' && it.victim) continue;
     if (it.kind === 'warn_others' || it.kind === 'spread_rumor' || it.kind === 'seek_support') {
       const recipients = npc.personality.attachments
         .filter(a => a.strength >= (it.kind === 'spread_rumor' ? 0.1 : 0.3))

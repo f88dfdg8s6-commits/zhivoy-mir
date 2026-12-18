@@ -7,7 +7,7 @@ import {arr, bool, id, int, num, obj, oneOf, str} from '../schema.js';
 import {fail, normalizeText} from '../util.js';
 import {isV35} from './rules.js';
 import {nowMs} from './time.js';
-import {WINDOW_PATTERN, profileProblems, suppressedAt} from './ambience.js';
+import {WINDOW_PATTERN, busyAt, inWindow, profileProblems, suppressedAt} from './ambience.js';
 
 const op = {operation_id: id};
 const uni = {universe_id: id};
@@ -33,14 +33,27 @@ const norm = x => String(x).toLowerCase().replace(/ё/g, 'е').replace(/[«»"'�
 export function placeToolDefs() {
   return [
     ['describe_place', 'place.describe', obj({...op, ...uni, ...rev, place: placeSchema, confirm_new: bool}, ['operation_id', 'universe_id', 'expected_revision', 'place']), true,
-      'Lite v3.5: описать репертуар нового места один раз — при первом посещении (стартовое место — places в import_universe/create_universe). Данные, а не проза: ритм загруженности по часам (rhythm), кто здесь бывает (figures; regular — постоянные лица), что может случиться (happenings: ambient — обычный фон, notable — заметное, critical — критическое с последствиями effects; offscreen — может случиться без игрока; cause — причина обязательна), кто из NPC связан с местом (associated_npcs: узнают местные слухи). Место уже описано — PLACE_EXISTS (без перезаписи: используйте его id из list_places); похожее название — PLACE_SIMILAR (новое место — confirm_new=true). Соответствие эпохе и жанру — ваша ответственность: движок проверяет форму, а не смысл.'],
+      'Lite v3.5: описать репертуар нового места один раз — при первом посещении (стартовое место — places в import_universe/create_universe). Данные, а не проза: ритм загруженности по часам (rhythm), кто здесь бывает (figures; regular — постоянные лица), что может случиться (happenings: ambient — обычный фон, notable — заметное, critical — критическое с последствиями effects; offscreen — может случиться без игрока; cause — причина обязательна; addresses_someone — только у tier=ambient, статья 28), кто из NPC связан с местом (associated_npcs: узнают местные слухи). Место уже описано — PLACE_EXISTS (без перезаписи: используйте его id из list_places); похожее название — PLACE_SIMILAR (новое место — confirm_new=true). Соответствие эпохе и жанру — ваша ответственность: движок проверяет форму, а не смысл.'],
     ['list_places', 'read.public', obj({...uni}, ['universe_id']), false,
-      'Lite v3.5: известные места вселенной (id, название, вид, версия). В новом чате используйте эти id в set_scene.scene.place_id, не описывайте место заново.'],
+      'Lite v3.5: известные места вселенной (id, название, вид, версия, виды событий happenings — type для happening_suppressed/happening_restored). В новом чате используйте эти id в set_scene.scene.place_id, не описывайте место заново.'],
     ['record_place_change', 'place.describe', obj({...op, ...uni, ...rev, place_id: id, turn_id: id, quote: str(2000, 1), change}, ['operation_id', 'universe_id', 'expected_revision', 'place_id', 'turn_id', 'quote', 'change']), true,
       'Lite v3.5: изменение места, установленное сохранённым ходом (разбили стекло, починили дверь, постоянного посетителя положили в больницу; собаку увезли — happening_suppressed с happening=тип события, вернули — happening_restored). quote — дословная цитата из текста этого хода; без неё изменение не принимается. Прежняя редакция места сохраняется.'],
     ['amend_place', 'place.amend', obj({...op, ...uni, ...rev, place_id: id, place: placeSchema, reason: str(1000, 1)}, ['operation_id', 'universe_id', 'expected_revision', 'place_id', 'place', 'reason']), true,
       'Только владелец (режим автора): изменить профиль места с указанием причины. Прежняя редакция сохраняется в истории.']
   ];
+}
+
+/**
+ * v3.5 (правка Р9): предупреждение, не отказ — часы, когда место по ритму людное, но описанных фигур в это время нет:
+ * в контексте будет «людно», а вокруг — никого (ambience.now пуст).
+ */
+export function placeWarnings(P) {
+  const empty = [];
+  for (let h = 0; h < 24; h++) {
+    const m = h * 60 + 30;
+    if (busyAt(P, m) >= 0.35 && !P.figures.some(f => f.when.some(w => inWindow(m, w)))) empty.push(`${String(h).padStart(2, '0')}:00`);
+  }
+  return empty.length ? [`по ритму людно, но фигур (figures) нет в часы: ${empty.join(', ')} — в контексте будет «людно», а вокруг никого; добавьте фигуры на эти часы (amend_place у владельца) или снизьте busy`] : [];
 }
 
 /** Проверки описания места против состояния вселенной (смысл сверх схемы). */
@@ -66,13 +79,16 @@ export const placeHandlers = {
       const here = state.scene?.place_id === P.id && state.ambience?.place_id !== P.id;
       const ambience = here ? {place_id: P.id, scene_seq: state.clock.scene_seq, cursor: Math.floor(at / 60_000), seq: state.ambience?.seq ?? 0, extras: [], happenings: [], pending: []} : null;
       emit('place_registered', {place: P, at_ms: at, cause: {kind: 'described', by: principal.id}, ...(ambience ? {ambience} : {})});
-      return {place_id: P.id, version: 1, created: true, ...(ambience ? {scene_ambience: 'active'} : {})};
+      const warnings = placeWarnings(P);
+      return {place_id: P.id, version: 1, created: true, ...(ambience ? {scene_ambience: 'active'} : {}), ...(warnings.length ? {warnings} : {})};
     });
   },
   t_list_places(principal, input) {
-    const s = this.store.universe(input.universe_id).state;
+    const s = this.store.universe(input.universe_id).state, t = nowMs(s);
+    // v3.5 (правка Р10): виды событий места — для record_place_change happening_suppressed/happening_restored.
     return {places: Object.values(s.places ?? {}).sort((a, b) => a.id.localeCompare(b.id)).map(p => ({id: p.id, title: p.profile.title, kind: p.profile.kind, version: p.version,
-      visited: p.last_present_ms !== null}))};
+      visited: p.last_present_ms !== null,
+      happenings: p.profile.happenings.map(h => ({type: h.type, label: h.label, tier: h.tier, ...(suppressedAt(p, h.type, t) ? {suppressed: true} : {})}))}))};
   },
   t_record_place_change(principal, input) {
     return this.mutate(principal, input, (state, emit) => {

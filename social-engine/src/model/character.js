@@ -57,6 +57,9 @@ export const personalitySchema = obj({
   restraint: obj({physical: unit, code: str(300)}, ['physical']),
   // v3.5 (правка Б1): относительная физическая сила 0..1 (нет поля — 0,5). Влияет только на ответ на нападение в lite-3.5.
   physique: unit,
+  // v3.5 (правка В4): хранитель порядка двора — увиденное насилие пересказывает своим как предупреждение,
+  // даже при низкой болтливости. Нет поля — нет признака. Влияет только на lite-3.5.
+  norm_keeper: bool,
   reputation_sensitivity: unit,
   stranger_baseline: fullRelationVector,
   goal_triggers: arr(obj({on: oneOf(GOAL_TRIGGERS), intention: oneOf(INTENTION_KINDS), weight: unit}, ['on', 'intention', 'weight']), 30),

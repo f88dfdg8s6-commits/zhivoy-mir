@@ -534,7 +534,7 @@
     },
     {
       "name": "get_constitution",
-      "description": "Конституция «Живого мира»: полный авторский текст статей, версия, хеш и честный уровень исполнения каждой статьи. Вызывайте в начале каждого нового чата.",
+      "description": "Конституция «Живого мира»: полный авторский текст статей, версия, хеш и честный уровень исполнения каждой статьи. Вызывайте в начале каждого нового чата. Конституция одна на все игры: universe_id можно не передавать (принимается и не влияет).",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -545,6 +545,12 @@
           },
           "include_text": {
             "type": "boolean"
+          },
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
           }
         },
         "required": [],
@@ -663,7 +669,7 @@
     },
     {
       "name": "list_places",
-      "description": "Lite v3.5: известные места вселенной (id, название, вид, версия). В новом чате используйте эти id в set_scene.scene.place_id, не описывайте место заново.",
+      "description": "Lite v3.5: известные места вселенной (id, название, вид, версия, виды событий happenings — type для happening_suppressed/happening_restored). В новом чате используйте эти id в set_scene.scene.place_id, не описывайте место заново.",
       "inputSchema": {
         "type": "object",
         "properties": {

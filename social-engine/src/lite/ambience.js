@@ -422,6 +422,8 @@ export function reduceAmbience(state, type, payload) {
     case 'extra_promoted': {
       if (state.ambience) state.ambience.extras = state.ambience.extras.filter(x => x.id !== p.extra_id);
       state.places[p.place]?.promoted.push(p.extra_id);
+      // v3.5 (правка Р6): ставший персонажем статист остаётся в сцене (у прежних записей поля joins нет — как было).
+      if (p.joins && !state.scene.present.some(x => x.id === p.character_id)) state.scene.present.push({id: p.character_id, distance: p.joins.distance});
       return true;
     }
     case 'offscreen_period': {

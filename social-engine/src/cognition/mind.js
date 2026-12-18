@@ -13,6 +13,8 @@
 import {contradicts, propKey, sameFact, slotsMatch} from './props.js';
 import {attachment, emptyCognition, isAlive, isNpc, relation, addDelta} from '../social/state.js';
 import {canonicalJson, clamp, round} from '../util.js';
+import {isV35} from '../lite/rules.js';
+import {hearsayEffect} from '../lite/share.js';
 
 export {emptyCognition};
 /** Виды первоисточников, которые являются прямым наблюдением или физической уликой. */
@@ -139,6 +141,15 @@ export class Mind {
       this.log({type: 'position_changed', npc: npcId, source, memory: id, previous: stance.map(x => x.id), switches});
     }
     this.work.memories.push(m);
+    // v3.5, правка В2: впервые услышанное о насилии меняет отношение к тому, о ком сведение (однократно на сведение;
+    // кто уже знал то же — сам видел или слышал раньше — от повторного пересказа отношения не меняет).
+    if (kind === 'statement' && informantBasis !== 'suspects' && !same.length && isV35(this.state)) {
+      const eff = hearsayEffect(m);
+      if (eff && claim.subject !== npcId && this.state.characters[claim.subject]) {
+        for (const [dim, v] of Object.entries(eff)) addDelta(this.deltas, npcId, claim.subject, dim, v);
+        this.log({type: 'hearsay_appraised', npc: npcId, memory: id, about: claim.subject});
+      }
+    }
     this.ingest(npcId, m);
     return m;
   }
@@ -174,7 +185,9 @@ export class Mind {
     if (c.predicate === 'did' && c.subject !== '?' && (c.severity ?? 0) >= 2 && !OWN_KINDS.has(m.kind)) {
       const base = {...c, negated: false};
       const key = 'allegation:' + propKey(base);
-      if (!this.hypothesesOf(npcId).some(h => h.origin.key === key || (h.proposition && propKey(h.proposition) === propKey(base)))) {
+      // v3.5 (правка В2): кто видел поступок сам, чужой пересказ о нём не обвинение для проверки — он уже знает.
+      const seenSelf = isV35(this.state) && this.memoriesOf(npcId).some(q => OWN_KINDS.has(q.kind) && !q.claim.negated && propKey(q.claim) === propKey(base));
+      if (!seenSelf && !this.hypothesesOf(npcId).some(h => h.origin.key === key || (h.proposition && propKey(h.proposition) === propKey(base)))) {
         const group = this.next('g');
         this.addHypothesis(npcId, group, {proposition: base, origin: {type: 'allegation', key, memories: [m.id]}});
         this.addHypothesis(npcId, group, {proposition: {...base, negated: true}, blames: m.source, origin: {type: 'allegation', key, memories: [m.id]}});

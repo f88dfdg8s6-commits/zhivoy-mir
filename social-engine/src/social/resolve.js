@@ -1,12 +1,12 @@
 // Сборка социальных последствий хода и их применение к состоянию.
 // resolveTurn — чистая функция: состояние + интерпретация + зерно → запечатанные последствия.
 // applyConsequences — единственный путь изменения социального состояния по ходу.
-import {appraiseTarget, appraiseWitness, reconsider} from './appraise.js';
+import {appraiseTarget, appraiseWitness, deedOf, reconsider} from './appraise.js';
 import {applyDelta, isAlive, isNpc, presentNpcs, relation} from './state.js';
 import {ACTS, REACTION_LABELS} from '../model/acts.js';
 import {applyCognition} from '../cognition/mind.js';
 import {fail, hashOf, seededRandom} from '../util.js';
-import {absMs, isV34} from '../lite/rules.js';
+import {absMs, isV34, isV35} from '../lite/rules.js';
 
 const ANSWER_LABELS = {
   service: {granted: 'соглашается выполнить просьбу', declined: 'отказывает в просьбе'},
@@ -24,7 +24,7 @@ export function validateActs(state, actorId, acts) {
     if (!isAlive(target)) fail('TARGET_NOT_ALIVE', `${target.name} не может участвовать в социальном взаимодействии: статус ${target.status}.`);
     if (!state.scene.present.some(p => p.id === act.target)) fail('TARGET_NOT_PRESENT', `${target.name} нет в текущей сцене.`);
   }
-  if (!state.scene.present.some(p => p.id === actorId)) fail('ACTOR_NOT_PRESENT', `${actor.name} нет в текущей сцене.`);
+  if (!state.scene.present.some(p => p.id === actorId)) fail('ACTOR_NOT_PRESENT', `${actor.name} нет в текущей сцене: добавьте его в set_scene.scene.present (id ${actorId}).`);
 }
 
 export function resolveTurn({state, turnId, actorId, acts, seed}) {
@@ -93,6 +93,18 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
     actions: all.flatMap(r => (r.actions ?? []).map(a => ({...a, turn_seq: turnSeq, scene_seq: state.clock.scene_seq}))),
     diagnostics: targetResults.map(r => ({npc: r.npc, ratio: r.ratio, tolerance: r.tolerance, score: r.score, triggers: r.triggers, repeats: r.repeats}))
   };
+  // v3.5, правка В1: поступки, ставшие сведениями (пострадавший и воспринявшие очевидцы). Записывает в память engine.resolve.
+  if (isV35(state) && !state.scene.present.find(p => p.id === actorId)?.concealed) {
+    const isPublic = state.scene.publicness === 'public' && audience > 0;
+    const deeds = [];
+    for (const t of targets) {
+      const d = deedOf(acts.filter(a => a.target === t).map(a => a.kind), {isPublic});
+      if (d) deeds.push({npc: t, target: t, ...d, far: false});
+    }
+    for (const w of witnessResults) for (const d of w.deeds ?? [])
+      deeds.push({npc: w.npc, ...d, far: witnesses.find(x => x.id === w.npc)?.distance === 'far'});
+    if (deeds.length) consequences.deeds = deeds;
+  }
   consequences.hash = hashOf({...consequences, hash: undefined});
   return consequences;
 }

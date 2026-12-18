@@ -22,7 +22,7 @@ import {EngineError, deepFreeze, detached, fail, hashOf, normalizeText, nowIso, 
 const intentionView = ({basis, topic, ...i}) => i;
 /** v3.4: фрагмент целиком лежит внутри непроизнесённого или скрытого текста. */
 const isPrivate = (privateText, x) => { const n = normalizeText(x); return n.length > 0 && privateText.some(p => normalizeText(p).includes(n)); };
-import {characterSchema} from './model/character.js';
+import {characterSchema, personalitySchema} from './model/character.js';
 import {CODE_CONDITIONS} from './rules/compile.js';
 import {Mind, normalizeCognition} from './cognition/mind.js';
 
@@ -92,6 +92,10 @@ const conditionSchema = obj({kind: oneOf(CODE_CONDITIONS), phrase: str(200, 1), 
 const scopeSchema = {type: 'string', maxLength: 120, pattern: '^(global|universe:[A-Za-z0-9_.:-]+)$'};
 
 /** Описание инструментов: имя, право, схема, запись или чтение. MCP строится из этого же списка. */
+// v3.5 (правка Р5): introduce_character — пустые списки можно не передавать; недостающие поля перечисляются все сразу.
+const INTRO_DEFAULTS = ['beliefs', 'habits', 'fears', 'attachments', 'goals', 'goal_triggers'];
+const INTRO_REQUIRED = personalitySchema.required.filter(k => !INTRO_DEFAULTS.includes(k));
+const INTRO_CHARACTER = {...characterSchema, properties: {...characterSchema.properties, personality: {...personalitySchema, required: []}}};
 export const TOOLS = [
   ['list_universes', 'read.public', obj({}), false, 'Список доступных вселенных.'],
   ['create_universe', 'universe.create', obj({...op, ...uni, title: str(200, 1), mode: oneOf(['standard', 'strict']), profile: oneOf(['engine', 'lite']),
@@ -99,12 +103,17 @@ export const TOOLS = [
     'Создать вселенную. strict — повествование публикуется только после проверки независимым контролёром через шлюз. profile=lite — «Живой мир Lite» (конституция, календарь, оформление ответа); sandbox — изолированная тестовая вселенная.'],
   ['upsert_character', 'character.manage', obj({...op, ...uni, ...rev, character: characterSchema}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
     'Создать или изменить персонажа. Для NPC обязательна полная индивидуальная личность.'],
-  ['introduce_character', 'character.introduce', obj({...op, ...uni, ...rev, character: characterSchema, from_extra: str(160, 1)}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
-    'Lite: ввести в игру нового NPC, появившегося по ходу истории. Только новый id и только NPC с полной личностью (характер, ценности, цели, отношения к уже известным). Существующих персонажей так изменить нельзя. Новый NPC ничего не знает о прошлом мира: узнаёт только в игре. Чтобы он оказался в сцене — затем set_scene.'],
+  ['introduce_character', 'character.introduce', obj({...op, ...uni, ...rev, character: INTRO_CHARACTER, from_extra: str(160, 1)}, ['operation_id', 'universe_id', 'expected_revision', 'character']), true,
+    'Lite: ввести в игру нового NPC, появившегося по ходу истории. Только новый id и только NPC с полной личностью (характер, ценности, цели, отношения к уже известным). Существующих персонажей так изменить нельзя. Новый NPC ничего не знает о прошлом мира: узнаёт только в игре. Чтобы он оказался в сцене — затем set_scene (from_extra — статист уже в сцене). '
+    + 'Обязательно в personality: ' + INTRO_REQUIRED.join(', ') + '; списки ' + INTRO_DEFAULTS.join(', ') + ' можно не передавать (будут пустыми). Недостающие поля сервер перечислит все сразу. '
+    + 'Минимальный пример: {"id":"lesha","name":"Алексей Гуськов","kind":"npc","personality":{"temperament":{"volatility":0.4,"patience":0.5,"assertiveness":0.3,"warmth":0.5,"impulsivity":0.4},'
+    + '"values":[{"id":"own","weight":0.7,"violated_by":["strike"],"upheld_by":["help"]}],"boundaries":[{"id":"body","acts":["strike","shove"],"severity":4,"warnings_before_action":0}],"conflict_tolerance":0.4,'
+    + '"preferences":{"likes":[],"dislikes":[]},"reaction_tendencies":{…все виды реакций, 0..1…},"grudge":{"holds":0.5,"forgiveness":0.5,"permanent_on":[]},"plan_flexibility":0.5,'
+    + '"restraint":{"physical":0.5},"reputation_sensitivity":0.5,"stranger_baseline":{…все измерения отношения, 0..100…},"cognition":{…}}}.'],
   ['set_character_status', 'character.manage', obj({...op, ...uni, ...rev, character_id: id, status: oneOf(['alive', 'unconscious', 'dead']), reason: str(1000, 1)},
     ['operation_id', 'universe_id', 'expected_revision', 'character_id', 'status', 'reason']), true, 'Изменить статус персонажа (только владелец или доверенный сервер мира).'],
   ['set_scene', 'scene.set', obj({...op, ...uni, ...rev, scene: sceneSchema, returns: arr(obj({id, reason: str(500, 1)}, ['id', 'reason']), 50), travel_minutes: int(1, 1440)}, ['operation_id', 'universe_id', 'expected_revision', 'scene']), true,
-    'Задать социальный контекст сцены: кто присутствует, публичность, шум, роли (staff), выходы (exits) и доступная помощь (help). Новая id сцены — смена сцены; устойчивые последствия сохраняются. Персонаж, ушедший из этой же сцены, возвращается только явным returns с причиной (это новое событие).'],
+    'Задать социальный контекст сцены: кто присутствует, публичность, шум, роли (staff), выходы (exits) и доступная помощь (help). Новая id сцены — смена сцены; устойчивые последствия сохраняются. Персонаж, ушедший из этой же сцены, возвращается только явным returns с причиной (это новое событие). Персонаж игрока тоже должен быть в present (обычно distance=near) — иначе submit_action ответит ACTOR_NOT_PRESENT. travel_minutes (lite-3.5) — дорога в новую сцену: время идёт, спутники — те, кто есть и в текущей, и в новой сцене. Где находятся NPC вне сцены, сервер не ведёт: кого поставить в сцену, решайте по месту, часу, ритму места (associated_npcs) и характеру, а не по желанию игрока.'],
   ['get_turn_context', 'read.public', obj({...uni, detail: oneOf(['compact', 'full'])}, ['universe_id']), false,
     'Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC. Lite: по умолчанию компактно (detail=compact) — память NPC только помнящаяся и значимая, портрет вместо числовой личности, конституция — уровни статей (полный текст — get_constitution, полная карточка — get_character); detail=full — всё целиком.'],
   ['submit_action', 'turn.submit', obj({...op, ...uni, ...rev, turn_id: id, actor_id: id, player_text: str(100000, 1), acts: arr(actSchema, 30), facts: arr(factSchema, 30), extra_speech: arr(str(20000, 1), 50),
@@ -163,6 +172,29 @@ const TOOL_MAP = new Map(TOOLS.map(t => [t.name, t]));
 
 /** Названия игр сравниваются без учёта регистра, ё/е, кавычек и лишних пробелов. */
 const sameTitle = (a, b) => { const n = x => String(x).toLowerCase().replace(/ё/g, 'е').replace(/[«»"'„“”]/g, '').replace(/\s+/g, ' ').trim(); return n(a) === n(b); };
+
+/** v3.5, правка В1: каноническое название поступка для сведения — по самому тяжёлому акту. */
+const DEED_NOUNS = {strike: 'удар', shove: 'толчок', spit: 'плевок', touch_unwanted: 'непрошеное прикосновение', insult: 'публичное оскорбление',
+  mock: 'публичная насмешка', provoke: 'публичная провокация', tease: 'публичная издёвка'};
+/** Намерения, которые рассказчик раскрывает сценой, а не отпиской: предупредить своих, отомстить, потребовать объяснений. */
+const DEPTH_INTENTIONS = new Set(['warn_others', 'retaliate', 'confront_later', 'complain_to_authority']);
+/**
+ * v3.5 (правки Р1, Р2 и требование глубины): что сервер сам записал как сведение о поступке и как изображать
+ * нападение и сработавшие намерения. Только для lite-3.5.
+ */
+function narrationDepth(c, state) {
+  const out = {span_rule: 'фрагмент reaction_spans — дословный кусок вашего текста, где персонаж назван (имя или его часть) и показана его реакция'};
+  if (c.deeds?.length) {
+    const seen = [...new Map(c.deeds.map(d => [d.target, deedValue(d, state.characters[d.target]?.name ?? d.target)])).values()];
+    out.deeds_recorded = {values: seen, note: 'сервер сам записал этот поступок пострадавшему и тем, кто его видел; в facts его не дублируйте — дальше он расходится слухами по характерам'};
+  }
+  const grave = (c.deeds ?? []).some(d => d.level >= 2) || (c.intentions ?? []).some(i => DEPTH_INTENTIONS.has(i.kind));
+  if (grave) out.depth = 'Нападение (A2/A3) или сработавшее намерение (предупредить своих, отомстить, потребовать объяснений): не отделывайтесь парой сухих строк. '
+    + 'Покажите физику (удар, боль, дыхание, следы, расстояние между людьми), эмоциональное напряжение каждого, кто реагирует, и живые последствия в окружении — '
+    + 'кто замер, кто отводит глаза, кто уходит, что меняется в месте. Исход за игрока не досочиняйте; будущие действия NPC — только по намерениям из ответа.';
+  return out;
+}
+const deedValue = (d, targetName) => `${DEED_NOUNS[d.kind] ?? d.kind} — ${targetName}`.slice(0, 120);
 
 export class SocialEngine {
   constructor({store}) {
@@ -324,9 +356,16 @@ export class SocialEngine {
     });
   }
   t_introduce_character(principal, input) {
-    const c = input.character;
     const s = this.store.universe(input.universe_id).state;
     if (!this.isLite(s)) fail('INVALID_INPUT', 'introduce_character — для вселенных «Живой мир Lite».');
+    if (input.character.personality) {
+      const p = input.character.personality;
+      const missing = INTRO_REQUIRED.filter(k => !Object.hasOwn(p, k));
+      if (missing.length) fail('INVALID_INPUT', `character.personality: нет обязательных полей: ${missing.join(', ')}.`, {details: {missing}});
+      input = {...input, character: {...input.character, personality: {...Object.fromEntries(INTRO_DEFAULTS.map(k => [k, []])), ...p}}};
+      check(input.character, characterSchema, 'character');
+    }
+    const c = input.character;
     if (s.characters[c.id]) this.deny(principal, 'introduce_character', `персонаж ${c.id} уже есть; существующих персонажей так изменить нельзя`, input.universe_id);
     if (c.kind !== 'npc') fail('INVALID_INPUT', 'Вводится только NPC: персонаж игрока задаётся при создании вселенной.');
     const known = id => !!s.characters[id] || id === c.id;
@@ -343,8 +382,8 @@ export class SocialEngine {
       return this.mutate(principal, input, (state, emit) => {
         this.noPendingTurn(state);
         emit('character_upserted', {character: {...character, from_extra: x.id}});
-        emit('extra_promoted', {extra_id: x.id, place: s.ambience.place_id, character_id: c.id});
-        return {character_id: c.id, introduced: true, from_extra: x.id};
+        emit('extra_promoted', {extra_id: x.id, place: s.ambience.place_id, character_id: c.id, joins: {distance: 'near'}}); // правка Р6: остаётся в сцене
+        return {character_id: c.id, introduced: true, from_extra: x.id, in_scene: true};
       });
     }
     const res = this.t_upsert_character(principal, input);
@@ -610,6 +649,20 @@ export class SocialEngine {
         }
       }
     }
+    // v3.5, правка В1: нападение и публичное унижение становятся сведением о поступке у пострадавшего и очевидцев —
+    // и без facts рассказчика. Если рассказчик сам передал did того же актора о той же цели — второе сведение не пишется.
+    if (this.isLite(state) && isV35(state) && consequences.deeds && !actorPresence?.concealed) {
+      const told = new Set(t.facts.filter(f => f.mode !== 'covert' && f.proposition.predicate === 'did' && f.proposition.subject === t.actor)
+        .flatMap(f => f.proposition.concerns ?? []));
+      for (const d of consequences.deeds) {
+        if (told.has(d.target)) continue;
+        const claim = {subject: t.actor, predicate: 'did', value: deedValue(d, state.characters[d.target]?.name ?? d.target),
+          ...(state.scene.place ? {place: state.scene.place} : {}), ...(state.scene.time_slot ? {slot: state.scene.time_slot} : {}),
+          severity: d.severity, concerns: [d.target]};
+        mind.remember(d.npc, {kind: 'observation', claim, source: 'self', reliability: d.far ? 0.75 : 0.9,
+          circumstances: d.npc === d.target ? `испытал(а) на себе в сцене «${state.scene.title || state.scene.id}»` : `видел(а) в сцене «${state.scene.title || state.scene.id}»`});
+      }
+    }
     // v3.4: собственная инициатива NPC за время хода — запечатывается вместе с реакциями (обязательна к изображению).
     if (this.isLite(state) && isV34(state) && t.duration_ms !== undefined) {
       const busy = new Set([...consequences.reactions.filter(r => r.role !== 'witness').map(r => r.npc), ...(consequences.actions ?? []).map(a => a.npc)]);
@@ -648,7 +701,8 @@ export class SocialEngine {
         ...(t.constitution && state ? {manifestations: manifestationsFor(r, state.characters[r.npc])} : {})})),
       ...(t.absent?.length ? {absent: t.absent.map(x => state?.characters[x]?.name ?? x)} : {}),
       verbatim_speech: t.speech,
-      rules: t.rules.map(r => ({id: r.id, version: r.version, category: r.category, text: r.text}))
+      rules: t.rules.map(r => ({id: r.id, version: r.version, category: r.category, text: r.text})),
+      ...(state && isV35(state) ? narrationDepth(c, state) : {})
     }};
   }
   t_review_interpretation(principal, input) {
@@ -705,7 +759,7 @@ export class SocialEngine {
     ...(t.constitution ? controllerChecklist(this.constitution.at(t.constitution.version)) : [])];
   }
   evaluateNarration(state, t, narration, reactionSpans) {
-    const invariants = [...checkReactionSpans({narration, consequences: t.consequences, reaction_spans: reactionSpans, characters: state.characters}),
+    const invariants = [...checkReactionSpans({narration, consequences: t.consequences, reaction_spans: reactionSpans, characters: state.characters, nameParts: isV35(state)}),
       ...checkAbsentSpeakers({narration, absent: t.absent ?? [], characters: state.characters})];
     const rules = this.rules.evaluate({rules: t.rules}, {narration, speech: t.speech});
     const violations = [...invariants.map(v => ({...v, checked_by: 'code'})), ...rules.violations];

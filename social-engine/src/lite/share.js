@@ -61,3 +61,30 @@ export function hear(mind, {teller, listener, m, trust, circumstances, factor = 
   return mind.remember(listener, {kind: 'statement', claim: m.claim, source: teller, relay: m,
     reliability: round(trust / 100 * m.reliability * factor, 3), circumstances});
 }
+
+/*
+ * v3.5, правка В2: впервые услышанное о насилии (did тяжести ≥ 3) меняет отношение слушателя к тому, о ком сведение, —
+ * в меру достоверности записи (она уже включает доверие к рассказчику). Однократно на сведение: если слушатель уже
+ * знал то же (по ключу), повторный пересказ ничего не меняет. Слух всегда слабее увиденного (правка В3: 6–12,5 по доверию).
+ */
+export const HEARSAY = Object.freeze({MIN_SEVERITY: 3, trust: -6, respect: -4, dislike: 4});
+export function hearsayEffect(m, severityScale = 5) {
+  const c = m.claim;
+  if (c.predicate !== 'did' || c.negated || (c.severity ?? 0) < HEARSAY.MIN_SEVERITY) return null;
+  const k = (c.severity / severityScale) * m.reliability;
+  return {trust: round(HEARSAY.trust * k, 2), respect: round(HEARSAY.respect * k, 2), dislike: round(HEARSAY.dislike * k, 2)};
+}
+
+/*
+ * v3.5, правка В4: намерение «предупредить своих» (warn_others с пострадавшим) исполняется пересказом при встречах:
+ * само сведение о поступке, тем, кому рассказчик доверяет (≥ 40), с шансом не ниже половины — даже при низкой болтливости.
+ */
+export const WARN = Object.freeze({MIN_TRUST: 40, MIN_CHANCE: 0.5});
+export function warnCandidate({mind, intention, listenerId, told, x}) {
+  if (listenerId === intention.about || listenerId === intention.victim) return null;
+  const withdrawn = mind.retracted(x.id);
+  return mind.memoriesOf(x.id).filter(m => !withdrawn.has(m.id) && m.claim.predicate === 'did' && !m.claim.negated && m.claim.subject === intention.about
+    && (m.claim.concerns ?? []).includes(intention.victim) && m.reliability >= SHARE.MIN_RELIABILITY && m.source !== listenerId
+    && !told.has(toldKey(x.id, listenerId, m.claim)))
+    .sort((a, b) => (b.claim.severity ?? 0) - (a.claim.severity ?? 0) || a.id.localeCompare(b.id, 'en', {numeric: true}))[0] ?? null;
+}

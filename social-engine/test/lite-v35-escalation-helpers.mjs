@@ -66,7 +66,7 @@ export function hit(ctx, u, turn_id, acts) {
     witness: res.consequences.reactions.find(r => r.npc === 'nina' && r.role === 'witness')};
 }
 
-function fallbackNarration(ctx, u, res) {
+export function fallbackNarration(ctx, u, res) {
   const c = ctx.narrator('get_turn_context', {universe_id: u});
   const lines = [c.presentation.heading, c.presentation.stamp, '**Ты:**', ...res.narration_requirements.verbatim_speech.map(s => `— ${s}`)];
   const spans = {};

@@ -55,7 +55,7 @@ export function checkCondition(c, {narration, speech}) {
 }
 
 /** Инварианты движка (не отключаются правилами): каждая запечатанная реакция должна быть показана. */
-export function checkReactionSpans({narration, consequences, reaction_spans, characters}) {
+export function checkReactionSpans({narration, consequences, reaction_spans, characters, nameParts = false}) {
   const out = [];
   const hay = stripQuotes(narration);
   const used = new Set();
@@ -74,7 +74,9 @@ export function checkReactionSpans({narration, consequences, reaction_spans, cha
     used.add(stripQuotes(span));
     if (r.role === 'background') continue; // v3.5: фон места не принадлежит персонажу — имени нет
     const name = characters[r.npc]?.name ?? r.npc;
-    const stems = name.split(/\s+/).map(w => normalizeText(w).slice(0, Math.max(3, Math.min(5, w.length - 1))));
+    // v3.5 (правка Р2): части имени — и в скобках («Алексей (Лёша) Гуськов» — годится и «Лёша»).
+    const words = nameParts ? [...new Set([...name.split(/\s+/), ...name.split(/[^\p{L}\p{N}-]+/u)])].filter(Boolean) : name.split(/\s+/);
+    const stems = words.map(w => normalizeText(w).slice(0, Math.max(3, Math.min(5, w.length - 1))));
     if (!stems.some(s => stripQuotes(span).includes(s))) {
       out.push({invariant: 'committed_reaction_depicted', reaction_id: r.id, fragment: span.slice(0, 160), reason: `фрагмент не называет персонажа ${name}`});
     }

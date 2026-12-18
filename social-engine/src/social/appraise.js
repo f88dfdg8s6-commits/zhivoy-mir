@@ -31,6 +31,21 @@ export function aggressionLevel(kinds, {isPublic = false} = {}) {
   }
   return level;
 }
+/*
+ * v3.5, правка В1 (только lite-3.5): поступок, который становится сведением без facts рассказчика.
+ * Порог — нападение A2 и выше (толчок, плевок, нежелательное прикосновение, удар) или унижение публично при свидетелях.
+ * Оскорбление наедине и угроза (A1) сведением о поступке не становятся.
+ */
+export function deedOf(kinds, {isPublic = false} = {}) {
+  const level = aggressionLevel(kinds, {isPublic});
+  const humiliation = isPublic && kinds.some(k => HUMILIATING.has(k) && (ACTS[k]?.severity ?? 0) >= 2);
+  if (level < 2 && !humiliation) return null;
+  const kind = [...kinds].sort((a, b) => (ACTS[b]?.severity ?? 0) - (ACTS[a]?.severity ?? 0) || a.localeCompare(b))[0];
+  return {kind, kinds: [...new Set(kinds)].sort(), level, severity: Math.max(...kinds.map(k => ACTS[k]?.severity ?? 0))};
+}
+/** Свидетельская базовая оценка нападения (правка В3): A2 — 6, A3 — 10; далеко — половина; ответный удар — треть. */
+export const WITNESS_BASE = Object.freeze({2: 6, 3: 10, far: 0.5, provoked: 1 / 3});
+
 /** Сила относительно обидчика: 0..1, 0,5 — равные (у кого поля нет — 0,5). */
 const physique = c => c?.personality?.physique ?? 0.5;
 export const relativeStrength = (npc, actor) => clamp(0.5 + physique(npc) - physique(actor), 0, 1);
@@ -560,9 +575,44 @@ export function appraiseWitness({state, npc, presence, actorId, acts, targetResu
       content: `${tr.npc} ${tr.label}`, source: 'witness', confidence: 0.95, accurate: true, severity: 1});
   }
   const intentions = goalIntentions({npc, triggers, about: actorId, rng});
+  // v3.5, правки В1, В3, В4: воспринятое нападение на третьего — сведение о поступке, базовая оценка и намерение.
+  const deeds = [];
+  if (isV35(state) && !presence.concealed) {
+    const isPublic = state.scene.publicness === 'public';
+    for (const target of [...new Set(perceived.map(a => a.target))].sort()) {
+      const d = deedOf(perceived.filter(a => a.target === target).map(a => a.kind), {isPublic});
+      if (d) deeds.push({target, ...d});
+    }
+    const worstDeed = deeds.filter(d => d.level >= 2).sort((a, b) => b.level - a.level || b.severity - a.severity)[0];
+    // В3: базовая оценка — независимо от ценностей; сторонник нападавшего её не получает.
+    if (worstDeed && actorAttach <= 0.3) {
+      const hist = state.history[worstDeed.target]?.[actorId]?.interactions ?? [];
+      const provoked = hist.some(i => i.reaction === 'physical_resistance' && i.scene_seq === state.clock.scene_seq);
+      const k = WITNESS_BASE[worstDeed.level] * (0.75 + 0.5 * T.warmth) * (presence.distance === 'far' ? WITNESS_BASE.far : 1)
+        * (provoked ? WITNESS_BASE.provoked : 1);
+      addDelta(deltas, npc.id, actorId, 'trust', -k);
+      addDelta(deltas, npc.id, actorId, 'respect', -k);
+      addDelta(deltas, npc.id, actorId, 'dislike', k);
+      addDelta(deltas, npc.id, actorId, 'fear', k * (1 - T.assertiveness) * 0.5);
+      reasons.push(provoked ? 'видел(а) ответный удар в драке' : 'видел(а) нападение на человека');
+    }
+    // В4: хранитель порядка или привязанный к пострадавшему предупреждает своих (A3).
+    const grave = deeds.filter(d => d.level >= 3 && actorAttach <= 0.3 && (p.norm_keeper || attachment(npc, d.target) > 0.3))
+      .sort((a, b) => b.severity - a.severity)[0];
+    if (grave) {
+      const pr = p.norm_keeper ? 4 : 3;
+      const own = intentions.find(i => i.kind === 'warn_others' && i.about === actorId);
+      if (own) Object.assign(own, {priority: Math.max(own.priority, pr), victim: grave.target});
+      else intentions.push({npc: npc.id, kind: 'warn_others', about: actorId, priority: pr, origin: p.norm_keeper ? 'norm_keeper' : 'attached_to_victim', victim: grave.target});
+    }
+    // Намерение предупредить, возникшее из цели персонажа, тоже несёт поступок: исполняется пересказом при встречах.
+    const anyDeed = [...deeds].sort((a, b) => b.severity - a.severity)[0];
+    for (const i of intentions) if (i.kind === 'warn_others' && i.about === actorId && !i.victim && anyDeed) i.victim = anyDeed.target;
+  }
   return {
     npc: npc.id, role: 'witness', subject: actorId, reaction: chosen.kind, label: REACTION_LABELS[chosen.kind],
     score: chosen.score, perceived: perceived.map(a => a.kind), heard: hears, ...(forced ? {forced: true} : {}),
-    reasons: [...new Set(reasons)], deltas: Object.values(deltas), knowledge, triggers: [...triggers], intentions, actions
+    reasons: [...new Set(reasons)], deltas: Object.values(deltas), knowledge, triggers: [...triggers], intentions, actions,
+    ...(deeds.length ? {deeds} : {})
   };
 }

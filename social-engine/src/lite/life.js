@@ -23,8 +23,8 @@ import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, rela
 import {ACTS} from '../model/acts.js';
 import {Mind} from '../cognition/mind.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
-import {isV34} from './rules.js';
-import {hear, shareCandidates, shareChance, toldKey, toldSet} from './share.js';
+import {isV34, isV35} from './rules.js';
+import {WARN, hear, shareCandidates, shareChance, toldKey, toldSet, warnCandidate} from './share.js';
 import {propKey} from '../cognition/props.js';
 
 export const PERIOD_HOURS = 8;
@@ -145,7 +145,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   const tick = state.clock.tick_seq + 1;
   const baseRng = seededRandom(`${seed}:life:period:${period}`);
   let rng = baseRng;
-  const v34 = isV34(state);
+  const v34 = isV34(state), v35 = isV35(state);
   const L = state.life ?? {day: {index: -1, met: []}, last_together: {}, reappraised: {}, accounted_from: 0};
   const day = Math.floor(period / DAY_PERIODS);
   const endMs = (period + 1) * PERIOD_MS;
@@ -355,8 +355,12 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       }
       // v3.4: обычные сведения — из собственной памяти x, по его характеру и доверию к y; y верит в меру доверия к x.
       if (v34 && x.personality.cognition && y.personality.cognition) {
-        const m = shareCandidates({mind, x, listenerId: y.id, told, knowsSubject: z => hasRelation(x, z) && hasRelation(y, z)})[0];
-        if (m && rng() < shareChance(x, m, cur(x.id, y.id).trust)) {
+        // v3.5, правка В4: намерение предупредить своих — сначала сведение о поступке, тем, кому доверяет.
+        const warn = v35 && cur(x.id, y.id).trust >= WARN.MIN_TRUST ? state.intentions.filter(i => i.status === 'active' && i.npc === x.id && i.kind === 'warn_others' && i.victim)
+          .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id, 'en', {numeric: true}))
+          .map(i => warnCandidate({mind, intention: i, listenerId: y.id, told, x})).find(Boolean) : null;
+        const m = warn ?? shareCandidates({mind, x, listenerId: y.id, told, knowsSubject: z => hasRelation(x, z) && hasRelation(y, z)})[0];
+        if (m && rng() < (warn ? Math.max(WARN.MIN_CHANCE, shareChance(x, m, cur(x.id, y.id).trust)) : shareChance(x, m, cur(x.id, y.id).trust))) {
           hear(mind, {teller: x.id, listener: y.id, m, trust: cur(y.id, x.id).trust, circumstances: `рассказал(а) ${nameOf(x.id)} при встрече`});
           told.add(toldKey(x.id, y.id, m.claim));
           push({kind: 'npc_told', from: x.id, to: y.id, key: propKey(m.claim), subject: m.claim.subject, predicate: m.claim.predicate});

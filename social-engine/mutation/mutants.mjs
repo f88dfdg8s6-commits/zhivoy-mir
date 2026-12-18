@@ -152,7 +152,7 @@ export const MUTANTS = [
   ["v3.4: сближение отмечается на каждой встрече", "src/lite/life.js", ": ab0.sympathy + ba0.sympathy <= 120 && ab.sympathy + ba.sympathy > 120 ? 'npc_bonding'", ": ab.sympathy + ba.sympathy > 120 ? 'npc_bonding'"],
   ["v3.4: пауза между обращениями без ответа не растёт", "src/lite/life.js", "endMs - since >= CONTACT_COOLDOWN_MS * 2 ** ignored", "endMs - since >= CONTACT_COOLDOWN_MS"],
   ["v3.4: улёгшаяся обида не отменяет месть", "src/lite/agenda.js", "&& anger < 20) cancel = 'обида улеглась'", "&& anger < -1) cancel = 'обида улеглась'"],
-  ["v3.4: намерения не истекают", "src/lite/agenda.js", "if (i.created_ms !== undefined && endMs - i.created_ms >= ttlMs(i, npc)) close(", "if (false) close("],
+  ["v3.4: намерения не истекают", "src/lite/agenda.js", "if (i.created_ms !== undefined && endMs - i.created_ms >= ttlMs(i, npc)) {", "if (false) {"],
   ["v3.4: желание NPC само становится фактом", "src/lite/agenda.js", "case 'confirmed': return confirmedFact(state, q.claim);", "case 'confirmed': return true;"],
   ["v3.4: в помощи никогда не отказывают", "src/lite/agenda.js", "if (willing >= GOAL.WILLING) {", "if (true) {"],
   ["v3.4: просьбы к тому же человеку без паузы", "src/lite/agenda.js", "const h = usable.find(x => prog.asked[`${key}:${x}`] === undefined || endMs - prog.asked[`${key}:${x}`] >= ASK_COOLDOWN_MS);", "const h = usable[0];"],

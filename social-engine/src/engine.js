@@ -652,10 +652,11 @@ export class SocialEngine {
     // v3.5, правка В1: нападение и публичное унижение становятся сведением о поступке у пострадавшего и очевидцев —
     // и без facts рассказчика. Если рассказчик сам передал did того же актора о той же цели — второе сведение не пишется.
     if (this.isLite(state) && isV35(state) && consequences.deeds && !actorPresence?.concealed) {
-      const told = new Set(t.facts.filter(f => f.mode !== 'covert' && f.proposition.predicate === 'did' && f.proposition.subject === t.actor)
-        .flatMap(f => f.proposition.concerns ?? []));
+      // Факт рассказчика заменяет поступок, только если он о той же цели и не легче (тяжесть ≥ тяжести поступка − 1):
+      // «пнул канистру» (2) не покрывает удар (5).
+      const told = t.facts.filter(f => f.mode !== 'covert' && f.proposition.predicate === 'did' && f.proposition.subject === t.actor);
       for (const d of consequences.deeds) {
-        if (told.has(d.target)) continue;
+        if (told.some(f => (f.proposition.concerns ?? []).includes(d.target) && (f.proposition.severity ?? 0) >= d.severity - 1)) continue;
         const claim = {subject: t.actor, predicate: 'did', value: deedValue(d, state.characters[d.target]?.name ?? d.target),
           ...(state.scene.place ? {place: state.scene.place} : {}), ...(state.scene.time_slot ? {slot: state.scene.time_slot} : {}),
           severity: d.severity, concerns: [d.target]};

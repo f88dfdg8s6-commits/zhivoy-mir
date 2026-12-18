@@ -252,3 +252,15 @@ test('35-113 видевший поступок сам, услышав о нём,
   assert.ok(!st.cognition.hypotheses.some(h => h.npc === 'nina' && h.origin?.type === 'allegation' && h.proposition?.subject === 'player'), 'обвинения для проверки нет');
   assert.ok(before - relation(st, 'nina', 'player').trust < 10, `доверие снова упало: ${before} → ${relation(st, 'nina', 'player').trust}`);
 });
+
+test('35-114 лёгкий факт рассказчика о той же цели не заменяет нападение (слепой прогон: «пнул канистру» вместо удара)', () => {
+  const ctx = liteSetup();
+  const u = world(ctx, 'w114');
+  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't1', actor_id: 'player', duration_seconds: 10,
+    player_text: 'резко бью ладонью по запястью Тимура и пинаю его ящик', acts: [ACT.strike],
+    facts: [{mode: 'visible', quote: 'пинаю его ящик', proposition: {subject: 'player', predicate: 'did', value: 'пнул ящик Тимура', severity: 2, concerns: ['timur']}}]});
+  ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 't1', ...fallbackNarration(ctx, u, res), commit: true});
+  const m = deeds(state(ctx, u), 'nina');
+  assert.ok(m.some(x => x.claim.severity >= 4), `удар не записан: ${JSON.stringify(m.map(x => x.claim))}`);
+  assert.equal(m.length, 2, 'и пинок рассказчика, и удар — разные поступки');
+});

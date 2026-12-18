@@ -356,7 +356,11 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       // v3.4: обычные сведения — из собственной памяти x, по его характеру и доверию к y; y верит в меру доверия к x.
       if (v34 && x.personality.cognition && y.personality.cognition) {
         // v3.5, правка В4: намерение предупредить своих — сначала сведение о поступке, тем, кому доверяет.
-        const warn = v35 && cur(x.id, y.id).trust >= WARN.MIN_TRUST ? state.intentions.filter(i => i.status === 'active' && i.npc === x.id && i.kind === 'warn_others' && i.victim)
+        // Хранитель порядка (norm_keeper) предупреждает своих по кругу — тех, с кем делит круг, без личного доверия;
+        // предупреждающий из привязанности к пострадавшему — только тех, кому доверяет.
+        const sameCircle = shared(social(x)?.circles ?? [], social(y)?.circles ?? []).length > 0;
+        const warn = v35 ? state.intentions.filter(i => i.status === 'active' && i.npc === x.id && i.kind === 'warn_others' && i.victim
+            && (cur(x.id, y.id).trust >= WARN.MIN_TRUST || (x.personality.norm_keeper && sameCircle)))
           .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id, 'en', {numeric: true}))
           .map(i => warnCandidate({mind, intention: i, listenerId: y.id, told, x})).find(Boolean) : null;
         const m = warn ?? shareCandidates({mind, x, listenerId: y.id, told, knowsSubject: z => hasRelation(x, z) && hasRelation(y, z)})[0];

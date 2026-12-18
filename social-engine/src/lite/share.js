@@ -78,6 +78,7 @@ export function hearsayEffect(m, severityScale = 5) {
 /*
  * v3.5, правка В4: намерение «предупредить своих» (warn_others с пострадавшим) исполняется пересказом при встречах:
  * само сведение о поступке, тем, кому рассказчик доверяет (≥ 40), с шансом не ниже половины — даже при низкой болтливости.
+ * Хранитель порядка (norm_keeper) предупреждает и тех, с кем делит круг, без личного доверия: это его роль во дворе.
  */
 export const WARN = Object.freeze({MIN_TRUST: 40, MIN_CHANCE: 0.5});
 export function warnCandidate({mind, intention, listenerId, told, x}) {

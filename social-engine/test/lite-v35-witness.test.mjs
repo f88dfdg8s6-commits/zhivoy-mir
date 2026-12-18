@@ -264,3 +264,22 @@ test('35-114 лёгкий факт рассказчика о той же цел�
   assert.ok(m.some(x => x.claim.severity >= 4), `удар не записан: ${JSON.stringify(m.map(x => x.claim))}`);
   assert.equal(m.length, 2, 'и пинок рассказчика, и удар — разные поступки');
 });
+
+test('35-115 хранитель порядка без близких (доверие ко всем ниже порога) предупреждает тех, с кем делит круг; вне круга — нет', () => {
+  const ctx = liteSetup();
+  let circle = 0, alone = 0;
+  for (let i = 0; i < N; i++) {
+    for (const [own, add] of [[true, n => { circle += n; }], [false, n => { alone += n; }]]) {
+      const w = world(ctx, `w115-${own}-${i}`, {patch: {nina: c => {
+        c.personality.norm_keeper = true;
+        c.relations = {};
+        if (!own) c.personality.social.circles = ['odinochka'];
+      }, timur: c => Object.assign(c.personality.cognition, {gossip: 0.05, discretion: 0.95})}});
+      hit(ctx, w, 't1', [ACT.strike]);
+      away(ctx, w, 24);
+      add(told(state(ctx, w)).filter(e => e.from === 'nina').length);
+    }
+  }
+  assert.ok(circle > 0, 'хранитель порядка предупреждает своих по кругу и без личного доверия');
+  assert.ok(circle > alone, `по кругу ${circle}, вне круга ${alone}`);
+});

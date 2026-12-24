@@ -80,7 +80,7 @@ test('R1: спасение «чудом» — замечание, а не отк
   const {ctx, u} = setup('r1f');
   const r = turn(ctx, u, 'Молчу.').send(['*Балка рухнула, и ты чудом не пострадал.*'], true);
   assert.equal(r.committed, true);
-  assert.equal(r.advisories[0].code, 'plot_armor');
+  assert.deepEqual((r.advisories ?? []).map(a => a.code), ['plot_armor']);
 });
 test('R1: в старых правилах проверок нет — ответы 3.5 не меняются', () => {
   const ctx = liteSetup(), u = world(ctx, 'r1g', {keep: ['nina'], rules: 'lite-3.5'}); yard(ctx, u, ['nina']);

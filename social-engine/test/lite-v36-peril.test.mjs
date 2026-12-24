@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {op, rev} from './helpers.mjs';
 import {liteSetup, liteNarration} from './lite-helpers.mjs';
 import {act, home, play, rel, state, wait, world, yard} from './lite-v36-helpers.mjs';
+import {absMs} from '../src/lite/rules.js';
+import {sceneStep} from '../src/lite/scene.js';
 import {FATE, FORCE, HOURLY, LIMIT, applyPerils, comesToAid, grounds, harmAt, knowsFate, turnPerils} from '../src/lite/peril.js';
 
 const HOUR = 3_600_000, seed = 'проба';
@@ -80,12 +82,12 @@ test('сознание и смерть: беспамятство проходи�
 /** Мир, где player лежит после происшествия: событие записано в журнал настоящим движком. */
 function lying(id, harm, status, {place = 'yard', keep, patch} = {}) {
   const ctx = liteSetup(), u = world(ctx, id, {keep: keep ?? ['nina', 'vera'], patch}); if (place === 'yard') yard(ctx, u, []); else home(ctx, u);
-  ctx.engine.mutate({id: 'owner', role: 'owner', universes: '*'}, {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u)}, (s, emit) => { emit('peril_period', {period: 0, perils: {origin: 'проба', perils: {records: [{id: 'x1', attacker: 'timur', target: 'player', kind: 'strike', force: 'strike', at_ms: 0, observers: []}], bodies: {player: {harm, at_ms: (s.clock.social_ms ?? 0) + 8 * HOUR, place_id: place, peril: 'x1', aided: false}}, statuses: {player: status}}}}); return {}; });
+  ctx.engine.mutate({id: 'owner', role: 'owner', universes: '*'}, {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u)}, (s, emit) => { emit('peril_period', {period: 0, perils: {origin: 'проба', perils: {records: [{id: 'x1', attacker: 'timur', target: 'player', kind: 'strike', force: 'strike', at_ms: 0, observers: []}], bodies: {player: {harm, at_ms: absMs(s), place_id: place, peril: 'x1', aided: false}}, statuses: {player: status}}}}); return {}; });
   return {ctx, u};
 }
 test('помощь может не прийти: в запертой комнате раненый умирает, и никто об этом не знает', () => {
-  const {ctx, u} = lying('alone', 85, 'unconscious', {place: 'room', keep: ['nina', 'vera', 'zoya', 'timur', 'stas']}); wait(ctx, u, 72); const s = state(ctx, u);
-  assert.equal(s.characters.player.status, 'dead'); assert.ok(!['nina', 'vera', 'zoya', 'timur', 'stas'].some(x => knowsFate(s, x, 'player')));
+  const {ctx, u} = lying('alone', 81, 'unconscious', {place: 'room', keep: ['nina', 'vera', 'zoya', 'timur', 'stas']}); wait(ctx, u, 72); const s = state(ctx, u);
+  assert.equal(s.characters.player.status, 'dead'); assert.deepEqual(s.social_log.filter(e => ['npc_aided', 'npc_found'].includes(e.kind)), [], 'помог тот, кто не приходил'); assert.ok(!['nina', 'vera', 'zoya', 'timur', 'stas'].some(x => knowsFate(s, x, 'player')));
   const n = s.social_log.length; wait(ctx, u, 24 * 30); assert.ok(state(ctx, u).social_log.length > n + 20, `мир остановился: ${state(ctx, u).social_log.length - n}`); assert.equal(state(ctx, u).characters.player.status, 'dead');
   assert.equal(ctx.owner('verify_integrity', {universe_id: u}).ok, true);
 });
@@ -133,14 +135,20 @@ test('рассказчик не убивает и не лишает сознан
 });
 test('рассказчик не отменяет исход: мёртвый не говорит и не оживает; смерть не вернуть и повторным происшествием', () => {
   const {ctx, u} = setup('undone'); ctx.owner('set_character_status', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), character_id: 'nina', status: 'dead', reason: 'исход'});
-  const out = tell(ctx, u, [act('small_talk', 'vera', 'Говорю о погоде')], 'Нина Савельева открывает глаза.'); const name = state(ctx, u).characters.nina.name;
-  assert.ok(name); assert.ok(out.committed || out.violations.some(v => v.invariant === 'outcome_undone'));
+  assert.ok(knowsFate(state(ctx, u), 'vera', 'nina'), 'стоявшая рядом ничего не заметила'); assert.ok(!knowsFate(state(ctx, u), 'timur', 'nina'), 'отсутствующий узнал сам собой');
+  const name = state(ctx, u).characters.nina.name, out = tell(ctx, u, [act('small_talk', 'vera', 'Говорю о погоде')], `${name} открывает глаза.`);
+  assert.ok(!out.committed && out.violations.some(v => v.invariant === 'outcome_undone'), JSON.stringify(out));
   const s = structuredClone(state(ctx, u)); applyPerils(s, {records: [], bodies: {}, statuses: {nina: 'alive'}}); assert.equal(s.characters.nina.status, 'dead');
   assert.throws(() => ctx.narrator('set_character_status', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), character_id: 'nina', status: 'alive', reason: 'чудо'}), e => e.code === 'FORBIDDEN');
 });
 test('к лежащему не обращаются как ни в чём не бывало, и прошлогодний обморок — не известие о новом', () => {
-  const {ctx, u} = lying('corpse', 100, 'dead', {keep: ['nina', 'vera']}); yard(ctx, u, ['nina', 'vera'], {id: 'yard2'}); const from = state(ctx, u).social_log.length;
+  const {ctx, u} = lying('corpse', 100, 'dead', {keep: ['nina', 'vera']}); yard(ctx, u, ['nina', 'vera'], {id: 'yard2'}); const beside = state(ctx, u), from = state(ctx, u).social_log.length;
   wait(ctx, u, 24); const s = state(ctx, u); assert.ok(!s.social_log.slice(from).some(e => e.where === 'scene' && e.to === 'player' || ['told_player', 'player_overheard', 'npc_offered_aid'].includes(e.kind)));
+  // Три часа рядом с телом: живому за это время говорят и предлагают, мёртвому — ни разу.
+  const spoken = status => { let n = 0; for (let i = 0; i < 6; i++) { const q = structuredClone(beside); q.characters.player.status = status; q.relations.nina ??= {}; q.relations.nina.player = {...rel(ctx, u, 'nina'), trust: 90, sympathy: 90, resentment: 0};
+    q.intentions.push({id: 'say', npc: 'nina', kind: 'contact_player', about: 'player', status: 'active', mode: 'visit', created_ms: 0});
+    n += sceneStep({state: q, seed: `d${i}`, toMs: absMs(q) + 3 * HOUR, mode: 'turn'}).initiatives.filter(a => a.kind === 'approach').length; } return n; };
+  assert.ok(spoken('alive') > 0, 'проверка пустая'); assert.equal(spoken('dead'), 0);
   assert.ok(knowsFate(s, 'nina', 'player')); s.bodies.player.slot = 'другой день'; assert.ok(!knowsFate(s, 'nina', 'player'));
 });
 test('вдовство: смерть размыкает пару для того, кто о ней знает; кто не знает — ждёт', async () => {

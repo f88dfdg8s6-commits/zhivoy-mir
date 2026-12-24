@@ -28,7 +28,7 @@ function story(ctx, u) {
   const p = (...a) => { const r = play(ctx, u, ...a); outs.push(['submit_action', r.res], ['submit_narration', r.out]); return r; };
   p([act('rescue', 'nina', 'вытаскиваю из машины', {outcome: 'succeeded'})]);
   p([act('insult', 'vera', 'Дура ты'), act('request', 'gleb', 'Помоги донести'), act('ask_personal', 'timur', 'Что скрываешь?')]);
-  p([act('strike', 'gleb', 'бью в плечо')]);
+  p([act('strike', 'gleb', 'бью Глеба в плечо')]);
   p([act('apology', 'gleb', 'Прости'), act('promise', 'nina', 'Вернусь через полчаса', {promise: {kind: 'return', due_in_minutes: 30}})]);
   p([act('care', 'nina', 'накрываю пледом')]);
   return outs;
@@ -42,7 +42,7 @@ test('36-80 ни один инструмент рассказчика не во�
   N('get_turn_context'); N('get_game_brief'); N('get_violations'); N('get_canon'); N('list_places');
   for (const id of Object.keys(state(ctx, u).characters)) N('get_character', {character_id: id});
   for (const t of state(ctx, u).turn_order) N('get_turn', {turn_id: t});
-  const again = {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'again', actor_id: 'player', duration_seconds: 5, player_text: 'бью в плечо', acts: [act('strike', 'gleb', 'бью в плечо')]};
+  const again = {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: 'again', actor_id: 'player', duration_seconds: 5, player_text: 'бью Глеба в плечо', acts: [act('strike', 'gleb', 'бью Глеба в плечо')]};
   const first = ctx.narrator('submit_action', again), second = ctx.narrator('submit_action', again);
   outs.push(['submit_action', first], ['submit_action (повтор)', second]);
   assert.deepEqual(second.consequences, first.consequences);

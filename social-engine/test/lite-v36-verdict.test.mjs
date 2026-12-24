@@ -11,7 +11,7 @@ import {decide} from '../src/lite/hearts.js';
 const npcs = s => Object.values(s.characters).filter(c => c.kind === 'npc').map(c => c.id);
 test('ненависть: преданная и избитая за год без встреч не прощает и решения не меняет', () => {
   const ctx = liteSetup(), u = world(ctx, 'hate', {keep: ['nina', 'vera']}); yard(ctx, u, ['nina', 'vera']);
-  play(ctx, u, [act('betray', 'nina', 'сдаю её хозяину')]); play(ctx, u, [act('strike', 'nina', 'бью её по лицу')]); home(ctx, u);
+  play(ctx, u, [act('betray', 'nina', 'сдаю её хозяину')]); play(ctx, u, [act('strike', 'nina', 'бью Нину по лицу')]); home(ctx, u);
   const before = rel(ctx, u, 'nina').resentment; wait(ctx, u, 24 * 180); wait(ctx, u, 24 * 185);
   assert.ok(before >= 30 && rel(ctx, u, 'nina').resentment >= before, `${before} → ${rel(ctx, u, 'nina').resentment}`);
   assert.ok(state(ctx, u).decisions.some(d => d.npc === 'nina' && d.subject === 'player' && d.kind === 'no_contact'));

@@ -25,7 +25,7 @@ test('36-60 B-01: благодарность возникает по харак�
 
 test('36-61 B-01: без поступка, за попытку и за грубость благодарности и ответного добра нет', () => {
   const ctx = liteSetup();
-  for (let i = 0; i < 5; i++) for (const [k, a] of Object.entries({talk: act('small_talk', 'nina', 'болтаю о погоде'), strike: act('strike', 'nina', 'бью её по щеке'), gift: act('gift', 'nina', 'дарю яблоко')})) {
+  for (let i = 0; i < 5; i++) for (const [k, a] of Object.entries({talk: act('small_talk', 'nina', 'болтаю о погоде'), strike: act('strike', 'nina', 'бью Нину по щеке'), gift: act('gift', 'nina', 'дарю яблоко')})) {
     const u = world(ctx, `no-${k}-${i}`, {keep: KEEP, patch: {nina: WARM}});
     yard(ctx, u, ['nina']); play(ctx, u, [a]); home(ctx, u); wait(ctx, u, 24);
     assert.ok(!contacts(ctx, u, 'nina').some(x => ['thank', 'offer_help'].includes(x.mode)), k);

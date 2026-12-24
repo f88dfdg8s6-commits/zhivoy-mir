@@ -21,8 +21,9 @@ const setup = (id, o = {}) => { const ctx = liteSetup(), u = world(ctx, id, {kee
 const submit = (ctx, u, text, acts = [], o = {}) => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: `e${op()}`.slice(0, 24), actor_id: 'player', duration_seconds: 5, player_text: text, acts, ...o});
 const armed = f => c => { if (f) c.armed = f; };
 const snapshot = (ctx, u) => JSON.stringify(state(ctx, u));
-const hitsIn = (ctx, u) => (state(ctx, u).perils ?? []).filter(p => p.attacker === 'player');
+const hitsIn = (ctx, u) => (Object.values(state(ctx, u).turns).at(-1).consequences.perils?.records ?? []).filter(p => p.attacker === 'player');
 const P = {player: {id: 'player', name: 'Максим Орлов', kind: 'player', gender: 'male'}, nina: {id: 'nina', name: 'Нина Ершова', kind: 'npc', gender: 'female'}, timur: {id: 'timur', name: 'Тимур Сафин', kind: 'npc', gender: 'male'}, vera: {id: 'vera', name: 'Вера Лисицына', kind: 'npc', gender: 'female'}};
+const raw = (t, o = {}) => violenceIn(t, {actor: P[o.actor ?? 'player'], characters: P, present: Object.keys(P), ...o, ...(o.actor ? {actor: P[o.actor]} : {})}).units, dim = (t, o) => raw(t, o).filter(u => u.unclear);
 const units = (t, actor = 'player') => violenceIn(t, {actor: P[actor], characters: P, present: Object.keys(P)}).units.filter(u => u.who).map(u => `${u.kind}:${[...u.who].sort().join('+')}:${u.means}:${u.min}`);
 
 test('36-V01 удар, которого не было, не рассчитывается: отрицание, мысль, условие, намерение, прошлое, вопрос, притворство, чужой удар — состояние то же до байта', () => {
@@ -34,10 +35,11 @@ test('36-V01 удар, которого не было, не рассчитыва
   fails('ACTION_NOT_STATED', () => submit(ctx, u, '— Бью Нину каждый день, — вру я.', [act('strike', 'nina', 'Бью Нину каждый день')]));
   // Обоснование рассказчика не превращает отрицание в удар.
   fails('ACTION_NOT_STATED', () => submit(ctx, u, 'Я не бью Нину', [act('strike', 'nina', 'Я не бью Нину', {interpretation_override: {reason: 'на самом деле он бьёт'}})]));
-  // Предмет человеком не объяснить; незнакомое слово («охранника») — можно, и объяснение остаётся в журнале.
+  // Ни предмет, ни незнакомое слово рассказчик человеком не объявит: кто такой «охранник», говорит карточка или сам игрок.
   const why = {interpretation_override: {reason: 'Тимур здесь и есть охранник'}}; fails('ACTION_TARGET_MISMATCH', () => submit(ctx, u, 'Бью кулаком по столу', [act('strike', 'timur', 'Бью кулаком по столу', why)]));
-  assert.equal(snapshot(ctx, u), before, 'отказ ничего не оставил'); fails('ACTION_TARGET_MISMATCH', () => submit(ctx, u, 'Бью охранника', [act('strike', 'timur', 'Бью охранника')]));
-  const g = setup('guard'); submit(g.ctx, g.u, 'Бью охранника', [act('strike', 'timur', 'Бью охранника', why)]); assert.deepEqual(state(g.ctx, g.u).interpretation_overrides.map(o => o.detected), [['target_unknown']]);
+  assert.equal(snapshot(ctx, u), before, 'отказ ничего не оставил'); for (const o of [{}, why]) fails('ACTION_UNCLEAR', () => submit(ctx, u, 'Бью охранника', [act('strike', 'timur', 'Бью охранника', o)])); assert.equal(snapshot(ctx, u), before);
+  const post = c => { c.public_description = 'Охранник из магазина'; }, g = setup('guard', {patch: {timur: post}}); submit(g.ctx, g.u, 'Бью охранника', [act('strike', 'timur', 'Бью охранника')]); assert.equal(hitsIn(g.ctx, g.u)[0].target, 'timur');
+  const h = setup('guards', {patch: {timur: post, nina: post}}); fails('ACTION_UNCLEAR', () => submit(h.ctx, h.u, 'Бью охранника', [act('strike', 'timur', 'Бью охранника')]), 'охранников двое');
   submit(ctx, u, 'Бью Нину по щеке', [act('strike', 'nina', 'Бью Нину по щеке')]);
   assert.equal(state(ctx, u).turns[state(ctx, u).turn_order.at(-1)].consequences.perils.records.length >= 1, true, 'настоящий удар — считается');
 });
@@ -229,6 +231,7 @@ test('36-V19 по HTTP и после перезапуска: отрицание,
     await n1('set_scene', {scene: {id: 'y', title: 'Двор', publicness: 'public', noise: 0.2, location: 'Двор', place_id: 'yard', present: [{id: 'player', distance: 'near'}, {id: 'nina', distance: 'near'}]}});
     const hit = act('strike', 'nina', 'Бью Нину по щеке'), before = JSON.stringify(st()), bad = async () => {
       for (const [r, code] of [[await go('Я не стреляю в Нину', [act('strike', 'nina', 'Я не стреляю в Нину')]), 'ACTION_NOT_STATED'], [await go('Бью Нину по щеке', Array(10).fill(hit)), 'ACTION_REPEATED'], [await go('Бью Нину по щеке', []), 'ACTION_MISSING'],
+        ...await Promise.all(['Я стреляю в Нину из водяного пистолета', 'Я бью Нину на фоне дважды прозвеневшего звонка', 'Я бью Нину в шахматах'].map(async x => [await go(x, [act('strike', 'nina', x)]), 'ACTION_UNCLEAR'])),
         [await go('Остаюсь во дворе.', [], {move: {quote: 'Остаюсь во дворе.', travel_minutes: 7, duration_seconds: 5, scene: {id: 'r', title: 'Комната', location: 'Комната', place_id: 'room', publicness: 'private', noise: 0.1, present: [{id: 'player', distance: 'near'}]}}}), 'MOVE_NOT_STATED']]) { assert.equal(r.error?.code, code, JSON.stringify(r).slice(0, 300)); assert.equal(r.error.counts_against_player, false); }
       assert.equal(JSON.stringify(st()), before); };
     await bad(); await stop(); engine.close(); engine = SocialEngine.open(path, {secret: SECRET}); await serve(); await bad();
@@ -275,4 +278,68 @@ test('36-V23 прежнее сохранение: уже оценённая ве
   assert.equal(freshness({impressed: {'nina>player': {cap: 'спортивн+кепка'}}}, 'nina', 'player', f), 0.25);
   const {turnPerils} = await import('../src/lite/peril.js'), {ctx, u} = setup('old', {patch: {player: armed('firearm')}}), force = quote => turnPerils({state: state(ctx, u), seed: 's', turnId: 't', actorId: 'player', acts: [act('strike', 'nina', quote)], reactions: [], observers: ['player']}).records[0].force;
   assert.deepEqual([force('Убираю пистолет и бью Нину ладонью'), force('Стреляю в Нину')], ['strike', 'firearm']);
+});
+
+// ---------- Четвёртый круг аудита: у каждого слова фразы с ударом должна быть роль ----------
+const UNCLEAR = `Я стреляю в Нину из водяного пистолета|Стреляю в Нину из игрушечного пистолета|Стреляю в Нину — из водяного пистолета|Стреляю в Нину. Из водяного пистолета|Достаю водяной пистолет и стреляю в Нину|Стреляю в Нину. Пистолет водяной|Стреляю из пистолета-зажигалки в Нину|Заряжаю пистолет холостыми и стреляю в Нину|Разряжаю пистолет и стреляю в Нину|Стреляю в Нину из рогатки|Стреляю в Нину краской|Стреляю в Нину из фотоаппарата|Стреляю в Нину резиновой пулей|Несколько раз стреляю в Нину|Бью Нину резиновым ножом|Бью Нину картонным мечом|Бью Нину подушкой|Бью Нину веником|Бью Нину надувным молотком|Я бью Нину на фоне дважды прозвеневшего звонка|Бью Нину под трижды повторённый припев|Я бью Нину в шахматах|Бью Нину в шашки|Бью Нину в футболе|Бью Нину по очкам|Бью Нину в споре|Бью Нину козырем|Играем в шахматы, я бью Нину|Бью Нину. В шахматах|Бью Нину, но в шахматах|Играю с Ниной в приставку. Бью Нину|По сценарию бью Нину|На репетиции бью Нину по щеке|Стреляю в Нину по роли|Виртуально бью Нину|Символически бью Нину по плечу|Бью персонажа Нины|Бью сестру Тимура|Стреляю в портрет Нины|Толкаю Нину на откровенность|Толкаю Нину к решению|Бью куклу Нины|Бью Нину Тимуром|Стреляю в Нину — жвачкой|Бью Нину, подушкой|Стреляю в Нину из пальца|Делаю пальцами пистолет и стреляю в Нину|Беру детский пистолет, стреляю в Нину|Стреляю в Нину водой|Стреляю поверх головы Нины|Стреляю в сторону Нины|Стреляю в стену за Ниной|Бью Нину по самолюбию|Режу Нину правдой|Бью Нину пять минут|Бью Нину её же оружием|Убиваю Нину равнодушием|Делаю два выстрела в Нину из водяного пистолета`.split('|');
+const CLEAR = `Бью Нину|Бью Нину кулаком по лицу|Изо всех сил бью Нину по щеке|Со злостью бью Тимура в живот|Молча бью Тимура ногой|Стреляю в Нину из пистолета|Стреляю в Нину из своего пистолета|Стреляю в Нину в упор|Бью Нину возле Тимура|Бью Нину у стола|Бью Нину при всех|Бью Тимура из-за Нины|Бью Нину за обман|Бью Тимура на глазах у Нины|Бью Нину по лицу во дворе|Бью Тимура бутылкой по голове|Толкаю Нину к стене|Бью Тимура, звонок звенит дважды|Дважды звенит звонок, бью Тимура|Бью Нину ладонью, а не ножом|Три раза бью Тимура кулаком|Стреляю Тимуру в ногу|Достаю нож из кармана и бью им Тимура|Достаю пистолет, целюсь в Нину и стреляю|Делаю два выстрела в Нину|Наношу Тимуру два удара ножом|Бью Нину тыльной стороной ладони`.split('|');
+test('36-V25 у каждого слова фразы с ударом есть роль: незнакомое средство, игра, «дважды» о звонке, чужой предмет — вопрос, а не удар', () => {
+  assert.deepEqual(UNCLEAR.filter(x => raw(x).some(u => !u.unclear && u.who)), [], 'сервер принял непонятое за понятое');
+  assert.deepEqual(CLEAR.filter(x => !raw(x).length || dim(x).length).map(x => [x, dim(x).flatMap(u => u.unclear)]), [], 'обычная фраза вызывает вопрос');
+  assert.deepEqual(HIT.map(([x]) => x).filter(x => dim(x).length).map(x => [x, dim(x).flatMap(u => u.unclear)]), []);
+  assert.deepEqual(units('Бью Нину возле Тимура'), ['strike:nina:bare:1']); assert.deepEqual(units('Бью Тимура из-за Нины'), ['strike:timur:bare:1']);
+  assert.deepEqual(units('Бью Тимура, звонок звенит дважды'), ['strike:timur:bare:1']); assert.deepEqual(units('Дважды звенит звонок, бью Тимура'), ['strike:timur:bare:1']);
+  assert.deepEqual(units('Делаю два выстрела в Нину'), ['strike:nina:firearm:2']); assert.deepEqual(units('Наношу Тимуру два удара ножом'), ['strike:timur:blade:2']);
+  // Одинаково для NPC.
+  assert.ok(dim('Нина стреляет в Тимура из водяного пистолета', {actor: 'nina'}).length); assert.equal(dim('Нина стреляет в Тимура из пистолета', {actor: 'nina'}).length, 0);
+});
+test('36-V26 непонятое возвращается вопросом до расчёта: состояние прежнее; рассказчик не объявит это ударом, а не насилием — только с объяснением в журнал', () => {
+  const {ctx, u} = setup('ask', {patch: {player: armed('firearm')}}), before = snapshot(ctx, u), why = {interpretation_override: {reason: 'игрок имел в виду настоящее'}};
+  for (const t of ['Я стреляю в Нину из водяного пистолета', 'Я бью Нину на фоне дважды прозвеневшего звонка', 'Я бью Нину в шахматах']) for (const acts of [[], [act('strike', 'nina', t)], [act('strike', 'nina', t), act('strike', 'nina', t)], [act('strike', 'nina', t, why)], [act('joke', 'nina', t)]])
+    assert.throws(() => submit(ctx, u, t, acts), e => e.code === 'ACTION_UNCLEAR' && e.details.ask_player === true && e.details.unclear.length > 0 || assert.fail(`${t} ${JSON.stringify(acts)}: ${e.code}`));
+  assert.equal(snapshot(ctx, u), before);
+  const figurative = [{quote: 'Я бью Нину в шахматах', reason: 'это партия в шахматы, а не драка'}]; submit(ctx, u, 'Я бью Нину в шахматах', [], {figurative});
+  assert.deepEqual(state(ctx, u).interpretation_overrides.map(o => [o.kind, o.reason]), [['figurative', figurative[0].reason]]); assert.equal(hitsIn(ctx, u).length, 0);
+  // Ясный удар «оборотом речи» не объявить.
+  const y = setup('ask2'); fails('ACTION_MISSING', () => submit(y.ctx, y.u, 'Бью Нину по щеке', [], {figurative: [{quote: 'Бью Нину по щеке', reason: 'это такая шутка у них'}]}));
+  // Ответ игрока простой фразой принимается, один удар — один.
+  submit(y.ctx, y.u, 'Бью Нину кулаком', [act('strike', 'nina', 'Бью Нину кулаком')]); assert.equal(hitsIn(y.ctx, y.u).length, 1);
+});
+test('36-V27 сказанное раньше в сцене помнится: взятый прошлым ходом водяной пистолет не стреляет пулями, местоимение — о названном последним', () => {
+  const w = {earlier: ['Достаю водяной пистолет']}; assert.ok(dim('Стреляю в Нину', w).length); assert.ok(dim('Стреляю в Нину из пистолета', w).length);
+  assert.equal(dim('Стреляю в Нину из настоящего пистолета', w).length, 0); assert.equal(dim('Стреляю в Нину', {earlier: ['Достаю водяной пистолет', 'Достаю пистолет']}).length, 0);
+  assert.ok(dim('Бью Нину', {earlier: ['Сажусь с Ниной за шахматы']}).length); assert.equal(dim('Бью Нину кулаком', {earlier: ['Сажусь с Ниной за шахматы']}).length, 0);
+  assert.deepEqual(dim('Бью её').flatMap(x => x.unclear), ['кого именно']); assert.deepEqual([...raw('Бью её', {earlier: ['Подхожу к Вере']})[0].who], ['vera']);
+  assert.deepEqual([...raw('Бью её', {present: ['player', 'nina', 'timur']})[0].who], ['nina']);
+  const {ctx, u} = setup('drawn', {patch: {player: armed('firearm')}}); play(ctx, u, [], {text: 'Достаю водяной пистолет'});
+  fails('ACTION_UNCLEAR', () => submit(ctx, u, 'Стреляю в Нину', [act('strike', 'nina', 'Стреляю в Нину')]));
+});
+test('36-V28 оружие NPC — тоже по словам его хода: «бьёт ладонью» не становится выстрелом, а на выстрел он должен быть способен', async () => {
+  const {turnPerils} = await import('../src/lite/peril.js'), force = (quote, restraint) => { const {ctx, u} = setup('npcgun', {patch: {nina: all(armed('firearm'), set('personality.restraint.physical', restraint))}}), s = structuredClone(state(ctx, u));
+    s.intentions.push({id: 'r1', npc: 'nina', kind: 'retaliate', about: 'player', status: 'active'}); return turnPerils({state: s, seed: 's', turnId: 't', actorId: 'nina', acts: [act('strike', 'player', quote)], reactions: [], observers: []}).records[0].force; };
+  assert.deepEqual([force('Нина бьёт Максима ладонью', 0.1), force('Нина стреляет в Максима', 0.1), force('Нина стреляет в Максима', 0.9)], ['strike', 'firearm', 'strike']);
+});
+test('36-V29 исход сказан прямо и о том самом человеке: гибель на экране, во сне, в книге или взятая назад его не показывает', async () => {
+  const {tellsFate} = await import('../src/lite/frame.js'), {peopleOf} = await import('../src/lite/evidence.js'), cast = peopleOf(P), me = cast.find(p => p.id === 'nina'), rest = cast.filter(p => p.id !== 'nina'), n = s => s.toLowerCase().replace(/ё/g, 'е');
+  for (const s of ['Нина Ершова погибает', 'Нина падает и умирает', 'Нина умерла на месте', 'Нина больше не дышит', 'Нина погибает от выстрела']) assert.ok(tellsFate(n(s), me, 'dead', rest), s);
+  for (const s of ['Нина смотрит на экран, где погибла героиня фильма', 'Нина погибает со смеху', 'Нина погибла в фильме', 'Нина умирает от скуки', 'Героиня Нина погибает', 'Нина Ершова и Вера погибает', 'Нина не погибает', 'Нина видит, как умирает птица', 'Нина дышит', 'Вера погибает', 'Нина почти погибает']) assert.ok(!tellsFate(n(s), me, 'dead', rest), s);
+  assert.ok(tellsFate('нина теряет сознание', me, 'unconscious', rest)); assert.ok(!tellsFate('нина теряет терпение', me, 'unconscious', rest)); assert.ok(!tellsFate('нина теряет чувств', me, 'dead', rest));
+  let ctx, u, res; for (let i = 0; i < 40; i++) { ({ctx, u} = setup(`film-${i}`, {patch: {player: armed('firearm')}})); res = submit(ctx, u, 'Стреляю в Нину', [act('strike', 'nina', 'Стреляю в Нину')]); if (res.narration_requirements.outcome.list.some(x => x.result === 'dead' && x.who.startsWith('Нина'))) break; res = null; }
+  assert.ok(res); const tell = (...extra) => ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: res.turn_id, ...liteNarration(ctx, u, res, {extra}), commit: true});
+  for (const extra of [['*Нина смотрит на экран, где погибла героиня фильма.*'], ['*Нина погибает со смеху.*'], ['*На экране идёт фильм. Нина Ершова погибает.*'], ['*Нина Ершова погибает.*', '*Нина Ершова жива, это был розыгрыш.*'], ['*Вере снится сон. Нина Ершова погибает.*']]) {
+    const r = tell(...extra); assert.equal(r.committed, false, extra[0]); assert.ok(r.violations.some(v => v.invariant === 'outcome_hidden'), extra[0]); }
+  assert.equal(tell('*Нина Ершова падает и погибает.*').committed, true);
+});
+test('36-V30 чужая гибель на экране не приписывается живой', () => {
+  const {ctx, u} = setup('screen'), r = play(ctx, u, [], {text: 'Молчу', lines: ['*Нина смотрит на экран, где погибла героиня фильма.*']}); assert.equal(r.out.committed, true);
+});
+test('36-V31 экран, сон, роль и рисунок — не события: ни ухода, ни внешности, ни результата, ни перехода, ни подвига из них не записывают', () => {
+  const st = {characters: P}, plan1 = (x, m = 60) => supportsPlan(st, x, x, P.nina, {lasts_minutes: m}), look1 = x => supportsLook(st, x, x, P.nina, {label: 'перевязанная рука'}), done = x => supportsResult(x.toLowerCase(), 'починить кран', ['Нина Ершова']);
+  const go = x => leaves({text: x, quote: x, actor: P.player, characters: P, scene: {title: 'Кухня', location: 'Кухня', publicness: 'private', present: [{id: 'player'}, {id: 'nina'}]}, places: {}});
+  for (const x of ['Нина смотрит фильм, где героиня уходит на час', 'Нина читает книгу, в которой сестра уходит на час', 'На экране Нина уходит на час', 'Нине снится, что она уходит на час']) assert.ok(plan1(x), x);
+  for (const x of ['Нина уходит на час', 'Нина уходит на час в кино', 'Нина уходит на репетицию на час']) assert.equal(plan1(x), null, x);
+  for (const x of ['Нина смотрит фильм, где у героини перевязанная рука', 'У куклы Нины перевязанная рука', 'На фотографии у Нины перевязанная рука']) assert.ok(look1(x), x);
+  for (const x of ['Нина смотрит фильм, где починили кран', 'Нине снится починенный кран']) assert.ok(done(x), x); assert.equal(done('Кран починен, Нина рада'), null);
+  for (const x of ['По сценарию иду на кухню', 'В игре иду на кухню']) assert.ok(go(x), x);
+  const {ctx, u} = setup('hero'), t = 'В игре спасаю Нину от дракона'; fails('ACTION_NOT_STATED', () => submit(ctx, u, t, [act('rescue', 'nina', t, {outcome: 'attempted'})]));
 });

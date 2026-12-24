@@ -44,10 +44,12 @@ export function grounds(state, x, y) {
   if ((state.perils ?? []).some(p => p.attacker === y && p.target === x && absMs(state) - p.at_ms <= 7 * 24 * HOUR) && relation(state, x, y).resentment >= 50) return 'struck_before';
   return null;
 }
-/** Чем бьют: оружие считается, только если оно записано за человеком заранее и пущено в ход: игроком — его словами (evidence.js), NPC — по его несдержанности. */
+/** Чем бьют: оружие считается, только если оно записано за человеком заранее и пущено в ход (evidence.js); в отпоре NPC — по его несдержанности. */
 function forceOf(C, c, kind, act) {
   if (kind !== 'strike' || !c.armed) return kind;
-  return (isNpc(c) ? c.personality.restraint.physical < 0.4 : (act?.means ?? meansIn(act?.quote ?? '', c, C)) === c.armed) ? c.armed : kind;
+  // Свой ход — по словам хода, одинаково для игрока и NPC; NPC ещё и должен быть на это способен. Отпор описан не словами, а решением.
+  const used = act ? (act.means ?? meansIn(act.quote ?? '', c, C)) === c.armed : isNpc(c);
+  return used && (!isNpc(c) || c.personality.restraint.physical < 0.4) ? c.armed : kind;
 }
 /** Один ли раз и навсегда NPC решает помочь лежащему: характер и отношение. Повторный вопрос ответа не меняет. */
 export const comesToAid = (state, seed, x, id, peril) => seededRandom(`${seed}:aid:${peril}:${x}`)() < willingness(state, x, id, 'rescue');

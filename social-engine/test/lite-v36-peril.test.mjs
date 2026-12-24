@@ -10,14 +10,14 @@ import {FATE, FORCE, HOURLY, LIMIT, applyPerils, comesToAid, grounds, harmAt, kn
 
 const HOUR = 3_600_000, seed = 'проба';
 const setup = (id, o = {}) => { const ctx = liteSetup(), u = world(ctx, id, {keep: ['nina', 'vera', 'timur'], ...o}); yard(ctx, u, ['nina', 'vera']); return {ctx, u}; };
-const strike = (state, from, to, n = 1, extra = {}) => turnPerils({state, seed, turnId: 't', actorId: from, acts: Array.from({length: n}, () => act('strike', to, 'бью')), reactions: [], observers: ['player', 'nina', 'vera'], ...extra});
+const strike = (state, from, to, n = 1, extra = {}) => turnPerils({state, seed, turnId: 't', actorId: from, acts: Array.from({length: n}, () => act('strike', to, state.characters[from].armed === 'firearm' ? 'стреляю' : 'бью')), reactions: [], observers: ['player', 'nina', 'vera'], ...extra});
 const fell = p => Object.values(p?.statuses ?? {})[0];
 /** Состояние, где id уже лежит: событие происшествия применено обычным путём. */
 const down = (ctx, u, id, harm, status, place_id = 'yard') => ctx.engine.store && (s => { applyPerils(s, {records: [{id: 'x1', attacker: 'timur', target: id, at_ms: 0}], bodies: {[id]: {harm, at_ms: s.life ? s.clock.social_ms : 0, place_id, peril: 'x1', aided: false}}, statuses: {[id]: status}}); return s; })(structuredClone(state(ctx, u)));
 const submit = (ctx, u, acts, o = {}) => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: `p${op()}`.slice(0, 20), actor_id: 'player', duration_seconds: 5, player_text: acts.map(a => a.quote).join('. '), acts, ...o});
 /** Бить, пока не упадёт: исход считает сервер. */
 const beat = (ctx, u, who = 'nina', status = 'unconscious', max = 40) => { for (let i = 0; i < max; i++) { if (state(ctx, u).characters[who].status !== 'alive' || state(ctx, u).characters.player.status !== 'alive') break;
-  if (!state(ctx, u).scene.present.some(p => p.id === who)) yard(ctx, u, [who, 'vera'], {id: `y${i}`}); play(ctx, u, [act('strike', who, `Бью её кулаком в ${i}-й раз`)]); } return state(ctx, u).characters[who].status; };
+  if (!state(ctx, u).scene.present.some(p => p.id === who)) yard(ctx, u, [who, 'vera'], {id: `y${i}`}); play(ctx, u, [act('strike', who, `Бью ${who === 'nina' ? 'Нину' : state(ctx, u).characters[who].name} кулаком в ${i}-й раз`)]); } return state(ctx, u).characters[who].status; };
 
 test('равенство: один и тот же удар по игроку и по NPC — одинаковый исход', () => {
   const {ctx, u} = setup('eq'), s = state(ctx, u);
@@ -36,7 +36,7 @@ test('иммунитета нет: вооружённый NPC с поводом 
 });
 test('повод: нападение NPC без записанного основания телесного исхода не имеет, сколько бы раз рассказчик его ни повторил', () => {
   const {ctx, u} = setup('noground'); assert.equal(grounds(state(ctx, u), 'nina', 'player'), null);
-  for (let i = 0; i < 6; i++) play(ctx, u, [act('strike', 'player', 'Нина бьёт его ножом в сердце')], {actor: 'nina'});
+  for (let i = 0; i < 6; i++) play(ctx, u, [act('strike', 'player', 'Нина бьёт Максима ножом в сердце')], {actor: 'nina'});
   assert.equal(state(ctx, u).characters.player.status, 'alive'); assert.equal((state(ctx, u).perils ?? []).length, 0);
   assert.ok(Object.values(state(ctx, u).turns).at(-1).consequences.perils.unfounded.length);
 });

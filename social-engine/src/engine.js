@@ -53,7 +53,8 @@ import {RULES, RULES_V33, absMs, defaultLiteRules, isV34, isV35, isV36, knownRul
 import {ambienceReactions, ambienceStep, offscreenEntry, warmExtras} from './lite/ambience.js';
 import {worldHandlers, worldToolDefs} from './lite/world-tools.js';
 import {injuryClaim, notice, visibleOf} from './lite/appearance.js';
-import {deniesAct, leaves, matchViolence, repeatedAct, stays} from './lite/evidence.js';
+import {deniesAct, leaves, matchViolence, openText, repeatedAct, stays} from './lite/evidence.js';
+import {stems} from './lite/meaning.js';
 import {FATE, fateLine, outcomeView, seenByPresent, turnPerils, witnessFate} from './lite/peril.js';
 import {pointOf} from './lite/whereabouts.js';
 import {placeHandlers, placeProblems, placeSchema, placeToolDefs} from './lite/places.js';
@@ -143,7 +144,7 @@ export const TOOLS = [
   ['get_turn_context', 'read.public', obj({...uni, detail: oneOf(['compact', 'full'])}, ['universe_id']), false,
     'Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC. Lite: по умолчанию компактно (detail=compact) — память NPC только помнящаяся и значимая, портрет вместо числовой личности, конституция — уровни статей (полный текст — get_constitution, полная карточка — get_character); detail=full — всё целиком.'],
   ['submit_action', 'turn.submit', obj({...op, ...uni, ...rev, turn_id: id, actor_id: id, player_text: str(100000, 1), acts: arr(actSchema, 30), facts: arr(factSchema, 30), extra_speech: arr(str(20000, 1), 50),
-    duration_seconds: int(0, 86400), unspoken: arr(str(20000, 1), 50), move: moveSchema},
+    duration_seconds: int(0, 86400), unspoken: arr(str(20000, 1), 50), move: moveSchema, figurative: arr(obj({quote: str(2000, 1), reason: str(1000, 10)}, ['quote', 'reason']), 10)},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'actor_id', 'player_text', 'acts']), true,
     'Записать исходный текст действия дословно и его интерпретацию. Каждый акт ссылается на дословный фрагмент текста. Мысли, личные заметки, непроизнесённое — в unspoken (дословные фрагменты): они не становятся речью и никому не слышны; цитаты скрытых фактов (covert) тоже не считаются речью. Тихая речь — volume (whisper|quiet) у акта или факта said с адресатом. В обычном режиме сервер сразу рассчитывает и запечатывает реакции NPC. Lite: duration_seconds (обязательно, 0 — мгновенно) — сколько игрового времени занимает ход; время прибавляется атомарно при сохранении хода и только один раз.'],
   ['review_interpretation', 'turn.review', obj({...op, ...uni, ...rev, turn_id: id, approved: bool, notes: str(2000), interpretation_hash: str(64, 64)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'approved']), true,
@@ -694,12 +695,16 @@ export class SocialEngine {
    * v3.6: разбор сверяется со словами до расчёта (lite/evidence.js): отрицаемое, воображаемое и повторённое не становится событием,
    * а явный удар не пропадает. Возвращает акты с пометкой средства; ничего ещё не записано, поэтому ход просто исправляют.
    */
-  verifyActs(state, actorId, text, acts, hidden, present, overrides = []) {
+  verifyActs(state, actorId, text, acts, hidden, present, overrides = [], {scene = state.scene, figurative = []} = {}) {
     if (!isV36(state)) return acts;
     acts.forEach((a, act_index) => { const why = deniesAct(text, a, hidden); if (why) fail('ACTION_NOT_STATED', `Акт ${a.kind}: ${why}. Уберите акт или возьмите фразу, где это действие совершено.`, {details: {act_index, quote: a.quote.slice(0, 200)}}); });
     const twice = repeatedAct(text, acts);
     if (twice !== null) fail('ACTION_REPEATED', `Акт ${acts[twice].kind} → ${state.characters[acts[twice].target]?.name ?? acts[twice].target} уже есть с этой же цитатой: сказанное один раз записывается один раз.`, {details: {act_index: twice}});
-    const m = matchViolence({text, acts, actor: state.characters[actorId], characters: state.characters, present, hidden});
+    const profile = state.places?.[scene.place_id]?.profile, places = [...stems([scene.title, scene.location, scene.place, profile?.title, profile?.kind].filter(Boolean).join(' '))].filter(x => x.length >= 3);
+    // Сказанное раньше в этой же сцене: водяной пистолет, взятый прошлым ходом, настоящим не становится.
+    const earlier = state.turn_order.map(id => state.turns[id]).filter(t => t.actor === actorId && t.status === 'committed' && t.consequences?.scene_seq === state.clock.scene_seq).slice(-20).map(t => openText(stripOoc(t.player_text).ic, [...(t.speech ?? []), ...extractSpeech(t.player_text), ...(t.unspoken ?? [])]));
+    for (const f of figurative) if (!normalizeText(text).includes(normalizeText(f.quote))) fail('QUOTE_NOT_IN_SOURCE', 'figurative.quote — дословный фрагмент текста игрока.');
+    const m = matchViolence({text, acts, actor: state.characters[actorId], characters: state.characters, present, hidden, places, earlier, figurative});
     overrides.push(...m.overrides);
     return m.acts;
   }
@@ -726,13 +731,14 @@ export class SocialEngine {
     const stay = actor && leaves({text: stripOoc(input.player_text).ic, quote: m.quote, actor, characters: state.characters, scene: m.scene, places: state.places, hidden: quiet});
     if (stay) fail('MOVE_NOT_STATED', `Переход не подтверждён словами «${m.quote.slice(0, 160)}»: ${stay}. Место и время не изменились. Уберите move или спросите игрока.`, {details: {quote: m.quote.slice(0, 200)}});
     // Вторая часть сверяется сейчас: когда она начнётся, отклонять её будет поздно.
-    const later = actor ? this.verifyActs(state, input.actor_id, rest, acts, [...extractSpeech(rest), ...(m.unspoken ?? []), ...facts.filter(f => f.mode === 'covert').map(f => f.quote)], m.scene.present.map(p => p.id)) : acts;
+    const laterOverrides = [], figs = z => (input.figurative ?? []).filter(f => normalizeText(z).includes(normalizeText(f.quote)));
+    const later = actor ? this.verifyActs(state, input.actor_id, rest, acts, [...extractSpeech(rest), ...(m.unspoken ?? []), ...facts.filter(f => f.mode === 'covert').map(f => f.quote)], m.scene.present.map(p => p.id), laterOverrides, {scene: m.scene, figurative: figs(rest)}) : acts;
     for (const a of acts) if (!m.scene.present.some(p => p.id === a.target)) fail('TARGET_NOT_PRESENT', `Адресата ${a.target} нет в новой сцене (move.scene.present).`);
     if (!state.places?.[m.scene.place_id] && !state.places?.[m.scene.place_parent]) fail('PLACE_NOT_DESCRIBED', 'Новое место не описано: scene.place_parent для помещения внутри известного места или describe_place до хода.');
     const arrival = absMs(state) + (input.duration_seconds ?? 0) * 1000 + m.travel_minutes * 60_000;
     const {missing} = this.placePeople(state, m.scene, arrival, true);
     if (missing.length) fail('NPC_ELSEWHERE', `${missing.map(x => `${x.name}: ${x.why}`).join('; ')}. Не обещайте встречу с тем, кого там быть не может.`, {details: {npc: missing[0].npc}});
-    const res = this.recordAction(state, emit, principal, {...input, player_text: first}, {quote: m.quote, scene: m.scene, travel_minutes: m.travel_minutes, text: rest, acts: later, facts, unspoken: m.unspoken ?? [], duration_seconds: m.duration_seconds ?? 0});
+    const res = this.recordAction(state, emit, principal, {...input, player_text: first, figurative: figs(first)}, {quote: m.quote, scene: m.scene, travel_minutes: m.travel_minutes, text: rest, acts: later, facts, unspoken: m.unspoken ?? [], duration_seconds: m.duration_seconds ?? 0});
     return {...res, move: {status: 'planned', note: 'Повествование этого хода — только до ухода. Дорога, приход и остальное действие придут ответом на его сохранение.'}};
   }
   recordAction(state, emit, principal, input, move = null, verified = false) {
@@ -760,7 +766,7 @@ export class SocialEngine {
         if (!normalizeText(ic).includes(normalizeText(extra))) fail('QUOTE_NOT_IN_SOURCE', 'Дополнительная реплика не найдена в исходном тексте.');
         if (isPrivate(privateText, extra)) fail('INVALID_INPUT', 'Дополнительная реплика взята из непроизнесённого или скрытого текста: мысли и заметки не являются речью.');
       }
-      const acts = !lite || verified ? input.acts : this.verifyActs(state, input.actor_id, ic, input.acts, [...extractSpeech(ic), ...(input.extra_speech ?? []), ...privateText], state.scene.present.map(p => p.id), overrides);
+      const acts = !lite || verified ? input.acts : this.verifyActs(state, input.actor_id, ic, input.acts, [...extractSpeech(ic), ...(input.extra_speech ?? []), ...privateText], state.scene.present.map(p => p.id), overrides, {figurative: input.figurative ?? []});
       const speech = [...new Set([...extractSpeech(ic).filter(x => !isPrivate(privateText, x)), ...(input.extra_speech ?? [])])];
       const {ruleset, rules} = this.rules.active(input.universe_id); // загружается из базы для каждого хода
       const asleep = isV36(state) ? state.scene.present.filter(x => x.resting).map(x => x.id) : [];

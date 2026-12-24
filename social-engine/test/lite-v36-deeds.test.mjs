@@ -176,7 +176,7 @@ test('36-14 помощь помнится не слабее проступка �
   const {recall} = await import('../src/social/memory.js');
   const ctx = liteSetup();
   const run = (id, a) => { const u = world(ctx, id, {keep: ['nina', 'vera']}); yard(ctx, u, ['nina']); play(ctx, u, [a]); home(ctx, u); wait(ctx, u, 72); return recall(state(ctx, u), 'nina').find(x => x.entry.acts?.includes(a.kind)); };
-  const good = run('mem1', RESCUE('nina')), bad = run('mem2', act('strike', 'nina', 'бью её по щеке'));
+  const good = run('mem1', RESCUE('nina')), bad = run('mem2', act('strike', 'nina', 'бью Нину по щеке'));
   assert.equal(good.remembered, bad.remembered);
   assert.ok(Math.abs(good.retention - bad.retention) < 1e-9, `${good.retention} и ${bad.retention}`);
 });

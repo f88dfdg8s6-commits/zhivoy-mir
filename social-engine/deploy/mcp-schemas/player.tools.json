@@ -1174,6 +1174,31 @@
               "travel_minutes"
             ],
             "additionalProperties": false
+          },
+          "figurative": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "quote": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "minLength": 1
+                },
+                "reason": {
+                  "type": "string",
+                  "maxLength": 1000,
+                  "minLength": 10
+                }
+              },
+              "required": [
+                "quote",
+                "reason"
+              ],
+              "additionalProperties": false
+            },
+            "maxItems": 10,
+            "minItems": 0
           }
         },
         "required": [

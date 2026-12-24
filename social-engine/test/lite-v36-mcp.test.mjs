@@ -83,7 +83,7 @@ test('HTTP MCP: драка до беспамятства — исход счит
     const down = () => ['player', 'nina'].find(x => st().characters[x].status !== 'alive'); let hidden = 0;
     for (let i = 0; i < 40 && !down(); i++) {
       if (!st().scene.present.some(p => p.id === 'nina') || !st().scene.id) await n1('set_scene', {scene: {id: `f${i}`, title: 'Комната', publicness: 'private', noise: 0.1, location: 'Комната', place_id: 'room', present: [{id: 'player', distance: 'near'}, {id: 'nina', distance: 'near'}]}});
-      const text = `Бью её кулаком, раз ${i}`, turn_id = `d${i}`, res = await n1('submit_action', {turn_id, actor_id: 'player', duration_seconds: 5, player_text: text, acts: [act('strike', 'nina', text)]});
+      const text = `Бью Нину кулаком, раз ${i}`, turn_id = `d${i}`, res = await n1('submit_action', {turn_id, actor_id: 'player', duration_seconds: 5, player_text: text, acts: [act('strike', 'nina', text)]});
       const c = await h.call(N, 'get_turn_context', {universe_id: u}), spans = {}, lines = [c.presentation.heading, c.presentation.stamp];
       if (res.narration_requirements.verbatim_speech.length) lines.push('**Ты:**', ...res.narration_requirements.verbatim_speech.map(s => `— ${s}`));
       for (const r of res.consequences.reactions) { spans[r.id] = r.role === 'background' ? `${r.label}.` : `${r.npc_name} ${r.label}.`; lines.push(`*${spans[r.id]}*`); }

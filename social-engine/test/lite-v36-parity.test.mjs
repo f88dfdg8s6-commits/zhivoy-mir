@@ -23,7 +23,7 @@ test('равноправие: на приглашение, поцелуй и п�
 });
 test('броня: обида на игрока без новых событий не проходит за месяц, а решение не общаться остаётся в силе', () => {
   const ctx = liteSetup(), u = world(ctx, 'arm', {keep: ['nina'], patch: {nina: set('relations.player', {trust: 40, sympathy: 40})}}); yard(ctx, u, ['nina']);
-  play(ctx, u, [act('strike', 'nina', 'бью её по лицу'), act('spit', 'nina', 'плюю на неё')]);
+  play(ctx, u, [act('strike', 'nina', 'бью Нину по лицу'), act('spit', 'nina', 'плюю на неё')]);
   const r = () => state(ctx, u).relations.nina.player, before = {...r()}, dec = () => state(ctx, u).decisions.filter(d => d.npc === 'nina' && d.subject === 'player' && d.active !== false).length;
   const had = dec(); assert.ok(before.resentment >= 20 && had > 0);
   ctx.narrator('set_scene', {operation_id: 'arm-room', universe_id: u, expected_revision: ctx.engine.store.universe(u).revision, scene: {id: 'alone', title: 'У себя', publicness: 'private', noise: 0.1, location: 'Комната игрока', place_id: 'room', present: [{id: 'player', distance: 'near'}]}});

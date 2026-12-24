@@ -106,7 +106,7 @@ test('36-V08 исход показан о том, с кем случился: «
     assert.equal(line, `Нина Ершова ${status === 'dead' ? 'погибает' : 'теряет сознание'}.`);
     for (const x of lied[status]) { const r = tell([x]); assert.equal(r.committed, false, x); assert.ok(r.violations.some(v => v.invariant === 'outcome_hidden' && v.reason.includes(line)), x); }
     const alive = tell([`*${line}*`, '*Нина Ершова встаёт и улыбается.*']); assert.equal(alive.committed, false); assert.ok(alive.violations.some(v => v.invariant === 'outcome_undone'));
-    const ok = tell([`*${line}*`]); assert.equal(ok.committed, true, JSON.stringify(ok.violations)); assert.ok(ok.outcome.includes(line), 'исход — и в ответе сервера');
+    const ok = tell([`*${line}*`]); assert.equal(ok.committed, true, JSON.stringify(ok.violations)); assert.ok((ok.outcome ?? []).includes(line), 'исход — и в ответе сервера');
   }
 });
 

@@ -1,6 +1,7 @@
 // Сборка социальных последствий хода и их применение к состоянию.
 // resolveTurn — чистая функция: состояние + интерпретация + зерно → запечатанные последствия.
 // applyConsequences — единственный путь изменения социального состояния по ходу.
+import {applyNotice} from '../lite/appearance.js';
 import {appraiseTarget, appraiseWitness, deedOf, reconsider} from './appraise.js';
 import {applyDelta, isAlive, isNpc, presentNpcs, relation} from './state.js';
 import {ACTS, REACTION_LABELS} from '../model/acts.js';
@@ -221,6 +222,7 @@ export function applyConsequences(state, c) {
   if (c.deeds36) applyDeeds(state, c.deeds36);
   if (c.obligations) applyObligations(state, c.obligations);
   if (c.closeness) applyCloseness(state, c.closeness);
+  if (c.noticed) applyNotice(state, c.noticed);
   if (c.cognition) applyCognition(state, c.cognition);
   for (const f of c.world_facts ?? []) { state.world ??= {facts: [], evidence: []}; state.world.facts.push(f); }
 }
@@ -234,7 +236,7 @@ function applyAction(state, a, c) {
     if (state.scene_entered) delete state.scene_entered[a.npc];
     state.departures ??= [];
     state.departures.push({npc: a.npc, scene_id: sc.id, scene_seq: state.clock.scene_seq, because_of: a.because_of, via: a.via ?? null,
-      turn_seq: c.turn_seq ?? state.turn_seq, origin: c.turn_id ?? c.origin, status: 'away'});
+      turn_seq: c.turn_seq ?? state.turn_seq, origin: c.turn_id ?? c.origin, status: 'away', ...(isV36(state) ? {at_ms: a.at_ms ?? absMs(state), place_id: sc.place_id ?? null} : {})});
   } else if (a.kind === 'step_away') {
     const p = sc.present.find(x => x.id === a.npc);
     if (p) p.distance = 'far';

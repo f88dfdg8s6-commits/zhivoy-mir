@@ -49,6 +49,9 @@ import {mannerOf, manifestationsFor} from './lite/voice.js';
 import {memoryView} from './social/memory.js';
 import {RULES, RULES_V33, absMs, defaultLiteRules, isV34, isV35, isV36, knownRules} from './lite/rules.js';
 import {ambienceReactions, ambienceStep, offscreenEntry, warmExtras} from './lite/ambience.js';
+import {worldHandlers, worldToolDefs} from './lite/world-tools.js';
+import {injuryClaim, notice, visibleOf} from './lite/appearance.js';
+import {pointOf} from './lite/whereabouts.js';
 import {placeHandlers, placeProblems, placeSchema, placeToolDefs} from './lite/places.js';
 
 /** Компактный контекст Lite: сколько символов последних повествований повторять (полный текст уже есть в чате и в get_turn). */
@@ -98,13 +101,15 @@ const sceneSchema = obj({id, title: str(300), publicness: oneOf(['public', 'priv
   place: str(120, 1), time_slot: str(60, 1), location: str(200, 1),
   // v3.2: явные возможности сцены. Без них движок не придумывает выходов и помощи.
   exits: arr(str(120, 1), 10), help: arr(obj({id, label: str(200, 1)}, ['label']), 10),
-  // v3.5: описанное место (реестр мест); в lite-3.5 обязательно.
-  place_id: id}, ['id', 'publicness', 'noise', 'present']);
+  // v3.5: описанное место (реестр мест); в lite-3.5 обязательно. v3.6: помещение внутри описанного места — place_parent; свет — кто что разглядит.
+  place_id: id, place_parent: id, light: oneOf(['bright', 'normal', 'dim', 'dark'])}, ['id', 'publicness', 'noise', 'present']);
 // traces (только «Живой мир Lite»): следы, которые оставило само действие; улика указывает только на этот факт.
 // v3.4: для said — адресат (to) и громкость (volume): тихое слышит адресат и лишь случайно стоящий рядом.
 const factSchema = obj({mode: oneOf(['said', 'visible', 'covert']), quote: str(5000, 1), proposition: propositionSchema,
   traces: obj({strength: num(0.05, 0.9), difficulty: num(0, 1), description: str(1000)}, ['strength', 'difficulty']),
   to: id, volume: oneOf(VOLUMES)}, ['mode', 'quote', 'proposition']);
+// v3.6: переход внутри хода. quote — дословные слова об уходе: всё до их конца происходит здесь, остальное — уже там.
+const moveSchema = obj({quote: str(2000, 1), scene: sceneSchema, travel_minutes: int(0, 1440), acts: arr(actSchema, 30), facts: arr(factSchema, 30), unspoken: arr(str(20000, 1), 50), duration_seconds: int(0, 86400)}, ['quote', 'scene', 'travel_minutes']);
 const conditionSchema = obj({kind: oneOf(CODE_CONDITIONS), phrase: str(200, 1), n: int(1, 1e6)}, ['kind']);
 const scopeSchema = {type: 'string', maxLength: 120, pattern: '^(global|universe:[A-Za-z0-9_.:-]+)$'};
 
@@ -134,7 +139,7 @@ export const TOOLS = [
   ['get_turn_context', 'read.public', obj({...uni, detail: oneOf(['compact', 'full'])}, ['universe_id']), false,
     'Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC. Lite: по умолчанию компактно (detail=compact) — память NPC только помнящаяся и значимая, портрет вместо числовой личности, конституция — уровни статей (полный текст — get_constitution, полная карточка — get_character); detail=full — всё целиком.'],
   ['submit_action', 'turn.submit', obj({...op, ...uni, ...rev, turn_id: id, actor_id: id, player_text: str(100000, 1), acts: arr(actSchema, 30), facts: arr(factSchema, 30), extra_speech: arr(str(20000, 1), 50),
-    duration_seconds: int(0, 86400), unspoken: arr(str(20000, 1), 50)},
+    duration_seconds: int(0, 86400), unspoken: arr(str(20000, 1), 50), move: moveSchema},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'actor_id', 'player_text', 'acts']), true,
     'Записать исходный текст действия дословно и его интерпретацию. Каждый акт ссылается на дословный фрагмент текста. Мысли, личные заметки, непроизнесённое — в unspoken (дословные фрагменты): они не становятся речью и никому не слышны; цитаты скрытых фактов (covert) тоже не считаются речью. Тихая речь — volume (whisper|quiet) у акта или факта said с адресатом. В обычном режиме сервер сразу рассчитывает и запечатывает реакции NPC. Lite: duration_seconds (обязательно, 0 — мгновенно) — сколько игрового времени занимает ход; время прибавляется атомарно при сохранении хода и только один раз.'],
   ['review_interpretation', 'turn.review', obj({...op, ...uni, ...rev, turn_id: id, approved: bool, notes: str(2000), interpretation_hash: str(64, 64)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'approved']), true,
@@ -182,7 +187,8 @@ export const TOOLS = [
   ['set_rule_status', 'rules.manage', obj({...op, rule_id: id, action: oneOf(['disable', 'enable', 'archive', 'restore']), reason: str(2000)}, ['operation_id', 'rule_id', 'action']), true,
     'Отключить, включить, архивировать или восстановить правило. Только владелец.'],
   ...liteToolDefs({sceneSchema}),
-  ...placeToolDefs()
+  ...placeToolDefs(),
+  ...worldToolDefs()
 ].map(([name, cap, schema, write, description]) => deepFreeze({name, cap, schema, write, description}));
 Object.freeze(TOOLS);
 const TOOL_MAP = new Map(TOOLS.map(t => [t.name, t]));
@@ -369,7 +375,7 @@ export class SocialEngine {
       const ids = new Set();
       for (const P of input.places) {
         if (ids.has(P.id)) fail('INVALID_INPUT', `Место ${P.id} указано дважды.`); ids.add(P.id);
-        const problems = placeProblems(P, state.characters);
+        const problems = placeProblems(P, state.characters, Object.fromEntries(input.places.map(x => [x.id, x])), input.rules === 'lite-3.6');
         if (problems.length) fail('INVALID_INPUT', `Описание места ${P.id} отклонено: ${problems.join('; ')}.`, {details: {problems}});
         const ev = {type: 'place_registered', payload: {place: P, at_ms: absMs(state), cause: {kind: 'created', by: principal.id}}};
         state = reduce(state, ev); events.push(ev);
@@ -434,8 +440,11 @@ export class SocialEngine {
     });
   }
   t_set_scene(principal, input) {
-    return this.mutate(principal, input, (state, emit) => {
-      this.noPendingTurn(state);
+    return this.mutate(principal, input, (state, emit) => { this.noPendingTurn(state); return this.enterScene(state, emit, principal, input); });
+  }
+  /** Вход в сцену. lenient — вторая часть хода с переходом: тех, кто не мог прийти, просто нет (missing). */
+  enterScene(state, emit, principal, input, lenient = false) {
+    {
       for (const p of input.scene.present) if (!state.characters[p.id]) fail('UNKNOWN_CHARACTER', `Персонаж ${p.id} не найден.`);
       if (new Set(input.scene.present.map(p => p.id)).size !== input.scene.present.length) fail('INVALID_INPUT', 'Персонаж указан дважды.');
       const changed = input.scene.id !== state.scene.id;
@@ -445,6 +454,16 @@ export class SocialEngine {
         // Место и время наблюдений по умолчанию берутся из сцены и игрового календаря, а не придумываются.
         scene = {...scene, place: scene.place ?? scene.location, time_slot: scene.time_slot ?? gameTime(state).slot};
       } else if (scene.location) fail('INVALID_INPUT', 'location относится к профилю lite.');
+      // v3.6: место существует (или вложено в описанное), а люди в нём — те, кто мог здесь оказаться.
+      const v36 = this.isLite(state) && isV36(state);
+      let missing = [], also = [];
+      if (!v36) { if (scene.place_parent || scene.light) this.needsV36(state, 'scene.place_parent, scene.light'); } else {
+        const P = state.places?.[scene.place_id], parent = scene.place_parent;
+        if (parent && !state.places?.[parent]) fail('UNKNOWN_PLACE', `Место ${parent} (place_parent) не описано.`);
+        if (P && parent && (P.profile.parent ?? null) !== parent) fail('INVALID_INPUT', `Место ${P.id} уже описано и вложено не в ${parent}.`);
+        if (scene.place_id && !P && !parent) fail('PLACE_NOT_DESCRIBED', `Место ${scene.place_id} не описано. Комната, квартира, этаж внутри известного места — добавьте scene.place_parent (id этого места), и вход пройдёт сразу; отдельное место — describe_place.`);
+        ({present: scene.present, missing} = this.placePeople(state, scene, absMs(state) + (input.travel_minutes ?? 0) * 60_000, lenient));
+      }
       // v3.2: ушедший из этой же сцены персонаж не появляется снова «сам собой» — только явным возвращением.
       const away = (state.departures ?? []).filter(d => d.status === 'away');
       for (const r of input.returns ?? []) if (!away.some(d => d.npc === r.id)) fail('INVALID_INPUT', `${r.id} не уходил(а): возвращать некого.`);
@@ -467,6 +486,12 @@ export class SocialEngine {
         advanceLite({state, ms: input.travel_minutes * 60_000, seed: this.store.seed(state.id), emit, wait: true});
         if (this.isLite(state)) scene = {...scene, time_slot: input.scene.time_slot ?? gameTime(state).slot};
       }
+      if (v36 && scene.place_id && !state.places?.[scene.place_id]) {
+        const up = state.places[scene.place_parent].profile, title = (scene.title || scene.location).slice(0, 120);
+        emit('place_registered', {place: {id: scene.place_id, title, kind: 'помещение', parent: scene.place_parent, noise_base: Math.min(up.noise_base, 0.2), rhythm: [{when: '00:00-24:00', busy: 0}], figures: [], happenings: []},
+          at_ms: absMs(state), cause: {kind: 'entered', by: principal.id}});
+      }
+      if (v36) { ({scene, also} = this.addLocals(state, scene)); delete scene.place_parent; }
       let entering;
       if (this.isLite(state) && isV35(state)) {
         if (!scene.place_id) fail('INVALID_INPUT', 'В правилах lite-3.5 сцена ссылается на описанное место: scene.place_id (list_places; новое место — describe_place).');
@@ -483,6 +508,8 @@ export class SocialEngine {
         }
       }
       emit('scene_set', {scene, ...(entering !== undefined ? {ambience: entering} : {})});
+      // Кто ушёл из прежней сцены, а здесь оказался по своим делам, — уже не «ушедший».
+      for (const x of also) if (away.some(d => d.npc === x.id)) returning.push({npc: x.id, reason: 'здесь по своим делам', via: 'scene_change'});
       for (const r of returning) emit('npc_returned', r);
       this.settleObligations(state, emit);
       // Присутствие в сцене — наблюдение: кто где был в какое время (если сцена указывает место и время).
@@ -498,8 +525,8 @@ export class SocialEngine {
         }
         emit('cognition_updated', {consequences: mind.consequences()});
       }
-      return {scene_id: input.scene.id, scene_changed: changed, ...(returning.length ? {returned: returning} : {})};
-    });
+      return {scene_id: input.scene.id, scene_changed: changed, ...(returning.length ? {returned: returning} : {}), ...(also.length ? {also_present: also} : {}), ...(missing.length ? {not_here: missing} : {})};
+    }
   }
 
   /** v3.6: обязательства, которые решает само присутствие и время (вернулся, расстались, срок прошёл). */
@@ -556,7 +583,15 @@ export class SocialEngine {
     const c = s.characters[cid];
     if (!c) fail('UNKNOWN_CHARACTER', 'Персонаж не найден.');
     return {id: c.id, name: c.name, kind: c.kind, status: c.status, public_description: c.public_description,
-      ...(isV36(s) ? {adulthood: adulthood(c), ...(c.age !== undefined ? {age: c.age} : {})} : {})};
+      ...(isV36(s) ? {adulthood: adulthood(c), ...(c.age !== undefined ? {age: c.age} : {}),
+        // Видно — только у того, кто перед глазами; скрытое (hidden) не показывается никому, кроме владельца.
+        ...(c.appearance && (c.kind === 'player' || s.scene.present.some(p => p.id === cid)) ? {appearance: visibleOf(c).map(f => ({id: f.id, kind: f.kind, label: f.label}))} : {})} : {})};
+  }
+  /** v3.6, только владельцу и контролёру: полная внешность, замеченное, расписание на сейчас. */
+  hiddenView(s, principal, cid) {
+    if (!isV36(s) || !CAPS[principal.role].includes('read.hidden')) return {};
+    const c = s.characters[cid];
+    return {...(c.appearance ? {appearance_full: c.appearance} : {}), ...(isNpc(c) ? {whereabouts: pointOf(s, cid, absMs(s)), noticed: Object.fromEntries(Object.entries(s.noticed ?? {}).filter(([k]) => k.startsWith(`${cid}>`)))} : {})};
   }
   /** Lite: рассказчик видит чувства NPC только там, где их можно сейчас изобразить, — к присутствующим, если сам NPC в сцене. */
   sceneOnly(s, principal) { return this.isLite(s) && !CAPS[principal.role].includes('read.hidden'); }
@@ -599,7 +634,7 @@ export class SocialEngine {
   }
   t_get_character(principal, input) {
     const s = this.store.universe(input.universe_id).state;
-    if (CAPS[principal.role].includes('read.full')) return this.npcFull(s, input.character_id, this.sceneOnly(s, principal));
+    if (CAPS[principal.role].includes('read.full')) return {...this.npcFull(s, input.character_id, this.sceneOnly(s, principal)), ...this.hiddenView(s, principal, input.character_id)};
     if (principal.role === 'player' && principal.character_id === input.character_id) return {...this.publicView(s, input.character_id), own: true};
     return this.publicView(s, input.character_id);
   }
@@ -636,7 +671,34 @@ export class SocialEngine {
     }
   }
   t_submit_action(principal, input) {
-    return this.mutate(principal, input, (state, emit) => {
+    return this.mutate(principal, input, (state, emit) => (input.move ? this.submitMove(state, emit, principal, input) : this.recordAction(state, emit, principal, input)));
+  }
+  /**
+   * v3.6: «говорю здесь — ухожу — прихожу туда» одним ходом. Сейчас рассчитывается только первая часть, в прежней сцене. Уход, дорога
+   * и вторая часть происходят при сохранении повествования первой, в той же транзакции; до этого место и время не меняются.
+   */
+  submitMove(state, emit, principal, input) {
+    this.needsV36(state, 'submit_action.move');
+    if (state.mode === 'strict') fail('INVALID_STATE', 'move — в обычном режиме; в строгом делайте части отдельными ходами.');
+    const m = input.move, at = input.player_text.indexOf(m.quote);
+    if (at < 0) fail('QUOTE_NOT_IN_SOURCE', 'move.quote — дословный фрагмент исходного текста, где персонаж уходит.');
+    if (input.player_text.indexOf(m.quote, at + 1) >= 0) fail('INVALID_INPUT', 'move.quote встречается в тексте дважды: возьмите более длинный фрагмент.');
+    const first = input.player_text.slice(0, at + m.quote.length), rest = input.player_text.slice(at + m.quote.length), acts = m.acts ?? [], facts = m.facts ?? [];
+    if (!m.scene.present.some(p => p.id === input.actor_id)) fail('INVALID_INPUT', 'Уходящий персонаж должен быть в новой сцене (move.scene.present).');
+    if (m.scene.id === state.scene.id) fail('INVALID_INPUT', 'move ведёт в другую сцену: нужен новый scene.id.');
+    if (!rest.trim() && (acts.length || facts.length)) fail('INVALID_INPUT', 'После ухода в тексте ничего нет: move.acts и move.facts пусты.');
+    if (rest.trim() && m.duration_seconds === undefined) fail('INVALID_INPUT', 'Укажите move.duration_seconds — сколько длится часть после прихода.');
+    this.checkQuotes(rest, [...acts, ...facts]);
+    for (const a of acts) if (!m.scene.present.some(p => p.id === a.target)) fail('TARGET_NOT_PRESENT', `Адресата ${a.target} нет в новой сцене (move.scene.present).`);
+    if (!state.places?.[m.scene.place_id] && !state.places?.[m.scene.place_parent]) fail('PLACE_NOT_DESCRIBED', 'Новое место не описано: scene.place_parent для помещения внутри известного места или describe_place до хода.');
+    const arrival = absMs(state) + (input.duration_seconds ?? 0) * 1000 + m.travel_minutes * 60_000;
+    const {missing} = this.placePeople(state, m.scene, arrival, true);
+    if (missing.length) fail('NPC_ELSEWHERE', `${missing.map(x => `${x.name}: ${x.why}`).join('; ')}. Не обещайте встречу с тем, кого там быть не может.`, {details: {npc: missing[0].npc}});
+    const res = this.recordAction(state, emit, principal, {...input, player_text: first}, {quote: m.quote, scene: m.scene, travel_minutes: m.travel_minutes, text: rest, acts, facts, unspoken: m.unspoken ?? [], duration_seconds: m.duration_seconds ?? 0});
+    return {...res, move: {status: 'planned', note: 'Повествование этого хода — только до ухода. Дорога, приход и остальное действие придут ответом на его сохранение.'}};
+  }
+  recordAction(state, emit, principal, input, move = null) {
+    {
       const existing = state.turns[input.turn_id];
       if (existing) fail('TURN_EXISTS', 'turn_id уже использован; при повторе передайте тот же operation_id.');
       const actor = state.characters[input.actor_id];
@@ -664,14 +726,14 @@ export class SocialEngine {
       const {ruleset, rules} = this.rules.active(input.universe_id); // загружается из базы для каждого хода
       emit('turn_action_recorded', {turn_id: input.turn_id, actor: input.actor_id, player_text: input.player_text, speech,
         submitted_by: {id: principal.id, role: principal.role}, ruleset, rules, ...(input.unspoken?.length ? {unspoken: input.unspoken} : {}),
-        ...(lite ? {ooc, constitution: this.constitution.ref(), duration_ms: input.duration_seconds * 1000} : {})});
+        ...(move ? {move} : {}), ...(lite ? {ooc, constitution: this.constitution.ref(), duration_ms: input.duration_seconds * 1000} : {})});
       const strict = state.mode === 'strict';
       emit('turn_interpreted', {turn_id: input.turn_id, acts: input.acts, facts, by: principal.id, needs_review: strict});
       if (overrides.length) emit('interpretation_overridden', {turn_id: input.turn_id, by: principal.id, items: overrides});
       if (!strict) this.resolve(state, emit, input.turn_id);
       return {turn_id: input.turn_id, status: state.turns[input.turn_id].status, speech_segments: speech, ruleset, interpretation_hash: interpretationHash(state.turns[input.turn_id]),
         ...(strict ? {next: 'review_interpretation (контролёр)'} : this.sealedView(state.turns[input.turn_id], state))};
-    });
+    }
   }
   resolve(state, emit, turnId) {
     const t = state.turns[turnId];
@@ -750,6 +812,16 @@ export class SocialEngine {
         shown_conditions: reactions.filter(r => r.condition).flatMap(r => r.conditions ?? [r.condition]), shown_happenings: reactions.filter(r => r.happening).map(r => r.happening)};
       consequences.reactions.push(...reactions);
     }
+    // v3.6: кто что заметил во внешности присутствующих. Видно и рассказчику — только то, что проявилось.
+    if (v36) {
+      const busy = new Set(consequences.reactions.map(r => r.npc)), seen = state.scene.present.filter(p => !p.concealed), where = `s${state.clock.scene_seq}`;
+      const pairs = seen.filter(p => !p.resting).flatMap(a => seen.filter(b => b.id !== a.id).map(b => ({a: a.id, b: b.id, far: a.distance === 'far' || b.distance === 'far', light: state.scene.light ?? 'normal', busy: a.role === 'staff' || (busy.has(a.id) && b.id !== t.actor)})));
+      const look = notice({state, seed: this.store.seed(state.id), pairs, where, at_ms: absMs(state)});
+      if (look.tried.length) consequences.noticed = {noticed: look.noticed, tried: look.tried, where};
+      consequences.relation_deltas.push(...look.deltas);
+      for (const q of look.knowledge) mind.remember(q.npc, {kind: 'observation', claim: injuryClaim(q), source: 'self', reliability: 0.9, circumstances: `видел(а) в сцене «${state.scene.title || state.scene.id}»`});
+      if (look.shown.length) consequences.impressions = look.shown;
+    }
     consequences.hidden = mind.consequences({world_facts: worldFacts});
     consequences.hash = hashOf({...consequences, hash: undefined});
     emit('turn_resolved', {turn_id: turnId, consequences});
@@ -762,6 +834,7 @@ export class SocialEngine {
       decisions_created: c.decisions_created, decisions_revoked: c.decisions_revoked, decisions_kept: c.decisions_kept,
       intentions: isV36(state) ? c.intentions.map(intentionView) : c.intentions, ...(c.scene ? {scene: {initiatives: c.scene.initiatives.map(({id, npc, kind, label, reveal, closeness_id, step}) => ({id, npc, kind, label, ...(closeness_id ? {closeness_id, step} : {}), ...(reveal ? {reveal} : {})})),
         ...(c.scene.deferred.length ? {deferred: c.scene.deferred} : {})}} : {}),
+      ...(c.impressions ? {impressions: c.impressions} : {}),
       // v3.5: фон окна хода — что началось (с отметкой, воспринял ли персонаж игрока) и что отложено; чужие наблюдения не раскрываются.
       ...(c.ambience ? {ambience: {started: c.ambience.started.map(({id, type, tier, label, zone, loud, started_ms, ends_ms, addressee, perceived}) =>
         ({id, type, tier, label, zone, loud, started_ms, ends_ms, ...(addressee ? {addressee} : {}), perceived: {player: perceived.player}})), deferred: c.ambience.deferred}} : {}), ...(c.actions ? {actions: c.actions.map(({npc, kind, label, to, to_label, outcome, via}) => ({npc, kind, label, ...(to !== undefined ? {to, to_label, outcome} : {}), ...(via ? {via} : {})}))} : {})},
@@ -904,18 +977,18 @@ export class SocialEngine {
       });
       emit('narration_checked', {turn_id: input.turn_id, attempt, narration: input.narration, reaction_spans: input.reaction_spans, result, by: principal.id, source: 'narrator',
         ...(told.length ? {told} : {})});
-      let committed = false;
+      let committed = false, moved = null;
       if (result.passed && input.commit) {
         if (state.mode === 'strict') {
           // В строгом режиме сохраняет только шлюз после вердикта контролёра.
         } else {
-          this.commit(state, emit, t, attempt, principal);
+          moved = this.commit(state, emit, t, attempt, principal);
           committed = true;
         }
       }
       // Lite: по умолчанию кратко — номера пунктов и статей без текстов вопросов (они не меняются от хода к ходу).
       const brief = !!t.constitution && input.detail !== 'full';
-      return {turn_id: input.turn_id, attempt, passed: result.passed, committed, violations: result.violations,
+      return {turn_id: input.turn_id, attempt, passed: result.passed, committed, ...(moved ? {move: moved} : {}), violations: result.violations,
         llm_checklist: brief ? result.llm_checklist.map(c => ({id: c.id})) : result.llm_checklist, artistic_unverified: result.artistic_unverified,
         ...(result.passed ? {} : {next: 'Исправьте указанные фрагменты и отправьте новую попытку, либо commit_turn с fallback=true.'}),
         ...(result.constitution_unverified ? {constitution_unverified: brief ? result.constitution_unverified.map(({article, level}) => ({article, level})) : result.constitution_unverified} : {}),
@@ -948,6 +1021,23 @@ export class SocialEngine {
     // v3.6: сначала то, что решил сам ход, — на момент хода; потом идёт время.
     this.settleObligations(state, emit);
     if (t.duration_ms > 0) advanceLite({state, ms: t.duration_ms, seed: this.store.seed(state.id), emit});
+    return t.move ? this.finishMove(state, emit, principal, t) : null;
+  }
+  /** Вторая часть хода: уход, дорога, приход, действие на новом месте. Удержали или стало не до того — остаётся здесь, текст не теряется. */
+  finishMove(state, emit, principal, t) {
+    const m = t.move, held = t.consequences.reactions.filter(r => r.reaction === 'physical_resistance' && r.subject === t.actor);
+    if (held.length || state.characters[t.actor].status !== 'alive') {
+      emit('move_finished', {turn_id: t.turn_id, status: 'interrupted'});
+      return {status: 'interrupted', by: held.map(r => r.npc_name), not_performed: `${m.quote}${m.text}`.trim(), note: 'Персонаж остался на месте; что делать дальше, решает игрок.'};
+    }
+    const entered = this.enterScene(state, emit, principal, {scene: m.scene, ...(m.travel_minutes ? {travel_minutes: m.travel_minutes} : {})}, true);
+    emit('move_finished', {turn_id: t.turn_id, status: 'arrived'});
+    const out = {status: 'arrived', scene_id: m.scene.id, game_time: gameTime(state), ...(entered.also_present ? {also_present: entered.also_present} : {}), ...(entered.not_here ? {not_here: entered.not_here} : {})};
+    if (!m.text.trim()) return out;
+    const here = id => state.scene.present.some(p => p.id === id), dropped = m.acts.filter(a => !here(a.target));
+    const next = this.recordAction(state, emit, principal, {universe_id: state.id, turn_id: `${t.turn_id}:2`, actor_id: t.actor, player_text: m.text, acts: m.acts.filter(a => here(a.target)), facts: m.facts,
+      ...(m.unspoken.length ? {unspoken: m.unspoken} : {}), duration_seconds: m.duration_seconds});
+    return {...out, ...(dropped.length ? {not_performed: dropped.map(a => ({quote: a.quote, why: `${state.characters[a.target].name} не здесь`}))} : {}), continuation: next, next: `submit_narration для хода ${next.turn_id}: дорога, приход и вторая часть действия.`};
   }
   t_commit_turn(principal, input) {
     return this.mutate(principal, input, (state, emit) => {
@@ -960,8 +1050,8 @@ export class SocialEngine {
         const attempt = t.attempts.length + 1;
         emit('narration_checked', {turn_id: t.turn_id, attempt, narration: fb.narration, reaction_spans: fb.reaction_spans,
           result: {...result, passed: true, fallback_rule_findings: result.violations, violations: []}, by: principal.id, source: 'server_fallback'});
-        this.commit(state, emit, state.turns[t.turn_id], attempt, principal, 'server_fallback');
-        return {turn_id: t.turn_id, committed: true, source: 'server_fallback', narration: fb.narration,
+        const moved = this.commit(state, emit, state.turns[t.turn_id], attempt, principal, 'server_fallback');
+        return {turn_id: t.turn_id, committed: true, ...(moved ? {move: moved} : {}), source: 'server_fallback', narration: fb.narration,
           note: 'Резервное повествование сервера: последствия применены без изменений, игрок не заблокирован.'};
       }
       if (!input.attempt) fail('INVALID_INPUT', 'Укажите attempt или fallback=true.');
@@ -973,8 +1063,8 @@ export class SocialEngine {
         const missing = this.checklistFor(t).filter(c => !passedIds.has(c.id)).map(c => c.id);
         if (missing.length) fail('VERIFICATION_INCOMPLETE', 'Нет положительных вердиктов контролёра по всем пунктам.', {details: {missing}});
       }
-      this.commit(state, emit, t, input.attempt, principal);
-      return {turn_id: t.turn_id, committed: true, attempt: input.attempt, narration: a.narration};
+      const moved = this.commit(state, emit, t, input.attempt, principal);
+      return {turn_id: t.turn_id, committed: true, ...(moved ? {move: moved} : {}), attempt: input.attempt, narration: a.narration};
     });
   }
   t_withdraw_action(principal, input) {
@@ -1157,7 +1247,7 @@ export class SocialEngine {
   }
 }
 
-Object.assign(SocialEngine.prototype, liteHandlers, placeHandlers, {
+Object.assign(SocialEngine.prototype, liteHandlers, placeHandlers, worldHandlers, {
   /** Статьи, исполнение которых в этом ходе не проверено ни кодом, ни контролёром (честная пометка для обычного режима). */
   constitutionUnverified(c) {
     return constitutionUnverifiedList(c);

@@ -200,16 +200,16 @@ test('36-C09 NPC–NPC: те же правила без игрока, предл
     // Безответная любовь: он любит, она к нему ровна.
     timur: all(adults.timur, set('relations.nina', LOVE)), nina: all(adults.nina, set('relations.timur', {trust: 40, sympathy: 40, romance: 0, love: 0, attraction: 0}))};
   const {st} = base({player: age(30), ...adults, ...mutual});
-  const answers = new Set(), steps = new Set();
+  const answers = new Set(), steps = new Set(), bonds = [];
   for (const seed of ['n1', 'n2', 'n3', 'n4', 'n5']) {
-    const r = socialLife({state: st, hours: 24 * 30, seed});
+    const r = socialLife({state: st, hours: 24 * 30, seed}); bonds.push(r.bonds);
     const ev = r.social_events.filter(e => e.kind === 'npc_closeness');
     assert.ok(ev.length >= 2, `${seed}: шагов ${ev.length}`);
     for (const e of ev) { answers.add(e.answer); steps.add(e.step); assert.notEqual(e.to, 'player'); assert.notEqual(e.from, 'player'); }
     assert.ok(!r.social_events.some(e => [e.from, e.to].includes('vera') && [e.from, e.to].includes('kirill') && /flirt|closeness|date/.test(e.kind)), 'брат и сестра');
   }
   assert.ok(answers.has('accepted') && answers.has('declined'), [...answers].join()); assert.ok(steps.size >= 3, [...steps].join());
-  for (const seed of ['n1', 'n2', 'n3', 'n4', 'n5']) assert.ok(!socialLife({state: st, hours: 24 * 30, seed}).bonds.some(b => b.status === 'active' && [b.a, b.b].includes('timur') && [b.a, b.b].includes('nina')), 'безответная любовь стала парой');
+  for (const list of bonds) assert.ok(!list.some(b => b.status === 'active' && [b.a, b.b].includes('timur') && [b.a, b.b].includes('nina')), 'безответная любовь стала парой');
   // Нет поблажки игроку: одинаковые чувства — одинаковое желание и к игроку, и к NPC.
   const same = edit(st, s => { s.relations.alla = {gleb: {...feelings(s, 'alla', 'gleb')}, player: {...feelings(s, 'alla', 'gleb')}}; });
   assert.deepEqual(ownWish({state: same, x: 'alla', y: 'player'}), ownWish({state: same, x: 'alla', y: 'gleb'}));
@@ -221,7 +221,7 @@ test('36-C10 свидание NPC: занятого — переносят, по
   const c = {id: 'x:c1', from: 'gleb', to: 'alla', step: 'date', status: 'accepted', at_ms: 0, scene_seq: 0};
   const run = f => { const s = edit(st, q => { q.closeness = [{...c}]; f(q); }); const out = courtshipPeriod({state: s, seed: 'z', period: 3}); return out.closeness.updates.find(x => x.id === c.id); };
   assert.equal(run(() => {}).status, 'happened');
-  const busy = run(s => { s.life = {...s.life, presence: {period: 3, ms: {alla: 8 * 3_600_000}}}; });
+  const busy = run(s => { s.life = {...s.life, spans: {alla: [[24 * 3_600_000, 32 * 3_600_000]]}}; });
   assert.deepEqual([busy.status, busy.postponed], ['accepted', 1]);
   const angry = run(s => { s.relations.alla = {gleb: {...feelings(s, 'alla', 'gleb'), resentment: 60}}; });
   assert.deepEqual([angry.status, angry.by], ['withdrawn', 'alla']);

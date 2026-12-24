@@ -12,7 +12,7 @@
 // через поиск в investigate.js и только при наличии доступа к месту.
 import {contradicts, propKey, sameFact, slotsMatch} from './props.js';
 import {attachment, emptyCognition, isAlive, isNpc, relation, addDelta} from '../social/state.js';
-import {canonicalJson, clamp, round, seededRandom} from '../util.js';
+import {clamp, copyPlain, round, sameJson, seededRandom} from '../util.js';
 import {isV35, isV36} from '../lite/rules.js';
 import {appraiseHeard, applyDeeds, deedIntentions} from '../lite/deeds.js';
 import {hearsayEffect} from '../lite/share.js';
@@ -25,7 +25,7 @@ const REFUTE_AT = 0.12, REOPEN_AT = 0.4;
 const INCONSISTENT = 0.5; // множитель недоверия к колеблющемуся информатору; равен множителю пересмотра в discredit
 
 export function normalizeCognition(c) {
-  const out = c ? structuredClone(c) : emptyCognition();
+  const out = c ? copyPlain(c) : emptyCognition();
   out.provenance ??= {memories: {}, roots: {}, hypotheses: {}};
   out.applied ??= [];
   for (const m of out.memories) m.also_heard_from ??= [];
@@ -38,7 +38,7 @@ export class Mind {
   constructor(state, {tick = state.clock.tick_seq, rng = null} = {}) {
     this.state = state;
     this.original = normalizeCognition(state.cognition);
-    this.work = structuredClone(this.original);
+    this.work = copyPlain(this.original);
     this.tick = tick;
     this.rng = rng;
     this.deltas = {};
@@ -508,11 +508,11 @@ export class Mind {
   /** Изменения относительно исходного состояния — то, что будет записано событием. */
   patch() {
     const diff = (key) => {
-      const before = new Map(this.original[key].map(x => [x.id, canonicalJson(x)]));
-      return this.work[key].filter(x => before.get(x.id) !== canonicalJson(x));
+      const before = new Map(this.original[key].map(x => [x.id, x]));
+      return this.work[key].filter(x => !before.has(x.id) || !sameJson(before.get(x.id), x));
     };
     const mapDiff = (key) => Object.fromEntries(Object.entries(this.work.provenance[key])
-      .filter(([k, v]) => canonicalJson(this.original.provenance[key][k] ?? null) !== canonicalJson(v)));
+      .filter(([k, v]) => !sameJson(this.original.provenance[key][k] ?? null, v)));
     return {memories: diff('memories'), hypotheses: diff('hypotheses'), investigations: diff('investigations'),
       log: this.work.log.slice(this.original.log.length), counters: this.work.counters,
       provenance: {memories: mapDiff('memories'), roots: mapDiff('roots'), hypotheses: mapDiff('hypotheses')},

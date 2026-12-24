@@ -208,7 +208,7 @@ export const liteHandlers = {
       const seen = new Set();
       for (const P of input.places) {
         if (seen.has(P.id)) problems.push(`место ${P.id} указано дважды`); seen.add(P.id);
-        problems.push(...placeProblems(P, chars).map(x => `место ${P.id}: ${x}`));
+        problems.push(...placeProblems(P, chars, Object.fromEntries(input.places.map(x => [x.id, x])), isV36(spec)).map(x => `место ${P.id}: ${x}`));
       }
     }
     if (problems.length) fail('IMPORT_INCOMPLETE', 'Импорт отклонён целиком: исправьте исходные данные. Отсутствующие сведения не придумываются.', {details: {problems}});

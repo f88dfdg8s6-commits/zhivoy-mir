@@ -30,6 +30,24 @@ export function canonical(value) {
   return value;
 }
 export const canonicalJson = value => JSON.stringify(canonical(value));
+/** Точное структурное равенство без сериализации. true означает и равенство canonicalJson; false ничего не утверждает. */
+export function sameShape(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  if (ka.length !== Object.keys(b).length) return false;
+  for (const k of ka) if (!Object.hasOwn(b, k) || !sameShape(a[k], b[k])) return false;
+  return true;
+}
+/** Копия простых данных состояния (объекты, массивы, числа, строки): то же, что structuredClone, но быстрее. */
+export function copyPlain(v) {
+  if (!v || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map(copyPlain);
+  const out = {};
+  for (const k of Object.keys(v)) out[k] = copyPlain(v[k]);
+  return out;
+}
+export const sameJson = (a, b) => sameShape(a, b) || canonicalJson(a) === canonicalJson(b);
 export const sha256 = text => createHash('sha256').update(text).digest('hex');
 export const hashOf = value => sha256(canonicalJson(value));
 export const hmac = (key, text) => createHmac('sha256', key).update(text).digest('hex');

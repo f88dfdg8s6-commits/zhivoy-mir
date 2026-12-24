@@ -5,7 +5,8 @@
 // владельца (режим автора) с причиной. Прежние редакции сохраняются в истории места.
 import {arr, bool, id, int, num, obj, oneOf, str} from '../schema.js';
 import {fail, normalizeText} from '../util.js';
-import {isV35} from './rules.js';
+import {isV35, isV36} from './rules.js';
+import {nestingProblems, placeV36Fields} from './whereabouts.js';
 import {nowMs} from './time.js';
 import {WINDOW_PATTERN, busyAt, inWindow, profileProblems, suppressedAt} from './ambience.js';
 
@@ -22,7 +23,9 @@ const happening = obj({type: id, label: str(120, 1), tier: oneOf(['ambient', 'no
 ['type', 'label', 'tier', 'when', 'per_hour', 'lasts_min', 'lasts_max', 'cooldown_h', 'reach', 'cause']);
 export const placeSchema = obj({id, title: str(120, 1), kind: str(120, 1), noise_base: num(0, 1),
   rhythm: arr(obj({when: window, busy: num(0, 1)}, ['when', 'busy']), 24, 1), figures: arr(figure, 20), happenings: arr(happening, 20),
-  associated_npcs: arr(obj({id, role: oneOf(['lives', 'works', 'frequents']), when: arr(window, 4)}, ['id', 'role']), 30)},
+  // v3.6: занятие, дни недели (1 — понедельник) и свои часы сна; вложенность (parent) и дорога до других мест (links).
+  associated_npcs: arr(obj({id, role: oneOf(['lives', 'works', 'frequents']), when: arr(window, 4), activity: str(120, 1), days: arr(int(1, 7), 7, 1), rest: window}, ['id', 'role']), 30),
+  parent: id, links: arr(obj({to: id, minutes: int(1, 1440)}, ['to', 'minutes']), 30)},
 ['id', 'title', 'kind', 'noise_base', 'rhythm', 'figures', 'happenings']);
 // v3.5, правка А3: happening_suppressed / happening_restored — событие репертуара перестаёт (снова начинает) выпадать.
 const change = obj({kind: oneOf(['condition_set', 'condition_cleared', 'regular_absent', 'regular_back', 'happening_suppressed', 'happening_restored']), label: str(120, 1),
@@ -57,7 +60,12 @@ export function placeWarnings(P) {
 }
 
 /** Проверки описания места против состояния вселенной (смысл сверх схемы). */
-export function placeProblems(place, characters) { return profileProblems(place, characters); }
+/** places — описанные места (профили по id): для вложенности и дорог v3.6. v36 = false — новых полей быть не может. */
+export function placeProblems(place, characters, places = {}, v36 = false) {
+  const extra = placeV36Fields(place);
+  return [...profileProblems(place, characters), ...(v36 ? nestingProblems(place, places) : extra.length ? [`поля ${extra.join(', ')} — правила lite-3.6`] : [])];
+}
+const profilesOf = state => Object.fromEntries(Object.values(state.places ?? {}).map(p => [p.id, p.profile]));
 
 export const placeHandlers = {
   needV35(state) {
@@ -70,9 +78,10 @@ export const placeHandlers = {
       const existing = state.places?.[P.id];
       if (existing) fail('PLACE_EXISTS', `Место ${P.id} уже описано и не перезаписывается. Изменения — только событием с причиной (record_place_change) или авторской правкой владельца.`,
         {details: {place: {id: existing.id, title: existing.profile.title, kind: existing.profile.kind, version: existing.version}}});
-      const similar = Object.values(state.places ?? {}).filter(x => norm(x.profile.title) === norm(P.title)).map(x => ({id: x.id, title: x.profile.title}));
+      // v3.6: «Квартира 5» в разных подъездах — разные места; id однозначен, похожесть проверяется внутри одного вышестоящего.
+      const similar = Object.values(state.places ?? {}).filter(x => norm(x.profile.title) === norm(P.title) && (x.profile.parent ?? null) === (P.parent ?? null)).map(x => ({id: x.id, title: x.profile.title}));
       if (similar.length && !input.confirm_new) fail('PLACE_SIMILAR', `Похожее место уже есть: ${similar.map(x => x.title).join(', ')}. Это то же место? Используйте его id. Новое — confirm_new=true.`, {details: {similar}});
-      const problems = placeProblems(P, state.characters);
+      const problems = placeProblems(P, state.characters, profilesOf(state), isV36(state));
       if (problems.length) fail('INVALID_INPUT', `Описание места отклонено: ${problems.join('; ')}.`, {details: {problems}});
       // Правка А1: место текущей сцены описано после входа — фон включается сразу, с момента описания (без предыстории).
       const at = nowMs(state);
@@ -86,7 +95,7 @@ export const placeHandlers = {
   t_list_places(principal, input) {
     const s = this.store.universe(input.universe_id).state, t = nowMs(s);
     // v3.5 (правка Р10): виды событий места — для record_place_change happening_suppressed/happening_restored.
-    return {places: Object.values(s.places ?? {}).sort((a, b) => a.id.localeCompare(b.id)).map(p => ({id: p.id, title: p.profile.title, kind: p.profile.kind, version: p.version,
+    return {places: Object.values(s.places ?? {}).sort((a, b) => a.id.localeCompare(b.id)).map(p => ({id: p.id, title: p.profile.title, kind: p.profile.kind, version: p.version, ...(p.profile.parent ? {parent: p.profile.parent} : {}),
       visited: p.last_present_ms !== null,
       happenings: p.profile.happenings.map(h => ({type: h.type, label: h.label, tier: h.tier, ...(suppressedAt(p, h.type, t) ? {suppressed: true} : {})}))}))};
   },
@@ -121,7 +130,7 @@ export const placeHandlers = {
       this.needV35(state);
       const P = state.places?.[input.place_id] ?? fail('UNKNOWN_PLACE', `Место ${input.place_id} не описано.`);
       if (input.place.id !== P.id) fail('INVALID_INPUT', 'id места не меняется.');
-      const problems = placeProblems(input.place, state.characters);
+      const problems = placeProblems(input.place, state.characters, {...profilesOf(state), [input.place.id]: input.place}, isV36(state));
       if (problems.length) fail('INVALID_INPUT', `Описание места отклонено: ${problems.join('; ')}.`, {details: {problems}});
       emit('place_changed', {place_id: P.id, at_ms: nowMs(state), cause: {kind: 'author', by: principal.id, reason: input.reason}, profile: input.place});
       return {place_id: P.id, version: state.places[P.id].version};

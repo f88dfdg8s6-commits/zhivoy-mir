@@ -4,6 +4,7 @@ import {absMs, isV34, isV36} from './rules.js';
 import {applyDeeds} from './deeds.js';
 import {CONTACT_STEP, applyCloseness, offer} from './courtship.js';
 import {applyScene} from './scene.js';
+import {changeAppearance} from './appearance.js';
 import {reduceAmbience} from './ambience.js';
 // Чистые изменения состояния для событий режима «Живой мир Lite» (без времени, случайности и сети).
 /** Изменения редьюсера для событий режима Lite. */
@@ -57,6 +58,16 @@ export function reduceLite(state, type, p) {
       applyConsequences(state, p.consequences);
       return true;
     }
+    // v3.6, группы E и F: планы и привычки NPC, переход внутри хода, изменение внешности.
+    case 'plan_recorded': state.plans = [...(state.plans ?? []).filter(x => x.until_ms > absMs(state) - 7 * 86_400_000), p.plan]; return true;
+    case 'habit_recorded': {
+      const P = state.places[p.place_id], list = (P.profile.associated_npcs ?? []).filter(a => !(a.id === p.npc && a.role === p.role));
+      P.version++; P.profile = {...P.profile, associated_npcs: p.entry ? [...list, p.entry] : list};
+      P.history.push({version: P.version, at_ms: p.at_ms, profile: P.profile, cause: {kind: 'turn', ...p.source}});
+      return true;
+    }
+    case 'move_finished': state.turns[p.turn_id].move.status = p.status; return true;
+    case 'appearance_changed': changeAppearance(state.characters[p.character_id], p.change); return true;
     case 'interpretation_overridden':
       (state.interpretation_overrides ??= []).push(...p.items.map(x => ({turn_id: p.turn_id, by: p.by, ...x})));
       return true;

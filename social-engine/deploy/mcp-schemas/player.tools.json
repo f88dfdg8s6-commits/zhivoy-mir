@@ -554,6 +554,626 @@
             },
             "maxItems": 50,
             "minItems": 0
+          },
+          "move": {
+            "type": "object",
+            "properties": {
+              "quote": {
+                "type": "string",
+                "maxLength": 2000,
+                "minLength": 1
+              },
+              "scene": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 300,
+                    "minLength": 0
+                  },
+                  "publicness": {
+                    "type": "string",
+                    "enum": [
+                      "public",
+                      "private"
+                    ]
+                  },
+                  "noise": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "present": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[A-Za-z0-9_.:-]+$"
+                        },
+                        "distance": {
+                          "type": "string",
+                          "enum": [
+                            "near",
+                            "far"
+                          ]
+                        },
+                        "concealed": {
+                          "type": "boolean"
+                        },
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "staff",
+                            "guest"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "distance"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 100,
+                    "minItems": 0
+                  },
+                  "tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 60,
+                      "minLength": 0
+                    },
+                    "maxItems": 20,
+                    "minItems": 0
+                  },
+                  "place": {
+                    "type": "string",
+                    "maxLength": 120,
+                    "minLength": 1
+                  },
+                  "time_slot": {
+                    "type": "string",
+                    "maxLength": 60,
+                    "minLength": 1
+                  },
+                  "location": {
+                    "type": "string",
+                    "maxLength": 200,
+                    "minLength": 1
+                  },
+                  "exits": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 120,
+                      "minLength": 1
+                    },
+                    "maxItems": 10,
+                    "minItems": 0
+                  },
+                  "help": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[A-Za-z0-9_.:-]+$"
+                        },
+                        "label": {
+                          "type": "string",
+                          "maxLength": 200,
+                          "minLength": 1
+                        }
+                      },
+                      "required": [
+                        "label"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 10,
+                    "minItems": 0
+                  },
+                  "place_id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "place_parent": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100,
+                    "pattern": "^[A-Za-z0-9_.:-]+$"
+                  },
+                  "light": {
+                    "type": "string",
+                    "enum": [
+                      "bright",
+                      "normal",
+                      "dim",
+                      "dark"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "publicness",
+                  "noise",
+                  "present"
+                ],
+                "additionalProperties": false
+              },
+              "travel_minutes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1440
+              },
+              "acts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "greet",
+                        "small_talk",
+                        "request",
+                        "ask_personal",
+                        "compliment",
+                        "praise_public",
+                        "joke",
+                        "flirt",
+                        "tease",
+                        "mock",
+                        "provoke",
+                        "insult",
+                        "challenge",
+                        "threaten",
+                        "invade_space",
+                        "touch_unwanted",
+                        "block_path",
+                        "shove",
+                        "strike",
+                        "spit",
+                        "break_promise",
+                        "betray",
+                        "lie_exposed",
+                        "reveal_secret",
+                        "help",
+                        "gift",
+                        "promise",
+                        "keep_promise",
+                        "defend",
+                        "apology",
+                        "make_amends",
+                        "persuade",
+                        "leave",
+                        "ignore",
+                        "rescue",
+                        "care",
+                        "refuse_help",
+                        "state_intention",
+                        "state_assumption",
+                        "reschedule_promise",
+                        "explain_delay",
+                        "deliver_message",
+                        "confess_feelings",
+                        "propose_closeness",
+                        "answer_proposal",
+                        "withdraw_consent",
+                        "break_up"
+                      ]
+                    },
+                    "target": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "quote": {
+                      "type": "string",
+                      "maxLength": 5000,
+                      "minLength": 1
+                    },
+                    "check_success": {
+                      "type": "boolean"
+                    },
+                    "volume": {
+                      "type": "string",
+                      "enum": [
+                        "whisper",
+                        "quiet",
+                        "normal",
+                        "loud"
+                      ]
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "attempted",
+                        "partial",
+                        "succeeded",
+                        "failed"
+                      ]
+                    },
+                    "circumstances": {
+                      "type": "object",
+                      "properties": {
+                        "quote": {
+                          "type": "string",
+                          "maxLength": 2000,
+                          "minLength": 1
+                        },
+                        "risk": {
+                          "type": "string",
+                          "enum": [
+                            "some",
+                            "high"
+                          ]
+                        },
+                        "unwanted": {
+                          "type": "boolean"
+                        },
+                        "for_gain": {
+                          "type": "boolean"
+                        },
+                        "unable": {
+                          "type": "boolean"
+                        },
+                        "harmed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "pattern": "^[A-Za-z0-9_.:-]+$"
+                          },
+                          "maxItems": 10,
+                          "minItems": 1
+                        }
+                      },
+                      "required": [
+                        "quote"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "promise": {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "return",
+                            "do",
+                            "deliver"
+                          ]
+                        },
+                        "what": {
+                          "type": "string",
+                          "maxLength": 300,
+                          "minLength": 1
+                        },
+                        "due_in_minutes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 525600
+                        },
+                        "window_minutes": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 525600
+                        },
+                        "condition": {
+                          "type": "string",
+                          "maxLength": 300,
+                          "minLength": 1
+                        },
+                        "recipient": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[A-Za-z0-9_.:-]+$"
+                        },
+                        "message": {
+                          "type": "object",
+                          "properties": {
+                            "subject": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 100,
+                              "pattern": "^([A-Za-z0-9_.:-]+|\\?)$"
+                            },
+                            "predicate": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 40,
+                              "pattern": "^[a-z_]+$"
+                            },
+                            "value": {
+                              "type": "string",
+                              "maxLength": 120,
+                              "minLength": 1
+                            },
+                            "slot": {
+                              "type": "string",
+                              "maxLength": 60,
+                              "minLength": 1
+                            },
+                            "negated": {
+                              "type": "boolean"
+                            },
+                            "place": {
+                              "type": "string",
+                              "maxLength": 120,
+                              "minLength": 1
+                            },
+                            "severity": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 5
+                            },
+                            "concerns": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 100,
+                                "pattern": "^[A-Za-z0-9_.:-]+$"
+                              },
+                              "maxItems": 10,
+                              "minItems": 0
+                            },
+                            "good": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "subject",
+                            "predicate",
+                            "value"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "closeness": {
+                      "type": "object",
+                      "properties": {
+                        "step": {
+                          "type": "string",
+                          "enum": [
+                            "date",
+                            "embrace",
+                            "kiss",
+                            "intimacy",
+                            "relationship"
+                          ]
+                        },
+                        "proposal_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^[A-Za-z0-9_.:-]+$"
+                        },
+                        "answer": {
+                          "type": "string",
+                          "enum": [
+                            "accept",
+                            "decline",
+                            "unsure"
+                          ]
+                        },
+                        "final": {
+                          "type": "boolean"
+                        },
+                        "unable": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [],
+                      "additionalProperties": false
+                    },
+                    "obligation_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "interpretation_override": {
+                      "type": "object",
+                      "properties": {
+                        "reason": {
+                          "type": "string",
+                          "maxLength": 1000,
+                          "minLength": 10
+                        }
+                      },
+                      "required": [
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "target",
+                    "quote"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 30,
+                "minItems": 0
+              },
+              "facts": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "mode": {
+                      "type": "string",
+                      "enum": [
+                        "said",
+                        "visible",
+                        "covert"
+                      ]
+                    },
+                    "quote": {
+                      "type": "string",
+                      "maxLength": 5000,
+                      "minLength": 1
+                    },
+                    "proposition": {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^([A-Za-z0-9_.:-]+|\\?)$"
+                        },
+                        "predicate": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40,
+                          "pattern": "^[a-z_]+$"
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 120,
+                          "minLength": 1
+                        },
+                        "slot": {
+                          "type": "string",
+                          "maxLength": 60,
+                          "minLength": 1
+                        },
+                        "negated": {
+                          "type": "boolean"
+                        },
+                        "place": {
+                          "type": "string",
+                          "maxLength": 120,
+                          "minLength": 1
+                        },
+                        "severity": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5
+                        },
+                        "concerns": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "pattern": "^[A-Za-z0-9_.:-]+$"
+                          },
+                          "maxItems": 10,
+                          "minItems": 0
+                        },
+                        "good": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "subject",
+                        "predicate",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "traces": {
+                      "type": "object",
+                      "properties": {
+                        "strength": {
+                          "type": "number",
+                          "minimum": 0.05,
+                          "maximum": 0.9
+                        },
+                        "difficulty": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "description": {
+                          "type": "string",
+                          "maxLength": 1000,
+                          "minLength": 0
+                        }
+                      },
+                      "required": [
+                        "strength",
+                        "difficulty"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "to": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "volume": {
+                      "type": "string",
+                      "enum": [
+                        "whisper",
+                        "quiet",
+                        "normal",
+                        "loud"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "mode",
+                    "quote",
+                    "proposition"
+                  ],
+                  "additionalProperties": false
+                },
+                "maxItems": 30,
+                "minItems": 0
+              },
+              "unspoken": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 20000,
+                  "minLength": 1
+                },
+                "maxItems": 50,
+                "minItems": 0
+              },
+              "duration_seconds": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 86400
+              }
+            },
+            "required": [
+              "quote",
+              "scene",
+              "travel_minutes"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

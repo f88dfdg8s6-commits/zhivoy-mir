@@ -25,6 +25,8 @@ import {Mind} from '../cognition/mind.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
 import {isV34, isV35, isV36} from './rules.js';
 import {GOOD_TALK, adults, partnerOf as pairOf} from './hearts.js';
+import {whereabouts} from './whereabouts.js';
+import {TALK, talkCount, talkWeight, tallyTalk} from './talk.js';
 import {WARN, hear, shareCandidates, shareChance, toldKey, toldSet, warnCandidate} from './share.js';
 import {propKey} from '../cognition/props.js';
 
@@ -50,7 +52,7 @@ const logistic = L => 1 / (1 + Math.exp(-L));
 const perPeriod = pDay => 1 - Math.pow(1 - clamp(pDay, 0, 0.95), 1 / DAY_PERIODS);
 export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
-function knows(state, a, b) {
+export function knows(state, a, b) {
   return attachment(a, b.id) >= 0.1 || attachment(b, a.id) >= 0.1 || !!state.relations[a.id]?.[b.id] || !!state.relations[b.id]?.[a.id]
     || !!a.initial_relations?.[b.id] || !!b.initial_relations?.[a.id];
 }
@@ -150,7 +152,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   const L = state.life ?? {day: {index: -1, met: []}, last_together: {}, reappraised: {}, accounted_from: 0};
   const day = Math.floor(period / DAY_PERIODS);
   const endMs = (period + 1) * PERIOD_MS;
-  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [], met = [], talks = [], reappraised = [];
+  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [], met = [], talks = [], reappraised = [], talked = {};
   const mind = new Mind(state, {tick, rng});
   mind.deltas = deltas; // последствия выводов Cognition Engine и жизни — в одном наборе изменений
   const npcs = Object.values(state.characters).filter(c => isNpc(c) && isAlive(c) && social(c)).sort((a, b) => a.id.localeCompare(b.id));
@@ -175,6 +177,8 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   // v3.4: занятость. Время периода, проведённое в сцене, персонаж не мог провести где-то ещё (встречи, дела).
   const P = state.life?.presence;
   const freeOf = id => v34 ? clamp(1 - (P?.period === period ? P.ms[id] ?? 0 : 0) / (PERIOD_MS * Math.max(weight, 1e-6)), 0, 1) : 1;
+  // v3.6: где каждый был в этом периоде; встреча возможна там и тогда, где и когда двое могли быть вместе.
+  const from = Math.max(period * PERIOD_MS, L.accounted_from ?? 0), W = v36 ? whereabouts(state, period * PERIOD_MS, endMs) : null;
   const avoiding = (a, b) => state.intentions.some(i => i.status === 'active' && i.kind === 'avoid' && ((i.npc === a && i.about === b) || (i.npc === b && i.about === a)));
   const told = v34 ? toldSet(state.social_log) : null;
   const reflections = new Map();
@@ -262,6 +266,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   if (v34) rng = seededRandom(`${seed}:life:period:${period}:beat:${beat}`);
   const order = v34 ? pairs.map(p => [rng(), p]).sort((x, y) => x[0] - y[0]).map(x => x[1]) : pairs;
   const busy = new Set();
+  const beatFrom = period * PERIOD_MS + beat * PERIOD_MS / BEATS, beatTo = beatFrom + PERIOD_MS / BEATS;
   for (const [a, b] of order) {
     if (v34 && (busy.has(a.id) || busy.has(b.id))) continue;
     const circle = shared(social(a).circles, social(b).circles).length > 0;
@@ -270,11 +275,20 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     let meet = ((0.1 + 0.5 * (social(a).sociability + social(b).sociability) / 2) * (acquainted ? 1 : 0.35)
       + 0.25 * Math.max(attachment(a, b.id), attachment(b, a.id))) * weight;
     // Такт не меняет частоты общения: ожидаемое число встреч за период прежнее, точнее только время встречи.
-    if (v34) meet = clamp(meet, 0, 0.95) / BEATS * freeOf(a.id) * freeOf(b.id) * (avoiding(a.id, b.id) ? 0.2 : 1);
+    let place = null;
+    if (v36) {
+      const T = Math.max(beatFrom, from) < beatTo ? W.together(a.id, b.id, Math.max(beatFrom, from), beatTo) : {share: 0, same: 0};
+      place = T.place_id ?? null;
+      // Незнакомые из одного круга сходятся только там, где бывают оба: в гости к незнакомому не идут.
+      meet = clamp(meet / Math.max(weight, 1e-6), 0, 0.95) / BEATS * (acquainted ? T.share : T.same) * (beatTo - Math.max(beatFrom, from)) / (beatTo - beatFrom) * (avoiding(a.id, b.id) ? 0.2 : 1);
+    } else if (v34) meet = clamp(meet, 0, 0.95) / BEATS * freeOf(a.id) * freeOf(b.id) * (avoiding(a.id, b.id) ? 0.2 : 1);
+    const where = place ? {place_id: place} : {};
+    // Очевидец — тот, кто был там же; где встретились, неизвестно — люди тех же кругов, как прежде.
+    const around = (o, x, y) => (place ? W.at(o.id, (beatFrom + beatTo) / 2)?.place_id === place : shared(social(o).circles, [...social(x).circles, ...social(y).circles]).length > 0);
     if (rng() >= meet) continue;
     if (v34) { busy.add(a.id); busy.add(b.id); }
     met.push(pairKey(a.id, b.id));
-    if (!acquainted) push({kind: 'npc_met', from: a.id, to: b.id});
+    if (!acquainted) push({kind: 'npc_met', from: a.id, to: b.id, ...where});
     const comp = compatibility(a, b);
     const moods = {};
     const ab0 = cur(a.id, b.id), ba0 = cur(b.id, a.id);
@@ -282,7 +296,14 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       const r = cur(x.id, y.id), T = x.personality.temperament;
       const mood = comp * 0.5 + (T.warmth - 0.5) + (r.sympathy - r.resentment - r.dislike) / 100 + (rng() - 0.5) * (0.4 + 0.8 * T.volatility);
       moods[x.id] = mood;
-      if (mood > 0.35) { change(x.id, y.id, 'sympathy', 3); change(x.id, y.id, 'trust', 2); }
+      // v3.6: повтор обычного разговора весит всё меньше (talk.js); личная обида за резкость остаётся прежней.
+      if (v36 && (mood > 0.35 || mood < -0.25)) {
+        const sign = mood > 0 ? 1 : -1, w = talkWeight(talkCount(state, x.id, y.id, sign) + (talked[`${x.id}>${y.id}`]?.[sign > 0 ? 0 : 1] ?? 0));
+        for (const [dim, v] of Object.entries(sign > 0 ? TALK.GOOD : TALK.BAD)) change(x.id, y.id, dim, round(v * w));
+        if (sign < 0 && T.volatility > 0.6 && x.personality.conflict_tolerance < 0.4) change(x.id, y.id, 'resentment', round(3 * w));
+        tallyTalk(talked, x.id, y.id, sign);
+      } else if (v36) { /* ровный разговор ничего не меняет */ }
+      else if (mood > 0.35) { change(x.id, y.id, 'sympathy', 3); change(x.id, y.id, 'trust', 2); }
       else if (mood < -0.25) {
         change(x.id, y.id, 'irritation', 5); change(x.id, y.id, 'sympathy', -2);
         if (T.volatility > 0.6 && x.personality.conflict_tolerance < 0.4) change(x.id, y.id, 'resentment', 3);
@@ -297,7 +318,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       ? ((ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) && Math.min(moods[a.id], moods[b.id]) < -0.25 ? 'npc_quarrel'
         : ab0.sympathy + ba0.sympathy <= 120 && ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null)
       : (ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) ? 'npc_quarrel' : ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null;
-    if (kind && !allEvents().some(e => e.kind === kind && e.from === a.id && e.to === b.id && Math.floor(e.period / DAY_PERIODS) === day)) push({kind, from: a.id, to: b.id});
+    if (kind && !allEvents().some(e => e.kind === kind && e.from === a.id && e.to === b.id && Math.floor(e.period / DAY_PERIODS) === day)) push({kind, from: a.id, to: b.id, ...where});
 
     // v3.6: разговор, который удался обоим, — событие; чувства к нему у каждого свои (courtship.js).
     if (v36 && Math.min(moods[a.id], moods[b.id]) > GOOD_TALK) talks.push(pairKey(a.id, b.id));
@@ -320,7 +341,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       // Ошибочное толкование: тёплый, но не романтический разговор подозрительный свидетель может принять за флирт.
       if ((!v36 || adults(x, y)) && moods[x.id] > 0.35 && moods[y.id] > 0.35 && partnerOf(x.id) !== y.id && (interested(x, y) || interested(y, x))) {
         for (const o of npcs) {
-          if (o === x || o === y || !(o.personality.cognition?.suspicion >= 0.6) || !shared(social(o).circles, social(x).circles).length) continue;
+          if (o === x || o === y || !(o.personality.cognition?.suspicion >= 0.6) || !(place ? around(o, x, y) : shared(social(o).circles, social(x).circles).length)) continue;
           if (rng() < 0.04 * social(o).sociability * o.personality.cognition.suspicion)
             observe(o.id, claim('flirted', x.id, y.id), 0.3, `видел(а) ${nameOf(x.id)} и ${nameOf(y.id)} вдвоём; показалось, что они заигрывают`);
         }
@@ -564,7 +585,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
 
   const c = {origin: `life:p${period}`, tick, period, weight, relation_deltas: Object.values(deltas), social_events: events,
     intentions: [...mind.intentions, ...intentions], bonds, decisions_created: [...mind.decisions, ...decisions], cognition: mind.patch(),
-    life_state: {day, met: [...new Set(met)].sort(), reflected, reappraised, ...(talks.length ? {talks: [...new Set(talks)].sort()} : {})}};
+    life_state: {day, met: [...new Set(met)].sort(), reflected, reappraised, ...(talks.length ? {talks: [...new Set(talks)].sort()} : {}), ...(Object.keys(talked).length ? {talked} : {})}};
   c.hash = hashOf(c);
   return c;
 }

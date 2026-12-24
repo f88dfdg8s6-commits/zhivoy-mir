@@ -11,9 +11,12 @@ import {addDelta, isAlive, isNpc, relation} from '../social/state.js';
 import {Mind} from '../cognition/mind.js';
 import {clamp, fail, hashOf, normalizeText, round, seededRandom} from '../util.js';
 import {absMs} from './rules.js';
+import {whereabouts} from './whereabouts.js';
 import {GOOD_TALK, agreementOf, closed, cooling, decide, feelings, fidelity, flirtLabel, flirtOutcome, heartKey, lastRefusal, milestones, ownWish, partnerOf, pull, quality, seenCount} from './hearts.js';
 
 const PERIOD_MS = 8 * 3_600_000;
+/** Свиданию нужно хотя бы два общих часа из восьми. */
+const DATE_SHARE = 0.25;
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 export const CLOSENESS_ACTS = Object.freeze(new Set(['propose_closeness', 'answer_proposal', 'withdraw_consent', 'break_up']));
 /** Акты, чьё влияние в 3.6 зависит от того, кто и кому: считаются здесь, а не таблицей ACTS. */
@@ -56,7 +59,7 @@ export function validateCloseness(state, actorId, acts) {
       if (c.answer !== 'accept') continue; // отказаться можно всегда
     } else if (!c?.step) bad('propose_closeness: нужен closeness.step (date, embrace, kiss, intimacy, relationship).');
     const why = closed(actor, target);
-    if (why === 'age') fail('AGE_UNCONFIRMED', `Возраст не установлен: ${[actor, target].filter(x => adulthood(x) === 'unknown').map(x => x.name).join(', ')}. Романтическая и интимная ветка закрыта, пока совершеннолетие обоих не установлено в карточке или каноне (record_canon.adulthood). Не додумывайте возраст.`);
+    if (why === 'age') fail('AGE_UNCONFIRMED', `Возраст не установлен: ${[actor, target].filter(x => adulthood(x) === 'unknown').map(x => x.name).join(', ')}. Романтическая и интимная ветка закрыта, пока совершеннолетие обоих не установлено в карточке или каноне (record_canon.adulthood). Не додумывайте возраст. Обычное общение, дружбу и симпатию это не ограничивает.`);
     if (why === 'minor') fail('INTIMACY_CLOSED', 'Участник несовершеннолетний: эта ветка закрыта. Не развивайте её и в повествовании.');
     if (why || c.unable) fail('CANNOT_CONSENT', 'Участник не в состоянии свободно решать (сон, опьянение, беспамятство): согласия быть не может, предложение не рассчитывается.');
   }
@@ -228,24 +231,77 @@ export function sceneWishes({state, x, player, present}) {
 export const offer = ({state, id, from, to, step, at_ms}) => ({id, turn_id: null, at_ms, scene_seq: state.clock.scene_seq, from, to, step, status: 'proposed'});
 export const CONTACT_STEP = Object.freeze({date: 'date', confess: 'relationship'});
 
+// ---------- NPC к NPC: предлагает один, решает другой ----------
+/** Один шаг x к y — между ходами или прямо в сцене: правила одни. Возвращает видимый ответ y и сам шаг. */
+function approach({state, seed, led, x, y, step, key, push, noticed, glimpsed = () => {}, bond = {}}) {
+  const {L, add, feel, cool, create, happen, rejected} = led, C = state.characters;
+  const unfaithful = !!partnerOf(state, x) && partnerOf(state, x).id !== y, aside = unfaithful ? {while_in_couple: true} : {};
+  if (step === 'flirt') {
+    const outcome = flirtOutcome({state, seed, npc: C[y], from: x, key});
+    if (outcome === 'interested') feel(y, x, 'flirt');
+    if (outcome === 'wary' || outcome === 'repelled') { add(y, x, {irritation: outcome === 'wary' ? 2 : 6}); cool(y, x, outcome === 'wary' ? 1 : 2); cool(x, y, 2); }
+    const seen = flirtLabel(C[y], outcome);
+    push({kind: 'npc_flirt', from: x, to: y, response: seen.outcome, ...aside});
+    noticed(y, x);
+    if (outcome === 'interested') noticed(x, y);
+    glimpsed(x, y, outcome === 'interested');
+    return seen.label;
+  }
+  const d = decide({state, seed, npc: C[y], from: x, step, alone: !bond.scene});
+  const now = d.answer === 'accepted' && step !== 'date';
+  const c = create({from: x, to: y, step, status: now ? 'happened' : d.answer, ...(d.answer === 'accepted' ? {} : {...refusalMark(state, y, x), ...(d.final ? {final: true} : {})})});
+  if (step === 'relationship') {
+    push({kind: 'npc_confession', from: x, to: y});
+    if (now) {
+      const {scene, ...since} = bond;
+      L.bonds.push(coupleBond(state, x, y, {...since, ...([x, y].some(z => partnerOf(state, z) || (C[z].personality.cognition?.discretion ?? 0.5) >= 0.7) ? {secret: true} : {})}));
+      push({kind: 'npc_couple', from: x, to: y});
+    }
+  }
+  push({kind: 'npc_closeness', from: x, to: y, step, answer: d.answer, closeness: c.id, ...(d.final ? {final: true} : {}), ...aside});
+  noticed(y, x);
+  if (now) { happen(x, y, step, c.id); noticed(x, y); if (step !== 'intimacy') glimpsed(x, y, true); }
+  if (d.answer === 'declined') { rejected(x, y); push({kind: 'npc_rejected', from: y, to: x, step}); }
+  return {accepted: 'соглашается', unsure: 'не говорит ни да ни нет', declined: 'отказывается'}[d.answer];
+}
+export const APPROACH_LABEL = {flirt: 'заигрывает с', date: 'зовёт провести время вдвоём:', embrace: 'тянется обнять:', kiss: 'тянется поцеловать:', relationship: 'признаётся в чувствах:'};
+
+/** Тот же шаг прямо в сцене. Кто это видит и слышит, решает сцена. */
+export function sceneApproach({state, seed, mind, x, y, step, prefix, at_ms}) {
+  const led = ledger({state, seed, prefix, at_ms}), events = [], nameOf = id => state.characters[id].name;
+  const response = approach({state, seed, led, x, y, step, key: prefix, bond: {scene: true}, push: e => events.push({...e, at_ms, where: 'scene'}),
+    noticed: (o, by) => mind.remember(o, {kind: 'observation', claim: {subject: by, predicate: 'flirted', value: o}, source: 'self', reliability: 0.9, circumstances: `${nameOf(by)} проявил(а) интерес ко мне`})});
+  return {events, response, deltas: Object.values(led.L.deltas), closeness: pack(led.L)};
+}
+/** Чего x хочет от y при других людях: те же желания, что между ходами. Уже подступался(лась) в этом периоде — не теперь. */
+export function sceneNpcWishes({state, x, y, at_ms}) {
+  const k = Math.floor(at_ms / PERIOD_MS), recent = state.social_log.some(e => ['npc_flirt', 'npc_closeness'].includes(e.kind) && e.from === x && e.to === y && (e.period === k || Math.floor((e.at_ms ?? -1) / PERIOD_MS) === k));
+  return recent ? [] : ownWish({state, x, y, alone: false}) ?? [];
+}
+/** Разговор, который удался обоим, — событие и в сцене: чувства каждого меняются по тем же правилам. */
+export function sceneTalk({state, seed, x, y, at_ms}) {
+  const {L, feel} = ledger({state, seed, prefix: 'talk', at_ms});
+  feel(x, y, 'talk'); feel(y, x, 'talk');
+  return {deltas: Object.values(L.deltas), closeness: pack(L)};
+}
+
 // ---------- Период между ходами ----------
 export function courtshipPeriod({state, seed, period, weight = 1, met = [], talks = []}) {
   const C = state.characters, endMs = (period + 1) * PERIOD_MS, tick = state.clock.tick_seq;
-  const {L, add, feel, cool, create, happen, rejected} = ledger({state, seed, prefix: `p${period}`, at_ms: endMs});
+  const led = ledger({state, seed, prefix: `p${period}`, at_ms: endMs}), {L, add, feel, cool, happen} = led;
   const rngOf = key => seededRandom(`${seed}:court:${period}:${key}`);
   const epoch = absMs(state) - (state.clock.social_ms ?? 0), DAY = 3 * PERIOD_MS;
   const events = [], intentions = [], mind = new Mind(state, {tick});
   mind.deltas = L.deltas;
   const push = e => events.push({tick, period, ...e});
   const npcOk = id => isNpc(C[id]) && isAlive(C[id]) && !!C[id].personality?.social;
-  const P = state.life?.presence;
-  const freeOf = id => clamp(1 - (P?.period === period ? P.ms[id] ?? 0 : 0) / (PERIOD_MS * Math.max(weight, 1e-6)), 0, 1);
+  const W = whereabouts(state, Math.max(period * PERIOD_MS, state.life?.accounted_from ?? 0), endMs);
   const nameOf = id => C[id]?.name ?? id;
   const circles = id => C[id].personality.social.circles;
   /** Очевидцы вне сцены: люди тех же кругов; осторожность участников снижает шанс, что заметят. Иного пути узнать у третьих нет. */
   const glimpsed = (x, y, both) => {
     for (const o of Object.keys(C).filter(npcOk).sort()) {
-      if (o === x || o === y || !circles(o).some(k => circles(x).includes(k) || circles(y).includes(k))) continue;
+      if (o === x || o === y || !circles(o).some(k => circles(x).includes(k) || circles(y).includes(k)) || !(W.together(o, x).share > 0)) continue;
       const care = Math.max(C[x].personality.cognition?.discretion ?? 0.5, both ? C[y].personality.cognition?.discretion ?? 0.5 : 0);
       if (rngOf(`glimpse:${o}:${x}:${y}`)() >= 0.15 * C[o].personality.social.sociability * (1 - care)) continue;
       for (const [a, b] of both ? [[x, y], [y, x]] : [[x, y]]) mind.remember(o, {kind: 'observation', claim: {subject: a, predicate: 'flirted', value: b}, source: 'self', reliability: 0.55, circumstances: `видел(а) ${nameOf(x)} и ${nameOf(y)} вместе`});
@@ -254,7 +310,8 @@ export function courtshipPeriod({state, seed, period, weight = 1, met = [], talk
   const noticed = (o, by) => mind.remember(o, {kind: 'observation', claim: {subject: by, predicate: 'flirted', value: o}, source: 'self', reliability: 0.9, circumstances: `${nameOf(by)} проявил(а) интерес ко мне`});
 
   // ---------- 1. Отклик на то, что случилось за период ----------
-  for (const e of state.social_log.filter(q => q.period === period)) {
+  const inPeriod = e => e.period === period || e.where === 'scene' && Math.floor(e.at_ms / PERIOD_MS) === period;
+  for (const e of state.social_log.filter(inPeriod)) {
     const kind = {npc_met: 'met', npc_bonding: 'bonding'}[e.kind];
     if (kind) for (const [x, y] of [[e.from, e.to], [e.to, e.from]]) feel(x, y, kind);
     if (e.kind === 'npc_quarrel') { cool(e.from, e.to, 2); cool(e.to, e.from, 2); }
@@ -270,12 +327,12 @@ export function courtshipPeriod({state, seed, period, weight = 1, met = [], talk
     if (upset || (c.postponed ?? 0) >= 3) {
       L.updates.push(upset ? {id: c.id, status: 'withdrawn', by: upset[0], at_ms: endMs, ...refusalMark(state, ...upset)} : {id: c.id, status: 'cancelled', at_ms: endMs});
       push({kind: 'npc_date_cancelled', from: upset?.[0] ?? c.from, to: upset?.[1] ?? c.to});
-    } else if (Math.min(freeOf(c.from), freeOf(c.to)) < 0.25) { L.updates.push({id: c.id, status: 'accepted', postponed: (c.postponed ?? 0) + 1, at_ms: endMs}); push({kind: 'npc_date_postponed', from: c.from, to: c.to}); }
+    } else if (W.together(c.from, c.to).share * weight < DATE_SHARE) { L.updates.push({id: c.id, status: 'accepted', postponed: (c.postponed ?? 0) + 1, at_ms: endMs}); push({kind: 'npc_date_postponed', from: c.from, to: c.to}); }
     else { L.updates.push({id: c.id, status: 'happened', at_ms: endMs}); happen(c.from, c.to, 'date', c.id); glimpsed(c.from, c.to, true); push({kind: 'npc_date', from: c.from, to: c.to}); }
   }
 
   // ---------- 3. Инициатива NPC к NPC: предлагает один, решает другой ----------
-  const acted = new Set();
+  const acted = new Set(state.social_log.filter(e => e.where === 'scene' && ['npc_flirt', 'npc_closeness'].includes(e.kind) && inPeriod(e)).flatMap(e => [e.from, e.to]));
   for (const k of [...new Set(met)].sort()) {
     const [a, b] = k.split('|');
     if (!npcOk(a) || !npcOk(b)) continue;
@@ -284,26 +341,7 @@ export function courtshipPeriod({state, seed, period, weight = 1, met = [], talk
       const w = (ownWish({state, x, y}) ?? []).find(q => rngOf(`wish:${x}:${y}:${q.step}`)() < q.drive * weight);
       if (!w) continue;
       acted.add(x); acted.add(y);
-      const unfaithful = !!partnerOf(state, x) && partnerOf(state, x).id !== y;
-      if (w.step === 'flirt') {
-        const outcome = flirtOutcome({state, seed, npc: C[y], from: x, key: `p${period}`});
-        if (outcome === 'interested') feel(y, x, 'flirt');
-        if (outcome === 'wary' || outcome === 'repelled') { add(y, x, {irritation: outcome === 'wary' ? 2 : 6}); cool(y, x, outcome === 'wary' ? 1 : 2); cool(x, y, 2); }
-        push({kind: 'npc_flirt', from: x, to: y, response: flirtLabel(C[y], outcome).outcome, ...(unfaithful ? {while_in_couple: true} : {})});
-        noticed(y, x);
-        if (outcome === 'interested') noticed(x, y);
-        glimpsed(x, y, outcome === 'interested');
-        break;
-      }
-      const d = decide({state, seed, npc: C[y], from: x, step: w.step});
-      const now = d.answer === 'accepted' && w.step !== 'date';
-      const c = create({from: x, to: y, step: w.step, status: now ? 'happened' : d.answer, ...(d.answer === 'accepted' ? {} : {...refusalMark(state, y, x), ...(d.final ? {final: true} : {})})});
-      if (w.step === 'relationship') { push({kind: 'npc_confession', from: x, to: y}); if (now) { L.bonds.push(coupleBond(state, x, y, {since_tick: tick, since_period: period,
-        ...([x, y].some(z => partnerOf(state, z) || (C[z].personality.cognition?.discretion ?? 0.5) >= 0.7) ? {secret: true} : {})})); push({kind: 'npc_couple', from: x, to: y}); } }
-      push({kind: 'npc_closeness', from: x, to: y, step: w.step, answer: d.answer, closeness: c.id, ...(d.final ? {final: true} : {}), ...(unfaithful ? {while_in_couple: true} : {})});
-      noticed(y, x);
-      if (now) { happen(x, y, w.step, c.id); noticed(x, y); if (w.step !== 'intimacy') glimpsed(x, y, true); }
-      if (d.answer === 'declined') { rejected(x, y); push({kind: 'npc_rejected', from: y, to: x, step: w.step}); }
+      approach({state, seed, led, x, y, step: w.step, key: `p${period}`, push, noticed, glimpsed, bond: {since_tick: tick, since_period: period}});
       break;
     }
   }

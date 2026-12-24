@@ -16,6 +16,7 @@
 //               желание не становится свершившимся фактом без основания.
 // Цель достигнута только когда выполнены все требования всех этапов. Исчерпанная помощь, отказ, разрыв —
 // провал цели; результат (outcome) NPC запоминает как собственное наблюдение лишь после достижения.
+import {whereabouts} from './whereabouts.js';
 import {appraiseTarget} from '../social/appraise.js';
 import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, relation} from '../social/state.js';
 import {Mind} from '../cognition/mind.js';
@@ -84,6 +85,11 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
   const blocked = (a, b) => activeDecisions(state, a, b).some(d => BLOCKING.has(d.kind));
   const P = state.life?.presence;
   const freeOf = id => clamp(1 - (P?.period === period ? P.ms[id] ?? 0 : 0) / (PERIOD_MS * Math.max(weight, 1e-6)), 0, 1);
+  // v3.6: искать встречи и просить о помощи можно только того, с кем в этом периоде можно было увидеться; дела делаются в свободное время.
+  const W = isV36(state) ? whereabouts(state, Math.max(period * PERIOD_MS, state.life?.accounted_from ?? 0), endMs) : null;
+  const bothFree = (a, b) => (W ? W.together(a, b).share : freeOf(a) * freeOf(b));
+  const ownTime = id => (W ? W.freeShare(id) : freeOf(id));
+  const canMeet = (a, b) => (W ? W.together(a, b).share > 0 : freeOf(b) >= GOAL.MIN_FREE);
   const metNow = new Set(met);
   const closed = new Set();
   const close = (i, status, outcome, reason) => { closed.add(i.id); done.push({id: i.id, status, outcome, ...(reason ? {reason} : {})}); push({kind: 'intention_closed', from: i.npc, to: i.about ?? null, intention: i.id, status, what: i.kind === 'contact_player' ? `contact:${i.mode}` : i.kind}); };
@@ -142,7 +148,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
     let together = metNow.has(pairKey(i.npc, i.about));
     if (!together) {
       // Сам ищет встречи: напористость и свободное время обоих.
-      const seek = 0.5 * npc.personality.temperament.assertiveness * freeOf(i.npc) * freeOf(i.about) * weight;
+      const seek = 0.5 * npc.personality.temperament.assertiveness * bothFree(i.npc, i.about) * weight;
       if (rng() >= seek) continue;
       together = true;
       push({kind: 'npc_sought', from: i.npc, to: i.about, intention: i.id});
@@ -191,7 +197,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
   /** Один шаг к цели за период (если NPC свободен и взялся за дело). Возвращает true, если цель изменилась. */
   function pursue(npc, g) {
     const p = npc.personality, cog = p.cognition;
-    const free = freeOf(npc.id);
+    const free = ownTime(npc.id);
     const fresh = !g.progress;
     const prog = g.progress ??= {stage: 0, done: {}, attempts: {}, asked: {}, effort_h: {}, started_ms: endMs};
     let changed = fresh;
@@ -210,7 +216,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
     };
     check();
     if (prog.stage >= stages.length) return achieve(npc, g) || changed;
-    if (free < GOAL.MIN_FREE) return changed; // весь период в сцене — заняться своим не мог
+    if (W ? free <= 0 : free < GOAL.MIN_FREE) return changed; // весь период в сцене — заняться своим не мог
     if (rng() >= (0.35 + 0.5 * cog.diligence) * free * weight) return changed;
     const st = stages[prog.stage];
     const k = st.requires.findIndex((q, j) => !prog.done[`${st.id}:${j}`]);
@@ -235,7 +241,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
         step('asks_player', 'asked', {with: h});
         return true;
       }
-      if (freeOf(h) < GOAL.MIN_FREE) return changed;
+      if (!canMeet(npc.id, h)) return changed;
       const r = cur(h, npc.id);
       const willing = r.cooperation - 0.5 * r.resentment - 0.25 * r.irritation + 30 * attachment(C[h], npc.id) + 0.2 * r.trust + (rng() - 0.5) * 20;
       prog.asked[`${key}:${h}`] = endMs;
@@ -251,7 +257,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
     } else if (q.kind === 'relation') {
       if (!C[q.who] || !isAlive(C[q.who])) { fail('того, чьё расположение нужно, больше нет'); return true; }
       if (blocked(q.who, npc.id) || cur(q.who, npc.id).dislike >= 60) { fail(`${nameOf(q.who)} не хочет иметь дела`); return true; }
-      if (C[q.who].kind === 'player' || freeOf(q.who) < GOAL.MIN_FREE) return changed; // чувства игрока не моделируются; занятый недоступен
+      if (C[q.who].kind === 'player' || !canMeet(npc.id, q.who)) return changed; // чувства игрока не моделируются; занятый недоступен
       const r = cur(q.who, npc.id);
       const mood = (r.sympathy - r.dislike - r.resentment) / 100 + (C[q.who].personality.temperament.warmth - 0.5) + (rng() - 0.5) * 0.6;
       const dim = ['trust', 'sympathy', 'respect', 'cooperation'].includes(q.dim) ? q.dim : 'sympathy'; // влечение намеренно не «добывается»
@@ -262,7 +268,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
       const tried = prog.attempts[key] ?? 0;
       if (tried >= 2 + Math.round(3 * cog.diligence)) { fail('никто не знает или не хочет говорить'); return true; }
       const known = Object.values(C).filter(c => isNpc(c) && isAlive(c) && c.id !== npc.id && c.personality?.cognition
-        && (state.relations[npc.id]?.[c.id] || npc.initial_relations?.[c.id] || attachment(npc, c.id) > 0) && freeOf(c.id) >= GOAL.MIN_FREE
+        && (state.relations[npc.id]?.[c.id] || npc.initial_relations?.[c.id] || attachment(npc, c.id) > 0) && canMeet(npc.id, c.id)
         && (prog.asked[`${key}:${c.id}`] === undefined || endMs - prog.asked[`${key}:${c.id}`] >= ASK_COOLDOWN_MS))
         .sort((a, b) => cur(npc.id, b.id).trust - cur(npc.id, a.id).trust || a.id.localeCompare(b.id));
       const c = known[0];

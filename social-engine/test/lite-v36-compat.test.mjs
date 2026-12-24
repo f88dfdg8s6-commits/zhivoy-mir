@@ -69,7 +69,7 @@ test('36-94 B-03: перезапуск сервера — поступки, об
   ctx.engine.close();
   const engine = SocialEngine.open(ctx.path, {secret: SECRET}), next = {engine, ...roles(engine, ctx.tokens)};
   assert.deepEqual(state(next, u), before);
-  assert.ok(before.deeds.length === 1 && before.obligations[0].status === 'overdue');
+  assert.ok(before.deeds.filter(d => d.actor === 'player').length === 1 && before.obligations[0].status === 'overdue');
   next.narrator('advance_time', again);
   const r = rev(next, u), n = state(next, u).intentions.length;
   next.narrator('advance_time', again);

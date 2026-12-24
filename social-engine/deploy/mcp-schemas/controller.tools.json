@@ -12,7 +12,7 @@
     "read.public",
     "integrity.verify"
   ],
-  "tool_count": 19,
+  "tool_count": 20,
   "tools": [
     {
       "name": "list_universes",
@@ -607,6 +607,50 @@
             "minLength": 1,
             "maxLength": 100,
             "pattern": "^[A-Za-z0-9_.:-]+$"
+          }
+        },
+        "required": [
+          "universe_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "get_social_log",
+      "description": "Владелец и контролёр: журнал жизни NPC с отметкой, что из этого игрок видел (observed), мог бы узнать от людей (learnable) и что от него скрыто (hidden).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "npc": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "observed",
+              "learnable",
+              "hidden"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500
           }
         },
         "required": [

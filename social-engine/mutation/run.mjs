@@ -14,7 +14,7 @@ export {ALL as MUTANTS};
 const MUTANTS = process.env.MUTATION_ONLY ? ALL.filter(m => m[0].startsWith(process.env.MUTATION_ONLY)) : ALL;
 
 const TEST_FILES = ['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty', 'lite-action', 'lite-v32', 'lite-memory', 'lite-v34-privacy', 'lite-v34-life', 'lite-v34-scene', 'lite-v34-mcp', 'lite-universes', 'lite-v35-ambience', 'lite-v35-mcp', 'lite-v35-fixes', 'lite-v35-fixes-mcp', 'lite-v35-escalation', 'lite-v35-witness', 'lite-v35-hints',
-  'lite-v36-deeds', 'lite-v36-mutual', 'lite-v36-obligations', 'lite-v36-privacy', 'lite-v36-compat', 'lite-v36-romance']
+  'lite-v36-deeds', 'lite-v36-mutual', 'lite-v36-obligations', 'lite-v36-privacy', 'lite-v36-compat', 'lite-v36-romance', 'lite-v36-places', 'lite-v36-social']
   // MUTATION_TESTS=«lite-v36» — только файлы тестов с этим префиксом: пойманный частью набора пойман и всем набором; выживших проверяйте полным набором.
   .filter(f => f.startsWith(process.env.MUTATION_TESTS ?? '')).map(f => `test/${f}.test.mjs`);
 const ARGS = ['--disable-warning=ExperimentalWarning', '--test', ...TEST_FILES];
@@ -55,11 +55,15 @@ if (process.env.MUTATION_HINTS) {
     if (hit.length === 1) HINTS.set(m[1], hit[0][0]);
   }
 }
+// Прогон оборвали — дочерние прогоны останавливаются вместе с ним, а не продолжают занимать ядра.
+const running = new Set();
+for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { for (const stop of running) stop(); process.exit(130); });
 function runTestsAsync(dir, args = ARGS) {
   return new Promise(resolve => {
     // Своя группа процессов: остановка убивает и дочерние процессы файлов тестов, иначе они продолжают писать в копию.
     const child = spawn(process.execPath, args, {cwd: dir, env: envFor(dir), detached: true});
     const stop = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
+    running.add(stop);
     let out = '', timedOut = false, first = null;
     const timer = setTimeout(() => { timedOut = true; stop(); }, 300000);
     child.stdout.on('data', d => {
@@ -70,7 +74,7 @@ function runTestsAsync(dir, args = ARGS) {
       }
     });
     child.on('close', code => {
-      clearTimeout(timer);
+      clearTimeout(timer); running.delete(stop);
       if (first !== null) return resolve({ok: false, timedOut: false, early: true, first, pass: 0, fail: 1});
       resolve({ok: code === 0, timedOut, pass: Number(out.match(/# pass (\d+)/)?.[1] ?? 0), fail: Number(out.match(/# fail (\d+)/)?.[1] ?? 0)});
     });

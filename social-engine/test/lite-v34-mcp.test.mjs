@@ -14,8 +14,8 @@ const NARRATOR_V33 = ['list_universes', 'set_scene', 'get_turn_context', 'submit
 const NARRATOR_NEW = ['create_universe', 'import_universe', 'introduce_character'];
 // v3.5: места (работают только во вселенных lite-3.5; во вселенных v3.3/v3.4 отвечают INVALID_STATE).
 const NARRATOR_V35 = ['describe_place', 'list_places', 'record_place_change'];
-// v3.6: подтверждение исхода (работает только во вселенных lite-3.6; в прежних — INVALID_INPUT).
-const NARRATOR_V36 = ['record_outcome'];
+// v3.6: подтверждение исхода, планы и внешность (работают только во вселенных lite-3.6; в прежних — INVALID_INPUT).
+const NARRATOR_V36 = ['record_appearance', 'record_outcome', 'record_plan'];
 const REQUIRED_V33 = {submit_action: ['acts', 'actor_id', 'expected_revision', 'operation_id', 'player_text', 'turn_id', 'universe_id'],
   submit_narration: ['expected_revision', 'narration', 'operation_id', 'reaction_spans', 'turn_id', 'universe_id'],
   advance_time: ['expected_revision', 'hours', 'operation_id', 'universe_id'], get_turn_context: ['universe_id']};

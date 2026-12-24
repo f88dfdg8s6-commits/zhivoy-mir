@@ -2,6 +2,7 @@
 // NPC без полностью заданной личности не принимается, чтобы не появлялся единый шаблон поведения.
 import {ACTS_V36, ACT_KINDS, ALL_REACTIONS, SCENE_REACTIONS, GOAL_TRIGGERS, HEART_DIMS, INTENTION_KINDS, RELATION_DIMS, STEPS} from './acts.js';
 import {arr, bool, check, id, int, map, num, obj, oneOf, str} from '../schema.js';
+import {appearanceSchema} from './appearance.js';
 import {fail} from '../util.js';
 import {propositionSchema} from '../cognition/props.js';
 
@@ -82,6 +83,8 @@ export const characterSchema = obj({
   id, name: str(160, 1), kind: oneOf(['npc', 'player']), status: oneOf(['alive', 'unconscious', 'dead']), gender: str(40, 1),
   // v3.6: возраст известен, только если он указан. adult — если известна лишь дееспособная взрослость, без числа.
   age: int(0, 150), adult: bool,
+  // v3.6: что во внешности видно и чего не видно. Не заданное остаётся не заданным — признаки не придумываются.
+  appearance: appearanceSchema,
   public_description: str(2000), tags: arr(str(60), 20),
   personality: personalitySchema,
   relations: map(relationVector, 200),
@@ -95,12 +98,15 @@ export function validateCharacter(input) {
     fail('PERSONALITY_REQUIRED', 'NPC должен иметь полностью заданную индивидуальную личность.');
   }
   if (input.age !== undefined && input.adult !== undefined && input.adult !== input.age >= ADULT) fail('INVALID_INPUT', `${input.name}: age и adult противоречат друг другу.`);
+  const same = [...(input.appearance?.visible ?? []), ...(input.appearance?.hidden ?? [])].map(f => f.id);
+  if (new Set(same).size !== same.length) fail('INVALID_INPUT', `${input.name}: признаки внешности с одинаковым id.`);
   const aimIssues = (input.personality?.goals ?? []).flatMap(g => g.aim ? aimProblems(g.aim).map(x => `цель ${g.id}: ${x}`) : []);
   if (aimIssues.length) fail('INVALID_INPUT', `Цель-проект задана не полностью: ${aimIssues.join('; ')}.`);
   return {
     id: input.id, name: input.name, kind: input.kind, status: input.status ?? 'alive',
     public_description: input.public_description ?? '', tags: input.tags ?? [], ...(input.gender ? {gender: input.gender} : {}),
     ...(input.age !== undefined ? {age: input.age} : {}), ...(input.adult !== undefined ? {adult: input.adult} : {}),
+    ...(input.appearance ? {appearance: {hidden: [], ...structuredClone(input.appearance)}} : {}),
     authority: input.authority ?? false,
     personality: input.personality ?? null, private_notes: input.private_notes ?? '',
     initial_relations: input.relations ?? {}
@@ -119,7 +125,7 @@ export const adulthood = c => c?.age !== undefined ? (c.age >= ADULT ? 'adult' :
 /** Поля и виды поступков lite-3.6 в карточке: в прежних версиях правил их нет, и персонаж означал бы не то, что написано. */
 export function v36Fields(c) {
   const p = c?.personality;
-  const own = ['age', 'adult'].filter(k => c?.[k] !== undefined);
+  const own = ['age', 'adult', 'appearance'].filter(k => c?.[k] !== undefined);
   const heart = HEART_DIMS.filter(d => Object.values(c?.relations ?? c?.initial_relations ?? {}).some(r => r[d] !== undefined));
   if (!p) return [...own, ...heart];
   const all = [...(p.values ?? []).flatMap(v => [...v.violated_by, ...v.upheld_by]), ...(p.boundaries ?? []).flatMap(b => b.acts), ...(p.fears ?? []).flatMap(x => x.triggers), ...(p.grudge?.permanent_on ?? [])];

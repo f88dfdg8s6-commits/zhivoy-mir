@@ -20,6 +20,7 @@
 //   и следующий период видят последствия предыдущих. Случайность — от seed вселенной и номера периода.
 // v3.2: время идёт через advance_time и через длительность сохранённого хода (submit_action.duration_seconds, прибавляется
 // при сохранении в той же транзакции). OOC, «перепиши», отозванные и несохранённые ходы, чтение контекста часов не двигают.
+import {applyTalks} from './talk.js';
 import {advanceTime} from '../social/tick.js';
 import {cognitionTick} from '../cognition/investigate.js';
 import {isAlive, relation} from '../social/state.js';
@@ -162,6 +163,15 @@ export function reduceLiteTime(state, type, p) {
         const k = Math.floor((now - 1) / PERIOD_MS);
         if (L.presence?.period !== k) L.presence = {period: k, ms: {}};
         for (const id of ids) L.presence.ms[id] = (L.presence.ms[id] ?? 0) + p.ms;
+        // v3.6: не только сколько, но и когда именно: остальное время периода остаётся его собственным.
+        if (isV36(state)) {
+          L.spans = Object.fromEntries(Object.entries(L.spans ?? {}).map(([id, list]) => [id, list.filter(s => s[1] > k * PERIOD_MS)]).filter(([, list]) => list.length));
+          for (const id of ids) {
+            const list = (L.spans[id] ??= []), last = list.at(-1);
+            if (last && last[1] === now - p.ms) last[1] = now; else list.push([now - p.ms, now]);
+            (L.last_seen ??= {})[id] = {place_id: state.scene.place_id ?? null, ms: now};
+          }
+        }
       }
       return true;
     }
@@ -177,6 +187,7 @@ export function reduceLiteTime(state, type, p) {
       if (L.day.index !== s.day) L.day = {index: s.day, met: []};
       L.day.met = [...new Set([...L.day.met, ...s.met])].sort();
       for (const r of s.reappraised) (L.reappraised[r.key] ??= []).push(r.episode);
+      applyTalks(state, s.talked);
       L.cursor = p.period + 1;
       L.periods_processed += 1;
       if (s.reflected) L.days_reflected += 1;

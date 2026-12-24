@@ -602,6 +602,10 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     else if (attachment(npc, pl.id) >= 0.5 || r.sympathy >= 70) mode = 'call';
     else if (r.sympathy >= 55 || (!v36 && r.attraction >= 50 && S.romance_openness > 0.3)) mode = 'invite';
     else mode = 'message';
+    // v3.6: сильно обиженный или решивший не иметь дел первым не мирится и не пишет по-дружески. Пороги те же, по которым agenda.js
+    // такое обращение отменяет: раньше его сначала создавали, и обидчик получал шанс, которого не заслужил. Высказать претензию можно.
+    if (v36 && mode !== 'confront' && (r.resentment >= 50 || r.resentment + r.irritation >= 60 && r.resentment + r.irritation > r.sympathy
+      || r.trust < (decisionReopen(npc.personality).min_trust ?? 0) || activeDecisions(state, npc.id, pl.id).some(d => d.kind === 'no_cooperation'))) { if (angry <= warm) continue; mode = 'confront'; }
     contact(mode);
   }
 

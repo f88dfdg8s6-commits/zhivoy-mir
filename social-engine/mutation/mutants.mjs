@@ -511,5 +511,6 @@ export const MUTANTS = [
   ["Аудит, ссора: мирится и тот, кому всё равно", "src/lite/friction.js", "(r.sympathy < 45 || r.resentment >= 50 ? 0 :", "(r.resentment >= 50 ? 0 :"],
   ["Аудит, ссора: без последствий для отношений", "src/lite/life.js", "for (const [dim, v] of Object.entries(aftermath(p, began))) change(p.id, q.id, dim, v);", "for (const [dim, v] of Object.entries(aftermath(p, began))) void [dim, v];"],
   ["Аудит, ссора: после ссоры никто не мирится", "src/lite/life.js", "if (sorry) intentions.push({npc: sorry[0].id, kind: 'reconcile'", "if (false) intentions.push({npc: sorry[0].id, kind: 'reconcile'"],
-  ["Аудит, ссора: повод есть, ссоры не бывает", "src/lite/life.js", "if (u >= speaksUp(x, cur(x.id, y.id), g.over)) {", "if (true) {"]
+  ["Аудит, ссора: повод есть, ссоры не бывает", "src/lite/life.js", "if (u >= speaksUp(x, cur(x.id, y.id), g.over)) {", "if (true) {"],
+  ["Аудит, броня: избитый сам идёт мириться", "src/lite/life.js", "if (v36 && mode !== 'confront' && (r.resentment >= 50 ||", "if (false && (r.resentment >= 50 ||"]
 ];

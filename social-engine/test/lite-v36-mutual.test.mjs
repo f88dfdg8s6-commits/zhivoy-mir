@@ -47,8 +47,9 @@ test('36-62 NPC благодарит NPC и отвечает добром: на�
     assert.ok(has('npc_thanked').length <= 1 && has('npc_repaid').length <= 1, 'бесконечная благодарность');
     if (has('npc_repaid').length) {
       assert.ok(has('npc_offered_help')[0].period <= has('npc_repaid')[0].period);
-      const d = st.deeds.find(x => x.actor === 'nina' && x.kind === 'help');
-      assert.equal(d.beneficiary, 'timur'); assert.equal(st.obligations.find(o => o.act === 'help').status, 'fulfilled');
+      // Помощь в ответ — в том же периоде, что и её запись, и удавшаяся: «собралась помочь» обещания не исполняет.
+      const d = st.deeds.find(x => x.actor === 'nina' && x.kind === 'help' && x.period === has('npc_repaid')[0].period);
+      assert.equal(d.outcome, 'succeeded'); assert.equal(d.beneficiary, 'timur'); assert.equal(st.obligations.find(o => o.act === 'help').status, 'fulfilled');
     }
   }
   assert.ok(thanked > 0 && offered > 0 && repaid > 0, JSON.stringify({thanked, offered, repaid}));

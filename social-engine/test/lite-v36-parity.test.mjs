@@ -3,13 +3,23 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {liteSetup} from './lite-helpers.mjs';
 import {act, play, set, state, wait, world, yard} from './lite-v36-helpers.mjs';
-import {CASES, measure} from '../tools/parity.mjs';
+import {CASES, consentShare, measure} from '../tools/parity.mjs';
 import {run} from '../tools/social-sim.mjs';
 
 for (const name of Object.keys(CASES)) test(`равноправие: ${name} — одинаковые последствия, кто бы ни был исполнителем`, () => {
   const p = measure(name, 'player', 3), n = measure(name, 'gleb', 3);
   assert.deepEqual(p, n);
   if (name !== 'флирт') assert.ok(Object.values(p).some(v => v !== 0), 'поступок вообще что-то меняет'); // отклик на флирт у трети пар нулевой
+});
+test('равноправие: на приглашение, поцелуй и пару решают чувства и границы, а не то, игрок ли зовёт', () => {
+  const warm = {romance: 45, attraction: 40, attachment: 40, love: 20, trust: 60, sympathy: 65}, cold = {romance: 5, attraction: 0, attachment: 5, love: 0, trust: 50, sympathy: 50};
+  for (const step of ['date', 'kiss', 'relationship']) {
+    const p = consentShare(step, 'player', warm), n = consentShare(step, 'gleb', warm);
+    assert.ok(Math.abs(p - n) < 0.12, `${step}: игроку «да» в ${p}, NPC — в ${n}`);
+    assert.equal(consentShare(step, 'player', cold), 0, `${step}: без чувств согласия нет`); assert.equal(consentShare(step, 'gleb', cold), 0);
+  }
+  const p = consentShare('date', 'player', {romance: 22, attraction: 15, sympathy: 55}), n = consentShare('date', 'gleb', {romance: 22, attraction: 15, sympathy: 55});
+  assert.ok(p > 0.05 && p < 0.95 && Math.abs(p - n) < 0.12, `на границе: ${p} и ${n}`);
 });
 test('броня: обида на игрока без новых событий не проходит за месяц, а решение не общаться остаётся в силе', () => {
   const ctx = liteSetup(), u = world(ctx, 'arm', {keep: ['nina'], patch: {nina: set('relations.player', {trust: 40, sympathy: 40})}}); yard(ctx, u, ['nina']);

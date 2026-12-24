@@ -114,7 +114,7 @@ test('36-E07 E-01: рассказчик не ставит в сцену того
   for (const who of ['nina', 'timur']) try { go(ctx, u, 'yard', [who]); assert.fail('прошло'); } catch (e) { assert.equal(e.code, 'NPC_ELSEWHERE'); assert.doesNotMatch(JSON.stringify([e.message, e.details]), /школ|порт|school|port/i); }
   // Кто на месте работы — виден там и без упоминания рассказчика; лишних нет.
   const r = go(ctx, u, 'port', []);
-  assert.deepEqual(r.also_present.map(x => x.id).sort(), ['pavel', 'stas', 'timur']);
+  assert.deepEqual((r.also_present ?? []).map(x => x.id).sort(), ['pavel', 'stas', 'timur']);
   assert.deepEqual(state(ctx, u).scene.present.map(p => p.id).sort(), ['pavel', 'player', 'stas', 'timur']);
   // Ушёл вместе с игроком — да; остался в порту и «оказался» во дворе в ту же минуту — нет.
   const v = town(ctx, 'late', {start: '2026-12-02T18:30'}); go(ctx, v, 'house2', ['alla']); play(ctx, v, [], {text: 'Стою у подъезда.', seconds: 60});
@@ -126,7 +126,7 @@ test('36-E07 E-01: рассказчик не ставит в сцену того
 test('36-E08 расписание в сцене: приходят и уходят сами, в свой час и один раз; хозяин квартиры из дома не «уходит по делам»', () => {
   const ctx = liteSetup(), u = town(ctx, 'flow', {start: '2026-12-02T16:20'}); // среда
   const w0 = () => { const x = town(ctx, 'trip', {start: '2026-12-02T18:00'}); go(ctx, x, 'flat_nina', [], {publicness: 'private'}); return x; };
-  assert.equal(go(ctx, u, 'yard', []).also_present.map(x => x.id).join(), 'lera');
+  assert.equal((go(ctx, u, 'yard', []).also_present ?? []).map(x => x.id).join(), 'lera');
   const r = ctx.narrator('advance_time', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), hours: 0.5});
   const came = r.scene_recap.filter(x => x.npc === 'nina');
   assert.deepEqual(came.map(x => x.what), ['приходит']);

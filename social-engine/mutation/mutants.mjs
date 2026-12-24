@@ -408,7 +408,7 @@ export const MUTANTS = [
   ["v3.6 E: приходит во второй раз, хотя ушёл сам", "src/lite/scene.js", "&& !(leftAt[id] >= pointOf(state, id, t).from);", ";"],
   ["v3.6 E: на работу не уходит", "src/lite/scene.js", "if (s.away || s.role === 'works') return Infinity;", "if (s.away || s.role === 'works') return 0;"],
   ["v3.6 E: опаздывает к своему часу", "src/lite/scene.js", "return next?.timed ? Infinity : SCENE.HOME_PER_H;", "return SCENE.HOME_PER_H;"],
-  ["v3.6 E: неописанное место принято молча", "src/engine.js", "if (scene.place_id && !P && !parent) fail(", "if (false) fail("],
+  ["v3.6 E: вместо ясного отказа о неописанном месте — общий", "src/engine.js", "if (scene.place_id && !P && !parent) fail(", "if (scene.place_id && !P && !parent) delete scene.place_id; if (false) fail("],
   ["v3.6 E: место с другим родителем принято", "src/engine.js", "if (P && parent && (P.profile.parent ?? null) !== parent) fail(", "if (false) fail("],
   ["v3.6 E: переход — весь текст в прежней сцене", "src/engine.js", "const first = input.player_text.slice(0, at + m.quote.length)", "const first = input.player_text"],
   ["v3.6 E: акты второй части не сверены", "src/engine.js", "this.checkQuotes(rest, [...acts, ...facts]);", ""],

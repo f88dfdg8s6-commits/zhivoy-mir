@@ -500,5 +500,16 @@ export const MUTANTS = [
   ['v3.6 X: правка пишется поверх сохранения', 'tools/repair-save.mjs', 'resolve(out) === resolve(db) || existsSync(out)', 'false', {target: 'испорченная история: правка только на копии'}],
   ["Аудит, симуляция: однажды заболевшего навещают вечно", "src/lite/mutual.js", "NEWS_FRESH_MS: 14 * 24 * H", "NEWS_FRESH_MS: 1400 * 24 * H"],
   ["Аудит, симуляция: старая весть о болезни гасит новую", "src/lite/mutual.js", "sick.set(m.claim.subject, !m.claim.negated && endMs - epoch - (m.at?.social_hours ?? 0) * H < MUTUAL.NEWS_FRESH_MS);", "if (!sick.has(m.claim.subject)) sick.set(m.claim.subject, !m.claim.negated && endMs - epoch - (m.at?.social_hours ?? 0) * H < MUTUAL.NEWS_FRESH_MS);"],
-  ["Аудит: очнувшийся позже «видел» исход, случившийся без него", "src/lite/tools.js", "(t.present ?? []).filter(x => !(t.senseless ?? []).includes(x))", "(t.present ?? []).filter(x => true)"]
+  ["Аудит: очнувшийся позже «видел» исход, случившийся без него", "src/lite/tools.js", "(t.present ?? []).filter(x => !(t.senseless ?? []).includes(x))", "(t.present ?? []).filter(x => true)"],
+  ["Аудит, ссора: старый повод не остывает", "src/lite/friction.js", "/** Повод свежий три дня: потом остыл(а). */ FRESH_MS: 3 * DAY", "FRESH_MS: 300 * DAY"],
+  ["Аудит, ссора: один повод — сколько угодно ссор", "src/lite/friction.js", "if (!used.has(cause)) list.push({over, cause});", "list.push({over, cause});"],
+  ["Аудит, ссора: занятость — тоже обида", "src/lite/friction.js", " && e.why === 'own_wish')", ")"],
+  ["Аудит, ссора: сердится на того, кого подвёл сам", "src/lite/friction.js", "if (L && e[L[0]] === x && e[L[1]] === y)", "if (L && [e.from, e.to].includes(x) && [e.from, e.to].includes(y))"],
+  ["Аудит, ссора: обида на слова, которых не слышал", "src/lite/friction.js", "e.from === y && e.to === x && relation(", "e.from === y && relation("],
+  ["Аудит, ссора: привычная вражда — каждый раз новая беда", "src/lite/friction.js", "(e.kind === 'npc_quarrel' ? `quarrel:${e.from === x ? e.to : e.from}` : keyOf(e))", "keyOf(e)"],
+  ["Аудит, ссора: характер не важен", "src/lite/friction.js", "const T = npc.personality.temperament, temper = (T.volatility + 1 - npc.personality.conflict_tolerance) / 2;", "const T = npc.personality.temperament, temper = 0.5;"],
+  ["Аудит, ссора: мирится и тот, кому всё равно", "src/lite/friction.js", "(r.sympathy < 45 || r.resentment >= 50 ? 0 :", "(r.resentment >= 50 ? 0 :"],
+  ["Аудит, ссора: без последствий для отношений", "src/lite/life.js", "for (const [dim, v] of Object.entries(aftermath(p, began))) change(p.id, q.id, dim, v);", "for (const [dim, v] of Object.entries(aftermath(p, began))) void [dim, v];"],
+  ["Аудит, ссора: после ссоры никто не мирится", "src/lite/life.js", "if (sorry) intentions.push({npc: sorry[0].id, kind: 'reconcile'", "if (false) intentions.push({npc: sorry[0].id, kind: 'reconcile'"],
+  ["Аудит, ссора: повод есть, ссоры не бывает", "src/lite/life.js", "if (u >= speaksUp(x, cur(x.id, y.id), g.over)) {", "if (true) {"]
 ];

@@ -30,6 +30,7 @@ import {TALK, talkCount, talkWeight, tallyTalk} from './talk.js';
 import {WARN, hear, shareCandidates, shareChance, toldKey, toldSet, warnCandidate} from './share.js';
 import {propKey} from '../cognition/props.js';
 import {trace} from './trace.js';
+import {aftermath, grievance, regrets, speaksUp} from './friction.js';
 
 export const PERIOD_HOURS = 8;
 export const PERIOD_MS = PERIOD_HOURS * 3_600_000;
@@ -324,6 +325,22 @@ export function lifePeriod({state, seed, period, weight = 1}) {
         : ab0.sympathy + ba0.sympathy <= 120 && ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null)
       : (ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) ? 'npc_quarrel' : ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null;
     if (kind && !allEvents().some(e => e.kind === kind && e.from === a.id && e.to === b.id && Math.floor(e.period / DAY_PERIODS) === day)) push({kind, from: a.id, to: b.id, ...where});
+    // v3.6: ссора из-за повода (friction.js): кто задет, тот и высказывает — или молчит. Своя случайность: прочую жизнь не сдвигает.
+    if (v36 && kind !== 'npc_quarrel') {
+      const roll = seededRandom(`${seed}:tiff:${period}:${beat}:${pairKey(a.id, b.id)}`), sides = roll() < 0.5 ? [[a, b], [b, a]] : [[b, a], [a, b]];
+      for (const [x, y] of sides) {
+        const g = grievance({state, events, x: x.id, y: y.id, at_ms: (period + 1) * PERIOD_MS, sour: moods[x.id] < -0.25}), u = roll();
+        if (!g) continue;
+        trace(`tiff:ground:${g.over}`);
+        if (u >= speaksUp(x, cur(x.id, y.id), g.over)) { trace('tiff:silent'); continue; }
+        push({kind: 'npc_quarrel', from: x.id, to: y.id, ...where, over: g.over, cause: g.cause});
+        for (const [p, q, began] of [[x, y, true], [y, x, false]]) for (const [dim, v] of Object.entries(aftermath(p, began))) change(p.id, q.id, dim, v);
+        // Мириться идёт тот, кому человек дорог: само это намерение ещё не примирение (agenda.js).
+        const sorry = [[y, x], [x, y]].find(([p, q]) => roll() < regrets(p, cur(p.id, q.id)));
+        if (sorry) intentions.push({npc: sorry[0].id, kind: 'reconcile', about: sorry[1].id, priority: 2, basis: {quarrel: g.over}});
+        break;
+      }
+    }
 
     // v3.6: разговор, который удался обоим, — событие; чувства к нему у каждого свои (courtship.js).
     if (v36 && Math.min(moods[a.id], moods[b.id]) > GOOD_TALK) talks.push(pairKey(a.id, b.id));

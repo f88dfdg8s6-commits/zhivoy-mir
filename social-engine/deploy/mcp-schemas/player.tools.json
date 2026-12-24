@@ -149,7 +149,12 @@
                     "state_assumption",
                     "reschedule_promise",
                     "explain_delay",
-                    "deliver_message"
+                    "deliver_message",
+                    "confess_feelings",
+                    "propose_closeness",
+                    "answer_proposal",
+                    "withdraw_consent",
+                    "break_up"
                   ]
                 },
                 "target": {
@@ -326,6 +331,43 @@
                   "required": [
                     "kind"
                   ],
+                  "additionalProperties": false
+                },
+                "closeness": {
+                  "type": "object",
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "enum": [
+                        "date",
+                        "embrace",
+                        "kiss",
+                        "intimacy",
+                        "relationship"
+                      ]
+                    },
+                    "proposal_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "answer": {
+                      "type": "string",
+                      "enum": [
+                        "accept",
+                        "decline",
+                        "unsure"
+                      ]
+                    },
+                    "final": {
+                      "type": "boolean"
+                    },
+                    "unable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [],
                   "additionalProperties": false
                 },
                 "obligation_id": {

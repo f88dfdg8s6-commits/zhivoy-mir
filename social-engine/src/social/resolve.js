@@ -15,6 +15,8 @@ const ANSWER_LABELS = {
   personal: {granted: 'соглашается на личную просьбу', declined: 'отказывает в личной просьбе'}
 };
 
+import {applyCloseness, flirtOf, turnHearts} from '../lite/courtship.js';
+
 export function validateActs(state, actorId, acts) {
   const actor = state.characters[actorId];
   if (!actor) fail('UNKNOWN_CHARACTER', `Персонаж ${actorId} не найден.`);
@@ -47,7 +49,9 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
     const npc = state.characters[t];
     const rng = rngFor(t);
     const own = acts.filter(a => a.target === t);
-    const res = appraiseTarget({state, npc, actorId, acts: own, rng, turnSeq, audience});
+    const flirt = v36 ? flirtOf({state, seed, npc, actorId, acts: own, turnId}) : null;
+    const res = appraiseTarget({state, npc, actorId, acts: own, rng, turnSeq, audience, flirt});
+    if (flirt) res.flirt = flirt;
     if (res.repairs.length) {
       const rel = applyDelta(relation(state, t, actorId), res.deltas[0]?.delta ?? {});
       const r = reconsider({state, npc, actorId, rel, rng, turnSeq, sceneSeq: state.clock.scene_seq, newRepairs: res.repairs});
@@ -129,6 +133,14 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
     const {deltas, ...o} = turnObligations({state, turnId, actorId, acts, granted, hearers: a => witnessResults.filter(w => w.seen.includes(a)).map(w => w.npc)});
     if (o.created.length || o.updates.length) consequences.obligations = o;
     consequences.relation_deltas.push(...deltas);
+    // Группа C: чувства и решения о близости — по каждому адресату и каждому акту отдельно.
+    const h = turnHearts({state, seed, turnId, actorId, acts, results: targetResults, witnessed: a => witnessResults.filter(w => w.seen?.includes(a)).map(w => w.npc),
+      gratitude: Object.fromEntries(d.appraisals.filter(a => a.role === 'beneficiary').map(a => [a.npc, a.gratitude]))});
+    consequences.relation_deltas.push(...h.deltas);
+    consequences.reactions.push(...h.reactions.map((r, i) => ({id: `${turnId}:h${i + 1}`, ...r})));
+    consequences.diagnostics.push(...h.diagnostics);
+    if (h.closeness) consequences.closeness = h.closeness;
+    if (h.observed.length) consequences.observed_hearts = h.observed;
   }
   consequences.hash = hashOf({...consequences, hash: undefined});
   return consequences;
@@ -208,6 +220,7 @@ export function applyConsequences(state, c) {
   for (const a of c.actions ?? []) applyAction(state, a, c);
   if (c.deeds36) applyDeeds(state, c.deeds36);
   if (c.obligations) applyObligations(state, c.obligations);
+  if (c.closeness) applyCloseness(state, c.closeness);
   if (c.cognition) applyCognition(state, c.cognition);
   for (const f of c.world_facts ?? []) { state.world ??= {facts: [], evidence: []}; state.world.facts.push(f); }
 }

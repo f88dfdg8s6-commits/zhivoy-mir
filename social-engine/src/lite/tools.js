@@ -3,7 +3,7 @@
 // доступность мест, присутствие свидетелей и улики задаёт доверенный слой мира (сцена и инструменты владельца).
 import {arr, bool, id, int, num, obj, oneOf, str} from '../schema.js';
 import {fail, hashOf, normalizeText} from '../util.js';
-import {aimProblems, aimSchema, characterSchema, v36Acts, validateCharacter} from '../model/character.js';
+import {ADULT, adulthood, aimProblems, aimSchema, characterSchema, v36Fields, validateCharacter} from '../model/character.js';
 import {propositionSchema} from '../cognition/props.js';
 import {LEVELS, enforcementRegistry} from '../constitution/store.js';
 import {stampFor} from './presentation.js';
@@ -14,6 +14,7 @@ import {placeProblems, placeSchema} from './places.js';
 import {Mind} from '../cognition/mind.js';
 import {extractSpeech} from '../turn/speech.js';
 import {TRYING, confirmDeed, deedClaim} from './deeds.js';
+import {CLOSENESS_ACTS, closenessView, confirmCloseness} from './courtship.js';
 import {PENDING, keptDelta, obligationsView} from './obligations.js';
 import {elapsedMs, epochMs, nowMs} from './time.js';
 
@@ -44,8 +45,8 @@ export function liteToolDefs({sceneSchema}) {
     ['import_universe', 'universe.create', obj({...op, universe: universeSpec, characters: arr(characterSchema, 200, 1), canon: arr(canonEntry, 2000), scene: sceneSchema,
       knowledge: arr(knowledgeSpec, 2000), places: arr(placeSchema, 200)}, ['operation_id', 'universe', 'characters']), true,
       'Создать новую отдельную игру «Живой мир Lite» целиком: universe (universe_id — новый, title — название, calendar.start — игровые дата и время ГГГГ-ММ-ДДTЧЧ:ММ, genre; rules по умолчанию lite-3.4), characters (персонаж игрока и NPC: биография, полная личность, цели, отношения), canon (стартовые обстоятельства), knowledge (что конкретный NPC знает к началу), scene (начальная сцена с местом). Ничего не достраивается: при неполных данных импорт отклоняется целиком со списком недостающего. Существующая вселенная не перезаписывается; рассказчику — без совпадения названия с уже доступной игрой. Повтор с тем же operation_id не создаёт второй мир.'],
-    ['record_canon', 'turn.narrate', obj({...op, ...uni, ...rev, entry: canonEntry, turn_id: id, quote: str(2000, 1), goal: goalSpec}, ['operation_id', 'universe_id', 'expected_revision', 'entry', 'turn_id', 'quote']), true,
-      'Рассказчик: занести в канон то, что установлено сохранённым ходом (цитата из его текста обязательна). Существующие записи рассказчик не меняет. v3.4: entry.proposition — формальная запись факта; goal — цель NPC, которую он сам высказал в этом ходе, с проектом aim (этапы и требования: help, relation, knowledge, effort, confirmed).'],
+    ['record_canon', 'turn.narrate', obj({...op, ...uni, ...rev, entry: canonEntry, turn_id: id, quote: str(2000, 1), goal: goalSpec, adulthood: obj({character: id, age: int(0, 150)}, ['character', 'age'])}, ['operation_id', 'universe_id', 'expected_revision', 'entry', 'turn_id', 'quote']), true,
+      'Рассказчик: занести в канон то, что установлено сохранённым ходом (цитата из его текста обязательна). Существующие записи рассказчик не меняет. v3.4: entry.proposition — формальная запись факта; goal — цель NPC, которую он сам высказал в этом ходе, с проектом aim (этапы и требования: help, relation, knowledge, effort, confirmed). v3.6: adulthood — установленный в этом ходе возраст персонажа: число лет должно быть названо в цитате (для NPC — в повествовании, а не в словах игрока). Возраст не додумывается и по косвенным признакам не выводится; установленный раньше не меняется.'],
     ['amend_canon', 'canon.amend', obj({...op, ...uni, ...rev, entry_id: id, text: str(2000, 1), kind: oneOf(['fact', 'assumption', 'unknown']), reason: str(2000, 1)},
       ['operation_id', 'universe_id', 'expected_revision', 'entry_id', 'reason']), true,
       'Только по авторскому распоряжению (владелец): изменить запись канона. Прежняя редакция сохраняется в истории.'],
@@ -62,10 +63,31 @@ export function liteToolDefs({sceneSchema}) {
     ['mark_contact', 'turn.narrate', obj({...op, ...uni, ...rev, intention_id: id, outcome: oneOf(['delivered', 'expired', 'attempted', 'answered'])}, ['operation_id', 'universe_id', 'expected_revision', 'intention_id', 'outcome']), true,
       'Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл. Lite v3.5: отмечайте после сохранения хода, в котором оно показано (при незавершённом ходе — TURN_PENDING). '
       + 'Lite v3.6: attempted — попытка не дошла (не взял трубку, не застал), обращение остаётся; delivered — дошло; answered — игрок ответил на доставленное.'],
-    ['record_outcome', 'turn.narrate', obj({...op, ...uni, ...rev, deed_id: id, obligation_id: id, outcome: oneOf(['succeeded', 'failed', 'fulfilled', 'partial', 'impossible', 'cancelled']), turn_id: id, quote: str(2000, 1)},
+    ['record_outcome', 'turn.narrate', obj({...op, ...uni, ...rev, deed_id: id, obligation_id: id, closeness_id: id, outcome: oneOf(['succeeded', 'failed', 'fulfilled', 'partial', 'impossible', 'cancelled', 'happened']), turn_id: id, quote: str(2000, 1)},
       ['operation_id', 'universe_id', 'expected_revision', 'outcome', 'turn_id', 'quote']), true,
-      'Lite v3.6: подтвердить исход попытки (deed_id: succeeded|failed) или обязательства (obligation_id: fulfilled|partial|impossible|cancelled) тем, что произошло в сохранённом ходе (quote — дословно из повествования этого хода, не из слов персонажа о себе). Слова «я спас» или «сделал» исходом не являются. Узнают об исходе только участники хода.']
+      'Lite v3.6: подтвердить исход попытки (deed_id: succeeded|failed) или обязательства (obligation_id: fulfilled|partial|impossible|cancelled) тем, что произошло в сохранённом ходе (quote — дословно из повествования этого хода, не из слов персонажа о себе). Слова «я спас» или «сделал» исходом не являются. Узнают об исходе только участники хода. closeness_id: happened|cancelled — принятое свидание или близость состоялись (достаточно краткой фразы с переходом за кадр; цитата не сохраняется, подробности не нужны) либо не состоялись.']
   ];
+}
+
+/** Сроки «N лет», названные в цитате числом или словами («двадцать семь лет»). Возраст ли это и чей — решает ageStated. */
+const TENS = [['двадцат', 20], ['тридцат', 30], ['сорок', 40], ['пят(?:ь|и)десят', 50], ['шест(?:ь|и)десят', 60], ['сем(?:ь|и)десят', 70], ['вос(?:е|ь)м(?:ь|и)десят', 80], ['девяност', 90]];
+const TEENS = [['десят', 10], ['одиннадцат', 11], ['двенадцат', 12], ['тринадцат', 13], ['четырнадцат', 14], ['пятнадцат', 15], ['шестнадцат', 16], ['семнадцат', 17], ['восемнадцат', 18], ['девятнадцат', 19]];
+const ONES = [['один|одного|одна|одному', 1], ['два|двух|двум', 2], ['три|тр[её]х|тр[её]м', 3], ['четыр(?:е|[её]х|[её]м)', 4], ['пят(?:ь|и)', 5], ['шест(?:ь|и)', 6], ['сем(?:ь|и)', 7], ['вос(?:е|ь)м(?:ь|и)', 8], ['девят(?:ь|и)', 9]];
+export function statedAges(q) {
+  const s = ` ${q.toLowerCase()} `, YEARS = '\\s+(?:лет|года?|годик)', out = [];
+  for (const m of s.matchAll(new RegExp(`[^\\d](\\d{1,3})(?:-?(?:летн[а-я]*)|${YEARS})`, 'g'))) out.push(Number(m[1]));
+  const word = (re, v) => { if (new RegExp(`[^а-яё](?:${re})${YEARS}`).test(s)) out.push(v); };
+  for (const [t, v] of TENS) { word(`${t}[а-я]{0,2}`, v); for (const [o, w] of ONES) word(`${t}[а-я]{0,2}\\s+(?:${o})`, v + w); }
+  for (const [t, v] of TEENS) word(`${t}[ьи]`, v);
+  for (const [o, w] of ONES) if (!TENS.some(([t]) => new RegExp(`[^а-яё]${t}[а-я]{0,2}\\s+(?:${o})${YEARS}`).test(s))) word(o, w);
+  return out;
+}
+const DURATION = /назад|стаж|опыт|работа|служ|прож|жил|жив[её]т|женат|замуж|знаком|спустя|через|длил|вместе|брак|прош|провел|провёл/;
+/** Цитата прямо называет именно этот возраст этого человека: он упомянут (имя или местоимение), а срок — не стаж и не давность. */
+export function ageStated(quote, age, name) {
+  const stems = name.toLowerCase().split(/[^а-яёa-z]+/).map(w => w.replace(/[аеёиоуыэюяйь]$/, '')).filter(w => w.length >= 2);
+  const about = new RegExp(`(^|[^а-яёa-z])(?:(?:${stems.join('|')})[а-яёa-z]{0,3}|ей|ему|она|он|мне|я)(?![а-яёa-z])`);
+  return quote.toLowerCase().split(/[.;!?—\n]/).some(c => statedAges(c).includes(age) && about.test(c) && !DURATION.test(c));
 }
 
 /** Сводка конституции для игрового контекста: статья, заголовок, честный уровень исполнения, обязанность рассказчика. */
@@ -73,7 +95,7 @@ export function liteToolDefs({sceneSchema}) {
 const CONTACT_HINTS = {
   invite: 'зовёт куда-нибудь или предлагает встретиться', message: 'пишет или передаёт весточку', call: 'звонит',
   confront: 'хочет высказать претензию', apologize: 'хочет извиниться', reconcile: 'делает первый шаг к примирению',
-  confess: 'хочет сказать о своих чувствах', end_relationship: 'сообщает, что больше не хочет продолжать отношения',
+  confess: 'хочет сказать о своих чувствах', date: 'зовёт провести время вдвоём (отвечает игрок)', end_relationship: 'сообщает, что больше не хочет продолжать отношения',
   small_talk: 'заговаривает о чём-то обыденном (только в этой сцене)',
   thank: 'благодарит за сделанное', offer_help: 'предлагает помощь в ответ на добро', care: 'справляется о самочувствии, предлагает проведать',
   worry: 'беспокоится: ждал(а), а вас нет', remind: 'напоминает об обещанном', ask_explanation: 'спрашивает, почему обещанное не сделано'
@@ -161,7 +183,7 @@ export const liteHandlers = {
     if (ids.size !== input.characters.length) problems.push('повторяющиеся id персонажей');
     for (const c of input.characters) {
       try { validateCharacter(c); } catch (e) { problems.push(`${c.id}: ${e.message}`); }
-      if (v36Acts(c).length && !isV36(spec)) problems.push(`${c.id}: виды поступков ${v36Acts(c).join(', ')} — правила lite-3.6`);
+      if (v36Fields(c).length && !isV36(spec)) problems.push(`${c.id}: поля и виды поступков ${v36Fields(c).join(', ')} — правила lite-3.6`);
       if (c.kind === 'npc' && !c.personality) problems.push(`${c.id}: не задана личность (значения не придумываются)`);
       for (const other of Object.keys(c.relations ?? {})) if (!ids.has(other)) problems.push(`${c.id}: отношения к неизвестному персонажу ${other}`);
       for (const a of c.personality?.attachments ?? []) if (!ids.has(a.to)) problems.push(`${c.id}: привязанность к неизвестному персонажу ${a.to}`);
@@ -230,12 +252,21 @@ export const liteHandlers = {
         const problems = aimProblems(input.goal.aim, new Set(Object.keys(state.characters)));
         if (problems.length) fail('INVALID_INPUT', `Цель-проект задана не полностью: ${problems.join('; ')}.`);
       }
+      if (input.adulthood) {
+        this.needsV36(state, 'record_canon.adulthood');
+        const c = state.characters[input.adulthood.character] ?? fail('UNKNOWN_CHARACTER', 'Персонаж не найден.'), q = normalizeText(input.quote);
+        if (e.kind !== 'fact') fail('INVALID_INPUT', 'Возраст устанавливает только запись-факт (kind=fact).');
+        if (!ageStated(q, input.adulthood.age, c.name)) fail('AGE_NOT_STATED', 'В цитате прямо не назван именно этот возраст этого персонажа (срок работы или давность — не возраст): возраст не додумывается.');
+        if (c.kind === 'npc' && normalizeText(t.player_text).includes(q)) fail('AGE_NOT_STATED', 'Возраст NPC не устанавливают слова игрока.');
+        if (adulthood(c) !== 'unknown') fail('INVALID_STATE', 'Возраст уже установлен; изменить его может только владелец.');
+      }
       emit('canon_recorded', {entry: {...e, about: e.about ?? []}, source: {type: 'turn', turn_id: t.turn_id, quote: input.quote, by: principal.id}});
       if (input.goal) {
         const {npc, ...goal} = input.goal;
         emit('goal_set', {npc, goal, source: {type: 'turn', turn_id: t.turn_id, quote: input.quote, canon: e.id}});
       }
-      return {entry_id: e.id, ...(input.goal ? {goal_id: input.goal.id} : {})};
+      if (input.adulthood) emit('age_established', {character_id: input.adulthood.character, age: input.adulthood.age, source: {turn_id: t.turn_id, canon: e.id}});
+      return {entry_id: e.id, ...(input.adulthood ? {adulthood: input.adulthood.age >= ADULT ? 'adult' : 'minor'} : {}), ...(input.goal ? {goal_id: input.goal.id} : {})};
     });
   },
   t_amend_canon(principal, input) {
@@ -306,7 +337,7 @@ export const liteHandlers = {
     return this.mutate(principal, input, (state, emit) => {
       this.needsV36(state, 'record_outcome');
       this.noPendingTurn(state);
-      if (!!input.deed_id === !!input.obligation_id) fail('INVALID_INPUT', 'Укажите одно: deed_id или obligation_id.');
+      if ([input.deed_id, input.obligation_id, input.closeness_id].filter(Boolean).length !== 1) fail('INVALID_INPUT', 'Укажите одно: deed_id, obligation_id или closeness_id.');
       const t = state.turns[input.turn_id] ?? fail('TURN_NOT_FOUND', 'Ход не найден.');
       if (t.status !== 'committed') fail('INVALID_STATE', 'Исход подтверждает только сохранённый ход.');
       const q = normalizeText(input.quote);
@@ -315,6 +346,16 @@ export const liteHandlers = {
       if (!normalizeText(t.final.narration).includes(q)) fail('QUOTE_NOT_IN_SOURCE', 'Цитаты нет в повествовании этого хода.');
       const source = {turn_id: t.turn_id, quote: input.quote, by: principal.id};
       const witnesses = (t.present ?? []).filter(x => state.characters[x]?.kind === 'npc');
+      if (input.closeness_id) {
+        if (!['happened', 'cancelled'].includes(input.outcome)) fail('INVALID_INPUT', 'Для близости: happened или cancelled.');
+        const c = (state.closeness ?? []).find(x => x.id === input.closeness_id && [x.from, x.to].some(z => state.characters[z]?.kind === 'player')) ?? fail('NOT_FOUND', 'Записи о таком шаге нет.');
+        if (c.status !== 'accepted') fail('CONSENT_REQUIRED', `Действующего согласия нет (${c.status}): шаг не мог состояться.`);
+        if (t.seq < (state.turns[c.turn_id]?.seq ?? 0)) fail('INVALID_INPUT', 'Подтверждающий ход раньше самого согласия.');
+        if (![c.from, c.to].every(x => x === t.actor || (t.present ?? []).includes(x))) fail('INVALID_INPUT', 'В этом ходе участники не были вместе.');
+        if (c.step === 'intimacy' && t.consequences.scene_seq !== c.scene_seq) fail('CONSENT_REQUIRED', 'Согласие относилось к другой сцене: нужно новое.');
+        emit('closeness_confirmed', {closeness_id: c.id, outcome: input.outcome, source: {turn_id: t.turn_id, by: principal.id}, consequences: confirmCloseness({state, seed: this.store.seed(state.id), c, outcome: input.outcome})});
+        return {closeness_id: c.id, outcome: input.outcome};
+      }
       if (input.deed_id) {
         if (!['succeeded', 'failed'].includes(input.outcome)) fail('INVALID_INPUT', 'Для поступка: succeeded или failed.');
         const d = (state.deeds ?? []).find(x => x.id === input.deed_id) ?? fail('NOT_FOUND', 'Поступок не найден.');
@@ -380,7 +421,9 @@ export const liteHandlers = {
         manual: 'advance_time — только время вне хода (перемотка, сон, дорога); время хода туда не добавляйте'}}), // компактно: это есть в инструкции сервера
       // v3.5: фон места — только воспринимаемое персонажем игрока и явное состояние места.
       ...(isV35(state) ? {ambience: ambienceView(state, {full: !compact})} : {}),
-      present_bonds: (state.bonds ?? []).filter(b => b.status === 'active' && here.has(b.a) && here.has(b.b)).map(b => ({kind: b.kind, a: b.a, b: b.b})),
+      ...(v36 && full ? closenessView(state, abs) : {}),
+      // v3.6: пара, которая скрывает отношения, видна не из инструментов, а только из того, что заметят или расскажут.
+      present_bonds: (state.bonds ?? []).filter(b => b.status === 'active' && here.has(b.a) && here.has(b.b) && !(v36 && b.secret)).map(b => ({kind: b.kind, a: b.a, b: b.b})),
       canon_recent: (state.canon ?? []).slice(-20).map(e => ({id: e.id, text: e.text, kind: e.kind, holder: e.holder ?? null}))
     };
   },

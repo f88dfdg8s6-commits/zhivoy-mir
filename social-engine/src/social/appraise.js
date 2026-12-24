@@ -6,6 +6,7 @@ import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, rela
 import {clamp, round} from '../util.js';
 import {isV35, isV36} from '../lite/rules.js';
 import {APPRAISED_ELSEWHERE, GOOD_DEEDS, VISIBLE_DEEDS} from '../lite/deeds.js';
+import {CLOSENESS_ACTS, HEART_ACTS} from '../lite/courtship.js';
 
 const CONFIRMED = new Set(['succeeded', 'partial']);
 
@@ -157,7 +158,7 @@ export function reconsider({state, npc, actorId, rel, rng, turnSeq, sceneSeq, ne
   return {revoked, kept};
 }
 
-export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audience}) {
+export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audience, flirt = null}) {
   const p = npc.personality, T = p.temperament;
   const rel = relation(state, npc.id, actorId);
   const hist = pairHistory(state, npc.id, actorId);
@@ -191,6 +192,8 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
     if (['tease', 'joke', 'flirt', 'mock'].includes(act.kind)) {
       sev *= clamp(1 + (rel.resentment + rel.dislike * 0.5 - rel.sympathy * 0.5 - rel.trust * 0.3 - rel.attraction * 0.3) / 100, 0.3, 2);
     }
+    // v3.6: внимание тяготит, только если этому человеку оно неприятно.
+    if (v36 && ['flirt', 'confess_feelings'].includes(act.kind)) sev = {wary: 1, repelled: 2}[flirt] ?? 0;
     let priorMax = 0;
     for (const b of p.boundaries) {
       if (!b.acts.includes(act.kind) || seenBoundaries.has(b.id)) continue;
@@ -222,7 +225,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
     // Изменение измерений отношения: направление из акта, сила из личности и истории.
     const repeat = 1 + 0.5 * priorMax;
     // v3.6: сколько стоят поступок и обещание, решает оценка (lite/deeds.js, lite/obligations.js), а не сам факт акта.
-    for (const [dim, base] of v36 && APPRAISED_ELSEWHERE.has(act.kind) ? [] : Object.entries(def.effects)) {
+    for (const [dim, base] of v36 && (APPRAISED_ELSEWHERE.has(act.kind) || HEART_ACTS.has(act.kind)) ? [] : Object.entries(def.effects)) {
       let k = base;
       if (base < 0 || ['irritation', 'resentment', 'dislike', 'fear'].includes(dim)) k *= repeat;
       if (dim === 'resentment') k *= 0.5 + p.grudge.holds;
@@ -248,7 +251,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
       if (rel.resentment >= 40 || p.preferences.dislikes.includes('gifts_as_bribes')) {
         addDelta(deltas, npc.id, actorId, 'irritation', 4);
         reasons.push('подарок воспринят как попытка откупиться');
-      } else addDelta(deltas, npc.id, actorId, 'sympathy', 3);
+      } else if (!v36) addDelta(deltas, npc.id, actorId, 'sympathy', 3); // v3.6: подарок оценивает courtship.js, повтор — слабее
     } else if (r.kind === 'make_amends') {
       addDelta(deltas, npc.id, actorId, 'resentment', -12 * p.grudge.forgiveness);
       addDelta(deltas, npc.id, actorId, 'trust', 3);
@@ -281,7 +284,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
     ? violated.some(v => v.prior.warnings >= v.boundary.warnings_before_action) || ratio >= 3.2 - T.impulsivity || ignoredSignals
     : ratio >= 1.2 || blocked && pressure > 0 || ignoredSignals;
   const resentmentAfter = rel.resentment + (Object.values(deltas)[0]?.delta.resentment ?? 0);
-  const bond = before.sympathy >= 60 || before.attraction >= 50 || attachment(npc, actorId) >= 0.5;
+  const bond = before.sympathy >= 60 || (v36 ? Math.max(before.romance ?? 0, before.love ?? 0, before.attachment ?? 0) : before.attraction) >= 50 || attachment(npc, actorId) >= 0.5;
   const hostile = pressure > 0;
   // v3.5, правка Б1: уровень агрессии; в сцене он не падает — после A2+ того же обидчика враждебный ход не ниже A2.
   let level = null;
@@ -381,7 +384,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
       const willing = round(relAfter.cooperation - 0.5 * relAfter.resentment - 0.25 * relAfter.irritation, 1);
       if (willing < 30) why.push(`готовность помочь ${willing} ниже 30 (сотрудничество ${round(relAfter.cooperation, 1)}, обида ${round(relAfter.resentment, 1)}, раздражение ${round(relAfter.irritation, 1)})`);
     } else {
-      const close = (relAfter.trust >= 60 && relAfter.sympathy >= 60) || relAfter.attraction >= 40 || attachment(npc, actorId) >= 0.5;
+      const close = (relAfter.trust >= 60 && relAfter.sympathy >= 60) || (v36 ? relAfter.attachment ?? 0 : relAfter.attraction) >= 40 || attachment(npc, actorId) >= 0.5;
       if (!close) why.push('недостаточно близки для личной просьбы');
       if (hostileOther) why.push('в том же ходе прозвучала враждебность');
     }
@@ -393,7 +396,9 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
   if (answers.length && main === 'comply' && answers.every(a => a.outcome === 'declined')) main = 'refuse';
   if (answers.length && main === 'refuse' && answers.every(a => a.outcome === 'granted')) main = 'comply';
   // Только просьбы и без устойчивых действий — ответ целиком выражен исходами просьб.
-  const answersOnly = answers.length === acts.length && ['comply', 'refuse', 'ignore'].includes(main) && !actions.length && !decisions.length;
+  // v3.6: предложения близости, ответы на них и слова о чувствах решает courtship.js — «соглашается» от общей реакции рядом с ними было бы ложью.
+  const hearts = v36 ? acts.filter(a => CLOSENESS_ACTS.has(a.kind) || ['flirt', 'confess_feelings'].includes(a.kind)).length : 0;
+  const answersOnly = (hearts ? true : answers.length === acts.length) && ['comply', 'refuse', 'ignore'].includes(main) && !actions.length && !decisions.length;
 
   const intentions = goalIntentions({npc, triggers, about: actorId, rng});
   return {

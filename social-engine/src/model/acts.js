@@ -49,10 +49,17 @@ export const ACTS = Object.freeze({
   state_assumption: {severity: 0, effects: {}},
   reschedule_promise: {severity: 0, effects: {}},
   explain_delay: {severity: 0, effects: {}},
-  deliver_message: {severity: 0, effects: {}}
+  deliver_message: {severity: 0, effects: {}},
+  // v3.6, группа C: чувства и близость. Влияние считает lite/hearts.js по конкретному человеку, поэтому effects пусты.
+  confess_feelings: {severity: 0, effects: {}},
+  propose_closeness: {severity: 0, effects: {}},
+  answer_proposal: {severity: 0, effects: {}},
+  withdraw_consent: {severity: 0, effects: {}},
+  break_up: {severity: 0, effects: {}}
 });
 /** Виды актов, которые существуют только в правилах lite-3.6. */
-export const ACTS_V36 = Object.freeze(new Set(['rescue', 'care', 'refuse_help', 'state_intention', 'state_assumption', 'reschedule_promise', 'explain_delay', 'deliver_message']));
+export const ACTS_V36 = Object.freeze(new Set(['rescue', 'care', 'refuse_help', 'state_intention', 'state_assumption', 'reschedule_promise', 'explain_delay', 'deliver_message',
+  'confess_feelings', 'propose_closeness', 'answer_proposal', 'withdraw_consent', 'break_up']));
 export const ACT_KINDS = Object.freeze(Object.keys(ACTS));
 export const HOSTILE = new Set(ACT_KINDS.filter(k => ACTS[k].severity >= 2));
 export const PHYSICAL = new Set(ACT_KINDS.filter(k => ACTS[k].physical));
@@ -76,6 +83,11 @@ export const REACTION_AS_ACT = Object.freeze({
 
 export const RELATION_DIMS = Object.freeze(['trust', 'respect', 'sympathy', 'attraction', 'fear', 'irritation',
   'resentment', 'dislike', 'safety', 'cooperation']);
+
+/** v3.6: отдельные чувства к человеку. Появляются только в lite-3.6; из других измерений (доверия, симпатии, влечения) не выводятся. */
+export const HEART_DIMS = Object.freeze(['romance', 'attachment', 'love']);
+/** v3.6: на что человек может согласиться. Каждое — отдельное решение; согласие на одно не распространяется на другое. */
+export const STEPS = Object.freeze(['date', 'embrace', 'kiss', 'intimacy', 'relationship']);
 
 export const GOAL_TRIGGERS = Object.freeze(['boundary_violated', 'humiliated_publicly', 'threatened', 'attacked',
   'betrayed', 'helped', 'apologized_to', 'witnessed_violence', 'witnessed_harm_to_attached', 'witnessed_humiliation',

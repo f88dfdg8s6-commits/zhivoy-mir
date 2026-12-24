@@ -2,6 +2,7 @@ import {reduceLiteTime} from './time.js';
 import {applyConsequences} from '../social/resolve.js';
 import {absMs, isV34, isV36} from './rules.js';
 import {applyDeeds} from './deeds.js';
+import {CONTACT_STEP, applyCloseness, offer} from './courtship.js';
 import {applyScene} from './scene.js';
 import {reduceAmbience} from './ambience.js';
 // Чистые изменения состояния для событий режима «Живой мир Lite» (без времени, случайности и сети).
@@ -27,6 +28,8 @@ export function reduceLite(state, type, p) {
         i.contact_status = p.outcome;
         (i.contact_log ??= []).push({status: p.outcome, at_ms: absMs(state)});
         if (p.outcome === 'attempted' || p.outcome === 'answered') return true;
+        // Приглашение или признание дошло: теперь это предложение, на которое игрок может ответить (или не отвечать).
+        if (p.outcome === 'delivered' && CONTACT_STEP[i.mode]) applyCloseness(state, {created: [offer({state, id: `${i.id}:c1`, from: i.npc, to: i.about, step: CONTACT_STEP[i.mode], at_ms: absMs(state)})]});
       }
       Object.assign(i, {status: p.outcome === 'delivered' ? 'done' : 'abandoned', outcome: p.outcome, closed_turn_seq: p.turn_seq, ...(isV34(state) ? {closed_ms: absMs(state)} : {})});
       return true;
@@ -41,6 +44,10 @@ export function reduceLite(state, type, p) {
     case 'agenda_period': applyConsequences(state, p.agenda); return true;
     // v3.6: взаимность и ожидание между ходами; ход обязательств по времени и присутствию; подтверждённый исход; обоснованный разбор.
     case 'mutual_period': applyConsequences(state, p.mutual); return true;
+    // v3.6, группа C: чувства и шаги между людьми; установленный в игре возраст; подтверждённый шаг.
+    case 'courtship_period': applyConsequences(state, p.court); return true;
+    case 'closeness_confirmed': applyConsequences(state, p.consequences); return true;
+    case 'age_established': state.characters[p.character_id].age = p.age; return true;
     case 'obligations_updated': applyConsequences(state, {relation_deltas: p.deltas, obligations: {updates: p.updates}}); return true;
     case 'outcome_confirmed': {
       if (p.deed) {

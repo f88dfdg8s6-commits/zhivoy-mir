@@ -1,6 +1,6 @@
 // Персонаж и его индивидуальная личность. Значений «по умолчанию» для личности нет:
 // NPC без полностью заданной личности не принимается, чтобы не появлялся единый шаблон поведения.
-import {ACTS_V36, ACT_KINDS, ALL_REACTIONS, SCENE_REACTIONS, GOAL_TRIGGERS, INTENTION_KINDS, RELATION_DIMS} from './acts.js';
+import {ACTS_V36, ACT_KINDS, ALL_REACTIONS, SCENE_REACTIONS, GOAL_TRIGGERS, HEART_DIMS, INTENTION_KINDS, RELATION_DIMS, STEPS} from './acts.js';
 import {arr, bool, check, id, int, map, num, obj, oneOf, str} from '../schema.js';
 import {fail} from '../util.js';
 import {propositionSchema} from '../cognition/props.js';
@@ -35,7 +35,7 @@ export function aimProblems(aim, ids = null) {
 
 const unit = num(0, 1);
 const actList = arr(oneOf(ACT_KINDS), 40);
-const relationVector = obj(Object.fromEntries(RELATION_DIMS.map(d => [d, num(0, 100)])));
+const relationVector = obj(Object.fromEntries([...RELATION_DIMS, ...HEART_DIMS].map(d => [d, num(0, 100)])));
 const fullRelationVector = obj(Object.fromEntries(RELATION_DIMS.map(d => [d, num(0, 100)])), RELATION_DIMS);
 
 export const personalitySchema = obj({
@@ -69,7 +69,10 @@ export const personalitySchema = obj({
     access: arr(str(120, 1), 30)}, ['curiosity', 'suspicion', 'diligence', 'discretion', 'gossip', 'credulity', 'access']),
   // Необязательный социальный склад для самостоятельной жизни между ходами (профиль «Живой мир Lite»).
   // Без него персонаж не заводит знакомств и романов сам: значения не придумываются.
-  social: obj({sociability: unit, romance_openness: unit, interested_in: arr(str(40, 1), 6), circles: arr(str(80, 1), 20)},
+  social: obj({sociability: unit, romance_openness: unit, interested_in: arr(str(40, 1), 6), circles: arr(str(80, 1), 20),
+    // v3.6: заявленное автором, не выводится ни из пола, ни из внешности. Нет attracted_to — физического влечения и интимной
+    // инициативы у персонажа нет. interested_in — к кому возможен романтический интерес; это разные вещи.
+    attracted_to: arr(str(40, 1), 6), desire: unit, needs_bond: unit, partnership: oneOf(['exclusive', 'open']), closeness_limits: arr(oneOf(STEPS), 5)},
     ['sociability', 'romance_openness', 'interested_in', 'circles'])
 }, ['temperament', 'values', 'beliefs', 'boundaries', 'conflict_tolerance', 'habits', 'preferences', 'fears',
   'attachments', 'goals', 'reaction_tendencies', 'grudge', 'plan_flexibility', 'restraint', 'reputation_sensitivity',
@@ -77,6 +80,8 @@ export const personalitySchema = obj({
 
 export const characterSchema = obj({
   id, name: str(160, 1), kind: oneOf(['npc', 'player']), status: oneOf(['alive', 'unconscious', 'dead']), gender: str(40, 1),
+  // v3.6: возраст известен, только если он указан. adult — если известна лишь дееспособная взрослость, без числа.
+  age: int(0, 150), adult: bool,
   public_description: str(2000), tags: arr(str(60), 20),
   personality: personalitySchema,
   relations: map(relationVector, 200),
@@ -89,11 +94,13 @@ export function validateCharacter(input) {
   if (input.kind === 'npc' && !input.personality) {
     fail('PERSONALITY_REQUIRED', 'NPC должен иметь полностью заданную индивидуальную личность.');
   }
+  if (input.age !== undefined && input.adult !== undefined && input.adult !== input.age >= ADULT) fail('INVALID_INPUT', `${input.name}: age и adult противоречат друг другу.`);
   const aimIssues = (input.personality?.goals ?? []).flatMap(g => g.aim ? aimProblems(g.aim).map(x => `цель ${g.id}: ${x}`) : []);
   if (aimIssues.length) fail('INVALID_INPUT', `Цель-проект задана не полностью: ${aimIssues.join('; ')}.`);
   return {
     id: input.id, name: input.name, kind: input.kind, status: input.status ?? 'alive',
     public_description: input.public_description ?? '', tags: input.tags ?? [], ...(input.gender ? {gender: input.gender} : {}),
+    ...(input.age !== undefined ? {age: input.age} : {}), ...(input.adult !== undefined ? {adult: input.adult} : {}),
     authority: input.authority ?? false,
     personality: input.personality ?? null, private_notes: input.private_notes ?? '',
     initial_relations: input.relations ?? {}
@@ -105,10 +112,16 @@ export function relationFrom(npc, subjectId) {
   return {...base, ...(npc.initial_relations?.[subjectId] ?? {})};
 }
 
-/** Виды поступков lite-3.6, упомянутые в личности: в прежних версиях правил их нет, и характер означал бы не то, что написано. */
-export function v36Acts(c) {
+/** Совершеннолетие персонажа. Неизвестный возраст — неизвестен: он не выводится из описания, работы или поведения. */
+export const ADULT = 18;
+export const adulthood = c => c?.age !== undefined ? (c.age >= ADULT ? 'adult' : 'minor') : c?.adult === true ? 'adult' : c?.adult === false ? 'minor' : 'unknown';
+
+/** Поля и виды поступков lite-3.6 в карточке: в прежних версиях правил их нет, и персонаж означал бы не то, что написано. */
+export function v36Fields(c) {
   const p = c?.personality;
-  if (!p) return [];
+  const own = ['age', 'adult'].filter(k => c?.[k] !== undefined);
+  const heart = HEART_DIMS.filter(d => Object.values(c?.relations ?? c?.initial_relations ?? {}).some(r => r[d] !== undefined));
+  if (!p) return [...own, ...heart];
   const all = [...(p.values ?? []).flatMap(v => [...v.violated_by, ...v.upheld_by]), ...(p.boundaries ?? []).flatMap(b => b.acts), ...(p.fears ?? []).flatMap(x => x.triggers), ...(p.grudge?.permanent_on ?? [])];
-  return [...new Set(all.filter(k => ACTS_V36.has(k)))];
+  return [...new Set([...own, ...heart, ...['attracted_to', 'desire', 'needs_bond', 'partnership', 'closeness_limits'].filter(k => p.social?.[k] !== undefined), ...all.filter(k => ACTS_V36.has(k))])];
 }

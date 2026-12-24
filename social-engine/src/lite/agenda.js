@@ -23,6 +23,8 @@ import {sameFact} from '../cognition/props.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
 import {hear} from './share.js';
 import {PENDING} from './obligations.js';
+import {CONTACT_STEP} from './courtship.js';
+import {isV36} from './rules.js';
 
 const H = 3_600_000;
 const PERIOD_MS = 8 * H;
@@ -32,9 +34,9 @@ export const TTL_H = Object.freeze({avoid: 72, retaliate: 48, confront_later: 48
   thank: 96, repay: 168, care_visit: 48, pass_praise: 168});
 export const CONTACT_TTL_H = Object.freeze({small_talk: 8, message: 48, invite: 48, call: 24, confess: 96, confront: 72, apologize: 96,
   reconcile: 96, end_relationship: 168, ask_help: 96,
-  thank: 96, offer_help: 120, care: 48, worry: 24, remind: 48, ask_explanation: 72});
+  date: 72, thank: 96, offer_help: 120, care: 48, worry: 24, remind: 48, ask_explanation: 72});
 const HOSTILE = new Set(['avoid', 'retaliate', 'confront_later']);
-const WARM = new Set(['invite', 'call', 'message', 'confess', 'small_talk']);
+const WARM = new Set(['invite', 'call', 'message', 'confess', 'small_talk', 'date']);
 /** v3.6: намерения взаимности и ожидания (своё основание у каждого). */
 const KIND = new Set(['thank', 'repay', 'care_visit', 'offer_help', 'care', 'worry', 'remind', 'ask_explanation']);
 const GRATEFUL = new Set(['thank', 'repay', 'offer_help']);
@@ -99,10 +101,12 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
     let cancel = null;
     if (r && (HOSTILE.has(i.kind) || mode === 'confront') && anger < 20) cancel = 'обида улеглась';
     else if (r && WARM.has(mode) && blocked(i.npc, i.about)) cancel = 'решил(а) больше не общаться';
-    else if (r && WARM.has(mode) && r.sympathy < 30 && r.attraction < 40) cancel = 'расположение пропало';
-    else if (r && mode === 'confess' && r.attraction < 50) cancel = 'чувство остыло';
+    else if (r && WARM.has(mode) && r.sympathy < 30 && (isV36(state) ? Math.max(r.romance ?? 0, r.love ?? 0, r.attachment ?? 0) : r.attraction) < 40) cancel = 'расположение пропало';
+    else if (r && isV36(state) && CONTACT_STEP[mode] && Math.max(r.romance ?? 0, r.love ?? 0) < 20) cancel = 'чувство остыло';
+    else if (r && !isV36(state) && mode === 'confess' && r.attraction < 50) cancel = 'чувство остыло';
     else if (r && (i.kind === 'reconcile' || mode === 'apologize' || mode === 'reconcile') && r.resentment >= 50) cancel = 'снова слишком обижен(а), чтобы мириться';
-    else if (mode === 'end_relationship' && !activeDecisions(state, i.npc, i.about).some(d => d.kind === 'relationship_ended')) cancel = 'решение о разрыве отменено';
+    else if (mode === 'end_relationship' && !activeDecisions(state, i.npc, i.about).some(d => d.kind === 'relationship_ended')
+      && !(isV36(state) && (state.bonds ?? []).some(b => b.status === 'ended' && b.ended_by === i.npc && [b.a, b.b].includes(i.about)))) cancel = 'решение о разрыве отменено';
     else if (mode === 'ask_help' && !goalsOf(state, npc).some(g => g.id === i.goal && g.status === 'active')) cancel = 'цель больше не актуальна';
     else if (r && KIND.has(mode ?? i.kind) && blocked(i.npc, i.about)) cancel = 'решил(а) больше не общаться';
     else if (r && GRATEFUL.has(mode ?? i.kind) && i.deed_id && r.resentment / 100 > ((state.deeds ?? []).find(d => d.id === i.deed_id)?.appraisals[i.npc]?.gratitude ?? 0)) cancel = 'обида перевесила благодарность';

@@ -23,7 +23,8 @@ import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, rela
 import {ACTS} from '../model/acts.js';
 import {Mind} from '../cognition/mind.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
-import {isV34, isV35} from './rules.js';
+import {isV34, isV35, isV36} from './rules.js';
+import {GOOD_TALK, adults, partnerOf as pairOf} from './hearts.js';
 import {WARN, hear, shareCandidates, shareChance, toldKey, toldSet, warnCandidate} from './share.js';
 import {propKey} from '../cognition/props.js';
 
@@ -54,7 +55,7 @@ function knows(state, a, b) {
     || !!a.initial_relations?.[b.id] || !!b.initial_relations?.[a.id];
 }
 /** Объективная «химия» встречи: совпадение ценностей и вкусов. Это свойство взаимодействия, а не чтение чужих чувств. */
-function compatibility(a, b) {
+export function compatibility(a, b) {
   const pa = a.personality, pb = b.personality;
   const values = shared(pa.values.map(v => v.id), pb.values.map(v => v.id)).length;
   const likes = shared(pa.preferences.likes, pb.preferences.likes).length;
@@ -145,11 +146,11 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   const tick = state.clock.tick_seq + 1;
   const baseRng = seededRandom(`${seed}:life:period:${period}`);
   let rng = baseRng;
-  const v34 = isV34(state), v35 = isV35(state);
+  const v34 = isV34(state), v35 = isV35(state), v36 = isV36(state);
   const L = state.life ?? {day: {index: -1, met: []}, last_together: {}, reappraised: {}, accounted_from: 0};
   const day = Math.floor(period / DAY_PERIODS);
   const endMs = (period + 1) * PERIOD_MS;
-  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [], met = [], reappraised = [];
+  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [], met = [], talks = [], reappraised = [];
   const mind = new Mind(state, {tick, rng});
   mind.deltas = deltas; // последствия выводов Cognition Engine и жизни — в одном наборе изменений
   const npcs = Object.values(state.characters).filter(c => isNpc(c) && isAlive(c) && social(c)).sort((a, b) => a.id.localeCompare(b.id));
@@ -165,7 +166,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   const activeBonds = () => [...(state.bonds ?? []), ...bonds].filter((x, i, all) => x.status === 'active'
     && !all.slice(i + 1).some(y => y.kind === x.kind && y.a === x.a && y.b === x.b && y.status === 'ended'));
   const bondOf = id => activeBonds().find(x => x.kind === 'couple' && (x.a === id || x.b === id));
-  const partnerOf = id => { const b = bondOf(id); return b ? (b.a === id ? b.b : b.a) : null; };
+  const partnerOf = id => { if (v36) return pairOf(state, id)?.id ?? null; const b = bondOf(id); return b ? (b.a === id ? b.b : b.a) : null; };
   const change = (a, b, dim, v) => addDelta(deltas, a, b, dim, v);
   const nameOf = id => state.characters[id]?.name ?? id;
   const hasRelation = (npc, id) => !!state.relations[npc.id]?.[id] || !!npc.initial_relations?.[id] || !!deltas[`${npc.id}→${id}`];
@@ -218,7 +219,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     const out = new Set();
     const p = partnerOf(c.id);
     if (p) out.add(p);
-    for (const id of Object.keys(state.characters)) if (id !== c.id && cur(c.id, id).attraction >= 60) out.add(id);
+    for (const id of Object.keys(state.characters)) if (id !== c.id && (v36 ? Math.max(cur(c.id, id).romance ?? 0, cur(c.id, id).love ?? 0) >= 50 : cur(c.id, id).attraction >= 60)) out.add(id);
     return [...out].sort();
   };
   const lastJealousy = (c, t, x) => allEvents().filter(e => ['npc_jealousy', 'npc_jealousy_eased'].includes(e.kind) && e.from === c && e.to === t && e.about === x).at(-1);
@@ -236,7 +237,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
         if (b.p >= JEALOUS_AT && !(active && last.key === key)) {
           // Новое основание для ревности (или первое). Сила — от личности и привязанности, а не от «правды».
           const couple = partnerOf(c.id) === t;
-          const I = b.p * (0.5 + c.personality.temperament.volatility) * (couple ? 1 : 0.6);
+          const I = b.p * (0.5 + c.personality.temperament.volatility) * (couple ? 1 : 0.6) * (v36 && couple && pairOf(state, c.id).agreement === 'open' ? 0.3 : 1);
           change(c.id, t, 'irritation', round(8 * I, 2)); change(c.id, t, 'trust', -round(6 * I, 2));
           if (state.characters[x]) { change(c.id, x, 'dislike', round(8 * I, 2)); change(c.id, x, 'resentment', round(3 * I, 2)); }
           push({kind: 'npc_jealousy', from: c.id, to: t, about: x, belief: b.p, key, basis: b.basis, couple});
@@ -287,7 +288,8 @@ export function lifePeriod({state, seed, period, weight = 1}) {
         if (T.volatility > 0.6 && x.personality.conflict_tolerance < 0.4) change(x.id, y.id, 'resentment', 3);
       }
       // Влечение растёт только при открытости, собственном интересе по ориентации и уже возникшей симпатии.
-      if (interested(x, y) && social(x).romance_openness > 0.25 && r.sympathy >= 40 && mood > 0) change(x.id, y.id, 'attraction', round(4 * social(x).romance_openness * (1 + comp), 2));
+      // v3.6: симпатия и дружба влечения не создают; чувства меняет courtship.js.
+      if (!v36 && interested(x, y) && social(x).romance_openness > 0.25 && r.sympathy >= 40 && mood > 0) change(x.id, y.id, 'attraction', round(4 * social(x).romance_openness * (1 + comp), 2));
     }
     const ab = cur(a.id, b.id), ba = cur(b.id, a.id);
     // v3.4: ссора — только если в этой встрече кто-то и правда был не в духе; сближение — событие перехода порога, а не метка каждой встречи.
@@ -297,10 +299,12 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       : (ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) ? 'npc_quarrel' : ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null;
     if (kind && !allEvents().some(e => e.kind === kind && e.from === a.id && e.to === b.id && Math.floor(e.period / DAY_PERIODS) === day)) push({kind, from: a.id, to: b.id});
 
+    // v3.6: разговор, который удался обоим, — событие; чувства к нему у каждого свои (courtship.js).
+    if (v36 && Math.min(moods[a.id], moods[b.id]) > GOOD_TALK) talks.push(pairKey(a.id, b.id));
     for (const [x, y] of [[a, b], [b, a]]) {
       const xy = cur(x.id, y.id), partner = partnerOf(x.id);
       // Флирт — поступок x по его собственному влечению; в паре его сдерживает собственная привязанность к партнёру.
-      if (partner !== y.id && interested(x, y) && xy.attraction >= 45) {
+      if (!v36 && partner !== y.id && interested(x, y) && xy.attraction >= 45) {
         const restraint = partner ? 1 - 0.8 * cur(x.id, partner).attraction / 100 : 1;
         if (rng() < 0.4 * social(x).romance_openness * (xy.attraction - 40) / 60 * restraint) {
           push({kind: 'npc_flirt', from: x.id, to: y.id, ...(partner ? {while_in_couple: true} : {})});
@@ -314,7 +318,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
         }
       }
       // Ошибочное толкование: тёплый, но не романтический разговор подозрительный свидетель может принять за флирт.
-      if (moods[x.id] > 0.35 && moods[y.id] > 0.35 && partnerOf(x.id) !== y.id && (interested(x, y) || interested(y, x))) {
+      if ((!v36 || adults(x, y)) && moods[x.id] > 0.35 && moods[y.id] > 0.35 && partnerOf(x.id) !== y.id && (interested(x, y) || interested(y, x))) {
         for (const o of npcs) {
           if (o === x || o === y || !(o.personality.cognition?.suspicion >= 0.6) || !shared(social(o).circles, social(x).circles).length) continue;
           if (rng() < 0.04 * social(o).sociability * o.personality.cognition.suspicion)
@@ -376,8 +380,9 @@ export function lifePeriod({state, seed, period, weight = 1}) {
         for (const rival of jealousNow(x.id, y.id)) {
           if (allEvents().some(e => e.kind === 'npc_jealous_scene' && e.from === x.id && e.to === y.id && e.about === rival && e.key === lastJealousy(x.id, y.id, rival).key)) continue;
           if (rng() >= 0.6) continue;
-          const did = allEvents().some(e => e.kind === 'npc_flirt' && e.from === y.id && e.to === rival);
-          const feels = cur(y.id, rival).attraction >= 50;
+          const did = allEvents().some(e => e.kind === 'npc_flirt' && e.from === y.id && e.to === rival)
+            || v36 && (state.closeness ?? []).some(q => ['happened', 'accepted'].includes(q.status) && [q.from, q.to].includes(y.id) && [q.from, q.to].includes(rival));
+          const feels = (v36 ? Math.max(cur(y.id, rival).romance ?? 0, cur(y.id, rival).love ?? 0) : cur(y.id, rival).attraction) >= 50;
           const ans = answerAccusation({y, x, rival, did, feels, cur, couple: partnerOf(x.id) === y.id, rng});
           for (const st of ans.statements) mind.remember(x.id, {kind: 'statement', claim: st, source: y.id, reliability: cur(x.id, y.id).trust / 100,
             circumstances: `${nameOf(y.id)} ответил(а), когда я спросил(а) напрямую`});
@@ -391,6 +396,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
 
     // Пара: один признаётся по своим чувствам, другой решает по своим. Безответное признание — отказ.
     const couple = activeBonds().find(x => x.kind === 'couple' && [x.a, x.b].includes(a.id) && [x.a, x.b].includes(b.id));
+    if (v36) continue; // v3.6: предложения, пары и расставания — courtship.js
     if (!couple) {
       for (const [x, y] of [[a, b], [b, a]]) {
         const xy = cur(x.id, y.id);
@@ -439,7 +445,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
         if (metToday.has(pairKey(x.id, y)) || (here.has(x.id) && here.has(y))) continue;
         const r = cur(x.id, y), couple = partnerOf(x.id) === y;
         // Интерес угасает без встреч; привязанность и теплота замедляют. Само по себе время ничего не прибавляет.
-        if (r.attraction > 0) reflect(x.id, y, 'attraction', -round(0.6 * (1 - attachment(x, y)) * (1 - 0.5 * T.warmth) * (couple ? 0.3 : 1), 2), 'интерес угасает без встреч');
+        if (!v36 && r.attraction > 0) reflect(x.id, y, 'attraction', -round(0.6 * (1 - attachment(x, y)) * (1 - 0.5 * T.warmth) * (couple ? 0.3 : 1), 2), 'интерес угасает без встреч');
         const permanentAct = pairHistory(state, x.id, y).interactions.some(i => i.acts.some(k => g.permanent_on.includes(k)))
           || activeDecisions(state, x.id, y).some(d => d.reopen?.permanent);
         // Переосмысление конкретного пережитого эпизода (каждый — не более одного раза).
@@ -456,7 +462,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
               if (ep.trust) reflect(x.id, y, 'trust', 1, why);
               // Влечение — только если оно уже было, интерес по ориентации и открытость; не из дружбы и не к занятому.
               const other = partnerOf(x.id) && partnerOf(x.id) !== y;
-              if (ep.romantic && interested(x, state.characters[y]) && social(x).romance_openness > 0.25 && r.attraction >= 10 && !other && !(partnerOf(y) && partnerOf(y) !== x.id))
+              if (!v36 && ep.romantic && interested(x, state.characters[y]) && social(x).romance_openness > 0.25 && r.attraction >= 10 && !other && !(partnerOf(y) && partnerOf(y) !== x.id))
                 reflect(x.id, y, 'attraction', round(2 * social(x).romance_openness, 2), why);
             } else if (cog.suspicion >= 0.6 && u > 0.9) reflect(x.id, y, 'trust', -1, `сомневается в искренности: ${ep.what}`);
           } else if (ep.valence <= -1) {
@@ -473,18 +479,18 @@ export function lifePeriod({state, seed, period, weight = 1}) {
           }
           const now = cur(x.id, y);
           if (now.resentment >= 60 && g.holds >= 0.6 && !blocked(x.id, y)) {
-            const close = couple || attachment(x, y) >= 0.3 || now.attraction >= 40;
+            const close = couple || attachment(x, y) >= 0.3 || (v36 ? Math.max(now.romance ?? 0, now.love ?? 0, now.attachment ?? 0) : now.attraction) >= 40;
             decisions.push({kind: close ? 'relationship_ended' : 'no_contact', npc: x.id, subject: y, scope: 'durable', basis: 'life:reflection',
               reopen: decisionReopen(x.personality, g.holds >= 0.85)});
             push({kind: 'npc_resolve', from: x.id, to: y, decision: close ? 'relationship_ended' : 'no_contact'});
-            if (couple) {
+            if (couple && bondOf(x.id)) {
               bonds.push({...bondOf(x.id), status: 'ended', ended_tick: tick, ended_period: period, reason: 'решение после долгих обид', ended_by: x.id});
               push({kind: 'npc_breakup', from: x.id, to: y});
             }
           }
         }
         const now = cur(x.id, y);
-        if (now.attraction >= 40 && (now.trust < 40 || now.irritation + now.resentment >= 40) && rng() < 0.3)
+        if (!v36 && now.attraction >= 40 && (now.trust < 40 || now.irritation + now.resentment >= 40) && rng() < 0.3)
           reflect(x.id, y, 'attraction', -3, 'сомневается в отношениях');
       }
     }
@@ -540,7 +546,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     // Тоска: сколько суток NPC не видел игрока (с начала учёта, без ретроактивных догадок) — по его привязанности и теплоте.
     const since = L.last_together?.[`${npc.id}|${pl.id}`] ?? L.accounted_from ?? 0;
     const missing = Math.min(1, Math.max(0, endMs - since) / (7 * 24 * 3_600_000)) * (0.5 + 0.5 * T.warmth);
-    const warm = (r.sympathy + 0.7 * r.attraction + 0.3 * r.trust) / 170 * (0.7 + 0.6 * missing);
+    const warm = (r.sympathy + 0.7 * (v36 ? r.attachment ?? 0 : r.attraction) + 0.3 * r.trust) / 170 * (0.7 + 0.6 * missing);
     const angry = (r.resentment + r.irritation) / 200 * T.assertiveness;
     if (rng() >= perPeriod(Math.min(0.9, Math.max(warm, angry) * S.sociability)) * weight) continue;
     const softened = allEvents().some(e => e.kind === 'npc_reflection' && e.from === npc.id && e.to === pl.id && e.period >= period - 3 * DAY_PERIODS
@@ -549,16 +555,16 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     // Был конфликт, и NPC сам его переосмыслил: обращение — попытка помириться (исход решает игрок).
     if (softened && r.sympathy >= 30 && T.warmth >= 0.5) mode = 'reconcile';
     else if (angry > warm) mode = 'confront';
-    else if (r.attraction >= 65 && S.romance_openness >= 0.5 && T.assertiveness >= 0.5) mode = 'confess';
+    else if (!v36 && r.attraction >= 65 && S.romance_openness >= 0.5 && T.assertiveness >= 0.5) mode = 'confess';
     else if (attachment(npc, pl.id) >= 0.5 || r.sympathy >= 70) mode = 'call';
-    else if (r.sympathy >= 55 || (r.attraction >= 50 && S.romance_openness > 0.3)) mode = 'invite';
+    else if (r.sympathy >= 55 || (!v36 && r.attraction >= 50 && S.romance_openness > 0.3)) mode = 'invite';
     else mode = 'message';
     contact(mode);
   }
 
   const c = {origin: `life:p${period}`, tick, period, weight, relation_deltas: Object.values(deltas), social_events: events,
     intentions: [...mind.intentions, ...intentions], bonds, decisions_created: [...mind.decisions, ...decisions], cognition: mind.patch(),
-    life_state: {day, met: [...new Set(met)].sort(), reflected, reappraised}};
+    life_state: {day, met: [...new Set(met)].sort(), reflected, reappraised, ...(talks.length ? {talks: [...new Set(talks)].sort()} : {})}};
   c.hash = hashOf(c);
   return c;
 }

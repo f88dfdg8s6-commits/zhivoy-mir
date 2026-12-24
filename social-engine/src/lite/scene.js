@@ -29,7 +29,8 @@ import {audible} from '../social/appraise.js';
 import {activeDecisions, isAlive, isNpc, relation} from '../social/state.js';
 import {applyConsequences} from '../social/resolve.js';
 import {seededRandom} from '../util.js';
-import {absMs} from './rules.js';
+import {absMs, isV36} from './rules.js';
+import {CONTACT_STEP, OFFER_LABEL, offer, sceneWishes} from './courtship.js';
 import {hear, shareCandidates, shareChance, toldKey, toldSet} from './share.js';
 
 const MIN = 60_000;
@@ -37,7 +38,7 @@ export const SCENE = Object.freeze({COOL_MIN: 12, COOL_MAX: 40, STAY_MIN: 40, ST
   RETURN_PER_H: 0.5, MAX_PER_TURN: 6, RECAP_MAX: 12});
 const PLAYER_BLOCKING = new Set(['no_contact', 'relationship_ended', 'conversation_ended']);
 const CONTACT_LABEL = {small_talk: 'заводит с игроком разговор', message: 'подходит к игроку сказать то, что собирался(лась)', invite: 'зовёт игрока',
-  call: 'обращается к игроку', confess: 'решается признаться игроку в чувствах', confront: 'подходит к игроку с претензией',
+  call: 'обращается к игроку', confess: 'решается признаться игроку в чувствах', date: 'зовёт игрока провести время вдвоём', confront: 'подходит к игроку с претензией',
   apologize: 'подходит к игроку извиниться', reconcile: 'подходит к игроку помириться', end_relationship: 'говорит игроку, что всё кончено',
   ask_help: 'просит игрока о помощи', thank: 'подходит к игроку поблагодарить', offer_help: 'предлагает игроку помощь', care: 'подходит узнать, как игрок себя чувствует',
   worry: 'подходит к игроку с тревогой: ждал(а) его', remind: 'напоминает игроку об обещанном', ask_explanation: 'спрашивает игрока, почему обещанное не сделано'};
@@ -67,6 +68,7 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
   const departed = new Map((state.departures ?? []).filter(d => d.status === 'away' && d.scene_id === state.scene.id && d.scene_seq === state.clock.scene_seq
     && d.via === 'own_business' && !cameBack.has(d.npc)).map(d => [d.npc, d]));
   const out = {initiatives: [], deferred: [], relation_deltas: [], social_events: [], intentions_done: [], actions: []};
+  const v36 = isV36(state), offers = [], wished = new Set(); // v3.6: предложения близости — по одному от каждого за окно
   const deferredKeys = new Set();
   const from = fromMinute ?? L.cursor, last = minuteOf(toMs);
   const names = Object.fromEntries(Object.values(C).map(c => [c.id, c.name]));
@@ -89,7 +91,7 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
     if (toPlayer) {
       for (const i of active.filter(x => x.npc === id && x.about === player && !closed.has(x.id))) {
         if (i.kind === 'contact_player') {
-          const rate = i.mode === 'confront' ? 1 + 6 * T.assertiveness : i.mode === 'confess' ? 0.5 + 2 * T.impulsivity
+          const rate = i.mode === 'confront' ? 1 + 6 * T.assertiveness : ['confess', 'date'].includes(i.mode) ? 0.5 + 2 * T.impulsivity
             : ['apologize', 'reconcile'].includes(i.mode) ? 1 + 3 * T.warmth : 1.5 + 4 * soc;
           list.push({kind: 'approach', about: player, rate, toPlayer: true, i, label: CONTACT_LABEL[i.mode] ?? 'обращается к игроку'});
         } else if (['retaliate', 'confront_later'].includes(i.kind)) {
@@ -101,6 +103,9 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
           list.push({kind: 'avoid', about: player, rate: 4, toPlayer: true, i, label: 'отходит подальше от игрока'});
         }
       }
+      // v3.6: собственное желание NPC — по тем же правилам, что и к другому NPC. Предлагает; отвечает игрок.
+      if (v36 && me.distance === 'near' && !wished.has(id)) for (const w of sceneWishes({state, x: id, player, present}))
+        list.push({kind: 'offer', about: player, key: w.step, step: w.step, rate: 1.5 * w.drive, toPlayer: true, label: OFFER_LABEL[w.step]});
       if (me.distance === 'near' && trust(id, player) >= 30) {
         const m = shareCandidates({mind, x: npc, listenerId: player, told})[0];
         if (m) list.push({kind: 'tell', about: player, rate: 1.2 * shareChance(npc, m, trust(id, player)) * (0.5 + soc), toPlayer: true, m,
@@ -131,6 +136,16 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
       if (c.kind !== 'avoid') out.intentions_done.push({id: c.i.id, status: 'done', outcome: c.kind === 'approach' ? 'сказал(а) лично' : 'высказал(а) в лицо', reason: 'in_person'});
       rec.intention = c.i.id;
       if (c.i.mode) rec.mode = c.i.mode;
+    }
+    const step = c.kind === 'offer' ? c.step : v36 && c.kind === 'approach' ? CONTACT_STEP[c.i.mode] : null;
+    if (step) {
+      wished.add(id);
+      if (step === 'flirt') out.social_events.push({kind: 'npc_flirt', from: id, to: c.about, at_ms: t});
+      else {
+        offers.push(offer({state, id: `${rec.id}:c`, from: id, to: c.about, step, at_ms: t}));
+        rec.closeness_id = `${rec.id}:c`; rec.step = step;
+        if (c.kind === 'offer') out.social_events.push({kind: 'npc_closeness', from: id, to: c.about, step, closeness: `${rec.id}:c`, at_ms: t});
+      }
     }
     if (c.kind === 'avoid') { present.get(id).distance = 'far'; out.actions.push({kind: 'step_away', npc: id, label: c.label, via: 'scene_initiative'}); }
     if (c.kind === 'confront') out.relation_deltas.push({npc: id, subject: c.about, delta: {irritation: -3}});
@@ -192,7 +207,7 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
       if (!present.has(id) || !isNpc(npc) || !isAlive(npc) || !npc.personality || busy.has(id) || (cool[id] ?? -1) > t || present.get(id).concealed) continue;
       for (const c of candidates(id, t)) {
         if (c.rate <= 0) continue;
-        const r = seededRandom(`${seed}:scene:${m}:${id}:${c.kind}:${c.about ?? ''}`)();
+        const r = seededRandom(`${seed}:scene:${m}:${id}:${c.kind}:${c.about ?? ''}${c.key ? `:${c.key}` : ''}`)();
         if (r >= 1 - Math.exp(-c.rate / 60)) continue;
         if (out.initiatives.length >= cap) {
           // Сверх лимита хода: откладывается движком; основание (намерение, несказанное) остаётся.
@@ -206,7 +221,7 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
     }
     if (stopOnEvent && out.initiatives.length) { end = m + 1; movedAt = t; break; }
   }
-  const effects = {relation_deltas: out.relation_deltas, social_events: out.social_events, intentions_done: out.intentions_done, actions: out.actions};
+  const effects = {relation_deltas: out.relation_deltas, social_events: out.social_events, intentions_done: out.intentions_done, actions: out.actions, ...(offers.length ? {closeness: {created: offers}} : {})};
   return {from, cursor: Math.max(from, end), mode, ...(movedAt !== undefined ? {event_at: movedAt} : {}), initiatives: out.initiatives, deferred: out.deferred, effects,
     cool: Object.fromEntries(Object.entries(cool).filter(([, v]) => v > end * MIN).sort())};
 }
@@ -240,7 +255,7 @@ export function sceneReactions(turnId, recap, s) {
   const out = [];
   recap.forEach((r, j) => out.push({id: `${turnId}:w${j + 1}`, npc: r.npc, npc_name: r.npc_name, role: 'recap', reaction: r.kind, label: `${r.label}, пока шло время`,
     ...(r.reveal ? {reveal: r.reveal} : {})}));
-  for (const i of s?.initiatives ?? []) out.push({id: i.id, npc: i.npc, npc_name: i.npc_name, role: 'initiative', reaction: i.kind, subject: i.about, label: i.label,
+  for (const i of s?.initiatives ?? []) out.push({id: i.id, npc: i.npc, npc_name: i.npc_name, role: 'initiative', reaction: i.kind, subject: i.about, label: i.label, ...(i.closeness_id ? {closeness_id: i.closeness_id} : {}),
     ...(i.reveal ? {reveal: i.reveal} : {}), ...(i.volume ? {volume: i.volume} : {})});
   return out;
 }

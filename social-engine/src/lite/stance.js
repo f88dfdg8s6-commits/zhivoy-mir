@@ -5,7 +5,7 @@
 //   1) npcFull, turnView, sealedView в lite-3.6 строят отдельное представление для рассказчика;
 //   2) narratorSafe — последний рубеж в dispatch: любой ответ любого инструмента проходит через вычистку.
 // Влечение в наблюдаемое поведение не выводится: о нём рассказчик узнаёт только из поступков и слов NPC.
-import {RELATION_DIMS} from '../model/acts.js';
+import {HEART_DIMS, RELATION_DIMS} from '../model/acts.js';
 import {relation} from '../social/state.js';
 
 /** Как NPC держится с человеком: то, что виден со стороны. Скрытный и ровный характер прячет обиду и неприязнь. */
@@ -29,8 +29,10 @@ const RESPONSE = {grateful: 'явно благодарен(на)', warmed: 'по
   indifferent: 'принял(а) как должное', resented: 'недоволен(на): об этом не просил(а)', harmed: 'пострадал(а) и это видно', disappointed: 'огорчён(а) отказом', understands: 'понимает, что иначе было нельзя'};
 export const responseOf = label => RESPONSE[label] ?? null;
 
-const DIMS = new Set(RELATION_DIMS);
-const DROP = new Set(['relation_deltas', 'diagnostics', 'relations', 'initial_relations', 'stranger_baseline', 'reopen', 'appraisals', 'deed_appraisals', 'gratitude', 'revised', 'ratio', 'tolerance', 'score', 'belief']);
+const DIMS = new Set([...RELATION_DIMS, ...HEART_DIMS]);
+const DROP = new Set(['relation_deltas', 'diagnostics', 'relations', 'initial_relations', 'stranger_baseline', 'reopen', 'appraisals', 'deed_appraisals', 'gratitude', 'revised', 'ratio', 'tolerance', 'score', 'belief',
+  // Группа C: основания решений о близости и чувства — только владельцу.
+  'wish', 'need', 'why', 'mark', 'mark_from', 'hearts', 'observed_hearts', 'basis']);
 const SURE = v => v >= 0.7 ? 'уверен(а)' : v >= 0.4 ? 'считает вероятным' : 'сомневается';
 const WILL = v => v >= 0.35 ? 'расскажет охотно' : v >= 0.15 ? 'может рассказать' : 'расскажет неохотно';
 const VIVID = v => v >= 0.7 ? 'помнит ярко' : v >= 0.35 ? 'помнит' : 'помнит смутно';

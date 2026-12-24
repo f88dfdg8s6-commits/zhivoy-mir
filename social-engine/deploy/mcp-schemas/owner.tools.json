@@ -509,6 +509,14 @@
                 "maxLength": 40,
                 "minLength": 1
               },
+              "age": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 150
+              },
+              "adult": {
+                "type": "boolean"
+              },
               "public_description": {
                 "type": "string",
                 "maxLength": 2000,
@@ -632,7 +640,12 @@
                               "state_assumption",
                               "reschedule_promise",
                               "explain_delay",
-                              "deliver_message"
+                              "deliver_message",
+                              "confess_feelings",
+                              "propose_closeness",
+                              "answer_proposal",
+                              "withdraw_consent",
+                              "break_up"
                             ]
                           },
                           "maxItems": 40,
@@ -684,7 +697,12 @@
                               "state_assumption",
                               "reschedule_promise",
                               "explain_delay",
-                              "deliver_message"
+                              "deliver_message",
+                              "confess_feelings",
+                              "propose_closeness",
+                              "answer_proposal",
+                              "withdraw_consent",
+                              "break_up"
                             ]
                           },
                           "maxItems": 40,
@@ -790,7 +808,12 @@
                               "state_assumption",
                               "reschedule_promise",
                               "explain_delay",
-                              "deliver_message"
+                              "deliver_message",
+                              "confess_feelings",
+                              "propose_closeness",
+                              "answer_proposal",
+                              "withdraw_consent",
+                              "break_up"
                             ]
                           },
                           "maxItems": 40,
@@ -920,7 +943,12 @@
                               "state_assumption",
                               "reschedule_promise",
                               "explain_delay",
-                              "deliver_message"
+                              "deliver_message",
+                              "confess_feelings",
+                              "propose_closeness",
+                              "answer_proposal",
+                              "withdraw_consent",
+                              "break_up"
                             ]
                           },
                           "maxItems": 20,
@@ -1434,7 +1462,12 @@
                             "state_assumption",
                             "reschedule_promise",
                             "explain_delay",
-                            "deliver_message"
+                            "deliver_message",
+                            "confess_feelings",
+                            "propose_closeness",
+                            "answer_proposal",
+                            "withdraw_consent",
+                            "break_up"
                           ]
                         },
                         "maxItems": 40,
@@ -1692,6 +1725,48 @@
                         },
                         "maxItems": 20,
                         "minItems": 0
+                      },
+                      "attracted_to": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 40,
+                          "minLength": 1
+                        },
+                        "maxItems": 6,
+                        "minItems": 0
+                      },
+                      "desire": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "needs_bond": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "partnership": {
+                        "type": "string",
+                        "enum": [
+                          "exclusive",
+                          "open"
+                        ]
+                      },
+                      "closeness_limits": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "date",
+                            "embrace",
+                            "kiss",
+                            "intimacy",
+                            "relationship"
+                          ]
+                        },
+                        "maxItems": 5,
+                        "minItems": 0
                       }
                     },
                     "required": [
@@ -1778,6 +1853,21 @@
                       "maximum": 100
                     },
                     "cooperation": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "romance": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "attachment": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "love": {
                       "type": "number",
                       "minimum": 0,
                       "maximum": 100
@@ -1877,6 +1967,14 @@
                 "maxLength": 40,
                 "minLength": 1
               },
+              "age": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 150
+              },
+              "adult": {
+                "type": "boolean"
+              },
               "public_description": {
                 "type": "string",
                 "maxLength": 2000,
@@ -2000,7 +2098,12 @@
                               "state_assumption",
                               "reschedule_promise",
                               "explain_delay",
-                              "deliver_message"
+                              "deliver_message",
+                              "confess_feelings",
+                              "propose_closeness",
+                              "answer_proposal",
+                              "withdraw_consent",
+                              "break_up"
                             ]
                           },
                           "maxItems": 40,
@@ -2052,7 +2155,12 @@
                               "state_assumption",
                               "reschedule_promise",
                               "explain_delay",
-                              "deliver_message"
+                              "deliver_message",
+                              "confess_feelings",
+                              "propose_closeness",
+                              "answer_proposal",
+                              "withdraw_consent",
+                              "break_up"
                             ]
                           },
                           "maxItems": 40,
@@ -2158,7 +2266,12 @@
                               "state_assumption",
                               "reschedule_promise",
                               "explain_delay",
-                              "deliver_message"
+                              "deliver_message",
+                              "confess_feelings",
+                              "propose_closeness",
+                              "answer_proposal",
+                              "withdraw_consent",
+                              "break_up"
                             ]
                           },
                           "maxItems": 40,
@@ -2288,7 +2401,12 @@
                               "state_assumption",
                               "reschedule_promise",
                               "explain_delay",
-                              "deliver_message"
+                              "deliver_message",
+                              "confess_feelings",
+                              "propose_closeness",
+                              "answer_proposal",
+                              "withdraw_consent",
+                              "break_up"
                             ]
                           },
                           "maxItems": 20,
@@ -2802,7 +2920,12 @@
                             "state_assumption",
                             "reschedule_promise",
                             "explain_delay",
-                            "deliver_message"
+                            "deliver_message",
+                            "confess_feelings",
+                            "propose_closeness",
+                            "answer_proposal",
+                            "withdraw_consent",
+                            "break_up"
                           ]
                         },
                         "maxItems": 40,
@@ -3060,6 +3183,48 @@
                         },
                         "maxItems": 20,
                         "minItems": 0
+                      },
+                      "attracted_to": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "maxLength": 40,
+                          "minLength": 1
+                        },
+                        "maxItems": 6,
+                        "minItems": 0
+                      },
+                      "desire": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "needs_bond": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1
+                      },
+                      "partnership": {
+                        "type": "string",
+                        "enum": [
+                          "exclusive",
+                          "open"
+                        ]
+                      },
+                      "closeness_limits": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": [
+                            "date",
+                            "embrace",
+                            "kiss",
+                            "intimacy",
+                            "relationship"
+                          ]
+                        },
+                        "maxItems": 5,
+                        "minItems": 0
                       }
                     },
                     "required": [
@@ -3127,6 +3292,21 @@
                       "maximum": 100
                     },
                     "cooperation": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "romance": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "attachment": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 100
+                    },
+                    "love": {
                       "type": "number",
                       "minimum": 0,
                       "maximum": 100
@@ -3564,7 +3744,12 @@
                     "state_assumption",
                     "reschedule_promise",
                     "explain_delay",
-                    "deliver_message"
+                    "deliver_message",
+                    "confess_feelings",
+                    "propose_closeness",
+                    "answer_proposal",
+                    "withdraw_consent",
+                    "break_up"
                   ]
                 },
                 "target": {
@@ -3741,6 +3926,43 @@
                   "required": [
                     "kind"
                   ],
+                  "additionalProperties": false
+                },
+                "closeness": {
+                  "type": "object",
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "enum": [
+                        "date",
+                        "embrace",
+                        "kiss",
+                        "intimacy",
+                        "relationship"
+                      ]
+                    },
+                    "proposal_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "answer": {
+                      "type": "string",
+                      "enum": [
+                        "accept",
+                        "decline",
+                        "unsure"
+                      ]
+                    },
+                    "final": {
+                      "type": "boolean"
+                    },
+                    "unable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [],
                   "additionalProperties": false
                 },
                 "obligation_id": {
@@ -4084,7 +4306,12 @@
                     "state_assumption",
                     "reschedule_promise",
                     "explain_delay",
-                    "deliver_message"
+                    "deliver_message",
+                    "confess_feelings",
+                    "propose_closeness",
+                    "answer_proposal",
+                    "withdraw_consent",
+                    "break_up"
                   ]
                 },
                 "target": {
@@ -4261,6 +4488,43 @@
                   "required": [
                     "kind"
                   ],
+                  "additionalProperties": false
+                },
+                "closeness": {
+                  "type": "object",
+                  "properties": {
+                    "step": {
+                      "type": "string",
+                      "enum": [
+                        "date",
+                        "embrace",
+                        "kiss",
+                        "intimacy",
+                        "relationship"
+                      ]
+                    },
+                    "proposal_id": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "answer": {
+                      "type": "string",
+                      "enum": [
+                        "accept",
+                        "decline",
+                        "unsure"
+                      ]
+                    },
+                    "final": {
+                      "type": "boolean"
+                    },
+                    "unable": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [],
                   "additionalProperties": false
                 },
                 "obligation_id": {
@@ -5872,6 +6136,14 @@
                   "maxLength": 40,
                   "minLength": 1
                 },
+                "age": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 150
+                },
+                "adult": {
+                  "type": "boolean"
+                },
                 "public_description": {
                   "type": "string",
                   "maxLength": 2000,
@@ -5995,7 +6267,12 @@
                                 "state_assumption",
                                 "reschedule_promise",
                                 "explain_delay",
-                                "deliver_message"
+                                "deliver_message",
+                                "confess_feelings",
+                                "propose_closeness",
+                                "answer_proposal",
+                                "withdraw_consent",
+                                "break_up"
                               ]
                             },
                             "maxItems": 40,
@@ -6047,7 +6324,12 @@
                                 "state_assumption",
                                 "reschedule_promise",
                                 "explain_delay",
-                                "deliver_message"
+                                "deliver_message",
+                                "confess_feelings",
+                                "propose_closeness",
+                                "answer_proposal",
+                                "withdraw_consent",
+                                "break_up"
                               ]
                             },
                             "maxItems": 40,
@@ -6153,7 +6435,12 @@
                                 "state_assumption",
                                 "reschedule_promise",
                                 "explain_delay",
-                                "deliver_message"
+                                "deliver_message",
+                                "confess_feelings",
+                                "propose_closeness",
+                                "answer_proposal",
+                                "withdraw_consent",
+                                "break_up"
                               ]
                             },
                             "maxItems": 40,
@@ -6283,7 +6570,12 @@
                                 "state_assumption",
                                 "reschedule_promise",
                                 "explain_delay",
-                                "deliver_message"
+                                "deliver_message",
+                                "confess_feelings",
+                                "propose_closeness",
+                                "answer_proposal",
+                                "withdraw_consent",
+                                "break_up"
                               ]
                             },
                             "maxItems": 20,
@@ -6797,7 +7089,12 @@
                               "state_assumption",
                               "reschedule_promise",
                               "explain_delay",
-                              "deliver_message"
+                              "deliver_message",
+                              "confess_feelings",
+                              "propose_closeness",
+                              "answer_proposal",
+                              "withdraw_consent",
+                              "break_up"
                             ]
                           },
                           "maxItems": 40,
@@ -7055,6 +7352,48 @@
                           },
                           "maxItems": 20,
                           "minItems": 0
+                        },
+                        "attracted_to": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "maxLength": 40,
+                            "minLength": 1
+                          },
+                          "maxItems": 6,
+                          "minItems": 0
+                        },
+                        "desire": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "needs_bond": {
+                          "type": "number",
+                          "minimum": 0,
+                          "maximum": 1
+                        },
+                        "partnership": {
+                          "type": "string",
+                          "enum": [
+                            "exclusive",
+                            "open"
+                          ]
+                        },
+                        "closeness_limits": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "date",
+                              "embrace",
+                              "kiss",
+                              "intimacy",
+                              "relationship"
+                            ]
+                          },
+                          "maxItems": 5,
+                          "minItems": 0
                         }
                       },
                       "required": [
@@ -7141,6 +7480,21 @@
                         "maximum": 100
                       },
                       "cooperation": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "romance": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "attachment": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100
+                      },
+                      "love": {
                         "type": "number",
                         "minimum": 0,
                         "maximum": 100
@@ -7850,7 +8204,7 @@
     },
     {
       "name": "record_canon",
-      "description": "Рассказчик: занести в канон то, что установлено сохранённым ходом (цитата из его текста обязательна). Существующие записи рассказчик не меняет. v3.4: entry.proposition — формальная запись факта; goal — цель NPC, которую он сам высказал в этом ходе, с проектом aim (этапы и требования: help, relation, knowledge, effort, confirmed).",
+      "description": "Рассказчик: занести в канон то, что установлено сохранённым ходом (цитата из его текста обязательна). Существующие записи рассказчик не меняет. v3.4: entry.proposition — формальная запись факта; goal — цель NPC, которую он сам высказал в этом ходе, с проектом aim (этапы и требования: help, relation, knowledge, effort, confirmed). v3.6: adulthood — установленный в этом ходе возраст персонажа: число лет должно быть названо в цитате (для NPC — в повествовании, а не в словах игрока). Возраст не додумывается и по косвенным признакам не выводится; установленный раньше не меняется.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -8272,6 +8626,27 @@
               "aim"
             ],
             "additionalProperties": false
+          },
+          "adulthood": {
+            "type": "object",
+            "properties": {
+              "character": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
+              },
+              "age": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 150
+              }
+            },
+            "required": [
+              "character",
+              "age"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -8586,7 +8961,7 @@
     },
     {
       "name": "record_outcome",
-      "description": "Lite v3.6: подтвердить исход попытки (deed_id: succeeded|failed) или обязательства (obligation_id: fulfilled|partial|impossible|cancelled) тем, что произошло в сохранённом ходе (quote — дословно из повествования этого хода, не из слов персонажа о себе). Слова «я спас» или «сделал» исходом не являются. Узнают об исходе только участники хода.",
+      "description": "Lite v3.6: подтвердить исход попытки (deed_id: succeeded|failed) или обязательства (obligation_id: fulfilled|partial|impossible|cancelled) тем, что произошло в сохранённом ходе (quote — дословно из повествования этого хода, не из слов персонажа о себе). Слова «я спас» или «сделал» исходом не являются. Узнают об исходе только участники хода. closeness_id: happened|cancelled — принятое свидание или близость состоялись (достаточно краткой фразы с переходом за кадр; цитата не сохраняется, подробности не нужны) либо не состоялись.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -8619,6 +8994,12 @@
             "maxLength": 100,
             "pattern": "^[A-Za-z0-9_.:-]+$"
           },
+          "closeness_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
           "outcome": {
             "type": "string",
             "enum": [
@@ -8627,7 +9008,8 @@
               "fulfilled",
               "partial",
               "impossible",
-              "cancelled"
+              "cancelled",
+              "happened"
             ]
           },
           "turn_id": {

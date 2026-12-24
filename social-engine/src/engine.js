@@ -10,7 +10,7 @@ import {fallbackNarration} from './turn/fallback.js';
 import {resolveTurn, validateActs} from './social/resolve.js';
 import {advanceTime} from './social/tick.js';
 import {activeDecisions, isNpc, relation} from './social/state.js';
-import {aimProblems, v36Acts, validateCharacter} from './model/character.js';
+import {aimProblems, v36Fields, validateCharacter} from './model/character.js';
 import {ACTS_V36, ACT_KINDS} from './model/acts.js';
 import {arr, bool, check, id, int, num, obj, oneOf, str} from './schema.js';
 import {EngineError, deepFreeze, detached, fail, hashOf, normalizeText, nowIso, seededRandom} from './util.js';
@@ -25,6 +25,9 @@ const isPrivate = (privateText, x) => { const n = normalizeText(x); return n.len
 import {DEED_NOUNS, GOOD_DEEDS, deedClaim, linkClaim, outcomeProblem} from './lite/deeds.js';
 import {OBLIGATION_KINDS, commitmentProblems, obligationStep, validateObligationActs} from './lite/obligations.js';
 import {deliverTo} from './lite/mutual.js';
+import {closenessProblems, closenessView, validateCloseness} from './lite/courtship.js';
+import {STEPS} from './model/acts.js';
+import {adulthood} from './model/character.js';
 import {narratorSafe, portraitFull, responseOf, stanceView} from './lite/stance.js';
 import {characterSchema, personalitySchema} from './model/character.js';
 import {CODE_CONDITIONS} from './rules/compile.js';
@@ -85,8 +88,10 @@ const VOLUMES = ['whisper', 'quiet', 'normal', 'loud'];
 const promiseSchema = obj({kind: oneOf(OBLIGATION_KINDS), what: str(300, 1), due_in_minutes: int(1, 525600), window_minutes: int(1, 525600), condition: str(300, 1),
   recipient: id, message: propositionSchema}, ['kind']);
 const circumstancesSchema = obj({quote: str(2000, 1), risk: oneOf(['some', 'high']), unwanted: bool, for_gain: bool, unable: bool, harmed: arr(id, 10, 1)}, ['quote']);
+// v3.6: шаг близости. unable — участник не в состоянии свободно решать (сон, опьянение, беспамятство): ветка закрыта.
+const closenessSchema = obj({step: oneOf(STEPS), proposal_id: id, answer: oneOf(['accept', 'decline', 'unsure']), final: bool, unable: bool});
 const actSchema = obj({kind: oneOf(ACT_KINDS), target: id, quote: str(5000, 1), check_success: bool, volume: oneOf(VOLUMES),
-  outcome: oneOf(['attempted', 'partial', 'succeeded', 'failed']), circumstances: circumstancesSchema, promise: promiseSchema, obligation_id: id,
+  outcome: oneOf(['attempted', 'partial', 'succeeded', 'failed']), circumstances: circumstancesSchema, promise: promiseSchema, closeness: closenessSchema, obligation_id: id,
   interpretation_override: obj({reason: str(1000, 10)}, ['reason'])}, ['kind', 'target', 'quote']);
 const sceneSchema = obj({id, title: str(300), publicness: oneOf(['public', 'private']), noise: num(0, 1),
   present: arr(obj({id, distance: oneOf(['near', 'far']), concealed: bool, role: oneOf(['staff', 'guest'])}, ['id', 'distance']), 100), tags: arr(str(60), 20),
@@ -378,7 +383,7 @@ export class SocialEngine {
   needsV36(state, what) { if (!isV36(state)) fail('INVALID_INPUT', `${what} — правила lite-3.6; в этой вселенной их нет.`); }
   t_upsert_character(principal, input) {
     const c = validateCharacter(input.character);
-    if (v36Acts(c).length) this.needsV36(this.store.universe(input.universe_id).state, `Виды поступков ${v36Acts(c).join(', ')}`);
+    if (v36Fields(c).length) this.needsV36(this.store.universe(input.universe_id).state, `Поля и виды поступков ${v36Fields(c).join(', ')}`);
     return this.mutate(principal, input, (state, emit) => {
       this.noPendingTurn(state);
       emit('character_upserted', {character: c});
@@ -409,7 +414,7 @@ export class SocialEngine {
       if (!isV35(s)) fail('INVALID_STATE', 'from_extra — правила lite-3.5.');
       const x = (s.ambience?.extras ?? []).find(e => e.id === input.from_extra) ?? fail('INVALID_INPUT', `Статиста ${input.from_extra} сейчас в сцене нет (или он уже стал персонажем).`);
       const character = validateCharacter(c);
-      if (v36Acts(c).length) this.needsV36(s, `Виды поступков ${v36Acts(c).join(', ')}`);
+      if (v36Fields(c).length) this.needsV36(s, `Поля и виды поступков ${v36Fields(c).join(', ')}`);
       return this.mutate(principal, input, (state, emit) => {
         this.noPendingTurn(state);
         emit('character_upserted', {character: {...character, from_extra: x.id}});
@@ -550,7 +555,8 @@ export class SocialEngine {
   publicView(s, cid) {
     const c = s.characters[cid];
     if (!c) fail('UNKNOWN_CHARACTER', 'Персонаж не найден.');
-    return {id: c.id, name: c.name, kind: c.kind, status: c.status, public_description: c.public_description};
+    return {id: c.id, name: c.name, kind: c.kind, status: c.status, public_description: c.public_description,
+      ...(isV36(s) ? {adulthood: adulthood(c), ...(c.age !== undefined ? {age: c.age} : {})} : {})};
   }
   /** Lite: рассказчик видит чувства NPC только там, где их можно сейчас изобразить, — к присутствующим, если сам NPC в сцене. */
   sceneOnly(s, principal) { return this.isLite(s) && !CAPS[principal.role].includes('read.hidden'); }
@@ -562,7 +568,7 @@ export class SocialEngine {
     const observed = sceneOnly && isV36(s);
     const subjects = new Set((sceneOnly ? (here.includes(cid) ? here : []) : [...Object.keys(s.relations[cid] ?? {}), ...here]).filter(x => x !== cid));
     return {
-      id: c.id, name: c.name, kind: c.kind, status: c.status, public_description: c.public_description,
+      ...this.publicView(s, cid),
       // Компактно: портрет для изображения вместо числовой личности (реакции считает сервер, не рассказчик).
       ...(compact ? {portrait: portraitOf(c)} : observed ? {portrait: portraitFull(c)} : {personality: c.personality}),
       // v3.6: рассказчик видит, как NPC держится с присутствующими, а не числа чувств.
@@ -719,6 +725,9 @@ export class SocialEngine {
     for (const d of records) if (d.level === undefined) for (const npc of d.observers)
       mind.remember(npc, {kind: 'observation', claim: deedClaim(d), source: 'self', reliability: state.scene.present.find(p => p.id === npc)?.distance === 'far' ? 0.75 : 0.9,
         circumstances: `${npc === d.beneficiary ? 'испытал(а) на себе' : 'видел(а)'} в сцене «${state.scene.title || state.scene.id}»`});
+    // v3.6, группа C: проявленный интерес замечают те, к кому он обращён, и очевидцы — отсюда ревность и слухи с источником.
+    for (const {npcs, claim} of consequences.observed_hearts ?? []) for (const npc of npcs) if (state.characters[npc]?.kind === 'npc' && !actorPresence?.concealed)
+      mind.remember(npc, {kind: 'observation', claim, source: 'self', reliability: 0.9, circumstances: `видел(а) в сцене «${state.scene.title || state.scene.id}»`});
     const {entrusted = [], delivered = []} = consequences.obligations ?? {};
     for (const o of entrusted) if (o.message) mind.remember(o.from, {kind: 'statement', claim: o.message, source: o.to, relay: mind.knowledgeOf(o.to, o.message),
       reliability: relation(state, o.from, o.to).trust / 100, circumstances: 'просил(а) передать'});
@@ -751,7 +760,7 @@ export class SocialEngine {
     const c = t.consequences;
     return {consequences: {hash: c.hash, reactions: c.reactions,
       decisions_created: c.decisions_created, decisions_revoked: c.decisions_revoked, decisions_kept: c.decisions_kept,
-      intentions: isV36(state) ? c.intentions.map(intentionView) : c.intentions, ...(c.scene ? {scene: {initiatives: c.scene.initiatives.map(({id, npc, kind, label, reveal}) => ({id, npc, kind, label, ...(reveal ? {reveal} : {})})),
+      intentions: isV36(state) ? c.intentions.map(intentionView) : c.intentions, ...(c.scene ? {scene: {initiatives: c.scene.initiatives.map(({id, npc, kind, label, reveal, closeness_id, step}) => ({id, npc, kind, label, ...(closeness_id ? {closeness_id, step} : {}), ...(reveal ? {reveal} : {})})),
         ...(c.scene.deferred.length ? {deferred: c.scene.deferred} : {})}} : {}),
       // v3.5: фон окна хода — что началось (с отметкой, воспринял ли персонаж игрока) и что отложено; чужие наблюдения не раскрываются.
       ...(c.ambience ? {ambience: {started: c.ambience.started.map(({id, type, tier, label, zone, loud, started_ms, ends_ms, addressee, perceived}) =>
@@ -797,7 +806,7 @@ export class SocialEngine {
   }
   /** v3.6: поля и проверки новых актов. Возвращает обоснованные переопределения разбора — они пишутся в журнал. */
   validateV36(state, actorId, playerText, acts, facts, extraSpeech) {
-    const FIELDS = ['outcome', 'circumstances', 'promise', 'obligation_id', 'interpretation_override'];
+    const FIELDS = ['outcome', 'circumstances', 'promise', 'obligation_id', 'closeness', 'interpretation_override'];
     const used = [...acts.flatMap(a => [...(ACTS_V36.has(a.kind) ? [`акт ${a.kind}`] : []), ...FIELDS.filter(k => a[k] !== undefined)]), ...facts.filter(f => f.proposition.good !== undefined).map(() => 'proposition.good')];
     if (!isV36(state)) { if (used.length) this.needsV36(state, used[0]); return []; }
     const recent = state.turn_order.map(x => state.turns[x]).filter(t => t.status === 'committed').slice(-3).map(t => `${t.player_text}\n${t.final.narration}`);
@@ -811,9 +820,10 @@ export class SocialEngine {
       for (const h of a.circumstances.harmed ?? []) if (!state.scene.present.some(p => p.id === h)) fail('TARGET_NOT_PRESENT', `Пострадавшего ${h} нет в сцене.`);
     }
     validateObligationActs(state, actorId, acts);
+    validateCloseness(state, actorId, acts);
     const speech = [...extractSpeech(playerText), ...(extraSpeech ?? [])], overrides = [];
     acts.forEach((a, act_index) => {
-      const outcome = outcomeProblem(a, speech), problems = [...(outcome ? [{detected: 'not_an_outcome', message: outcome}] : []), ...commitmentProblems(a)];
+      const outcome = outcomeProblem(a, speech), problems = [...(outcome ? [{detected: 'not_an_outcome', message: outcome}] : []), ...commitmentProblems(a), ...closenessProblems(a)];
       if (!a.interpretation_override) {
         if (outcome) fail('DEED_NOT_CONFIRMED', `Акт ${a.kind}: ${outcome}. Если разбор всё же верен — interpretation_override.reason.`, {details: {act_index, quote: a.quote.slice(0, 200)}});
         if (problems.length) fail('COMMITMENT_MISMATCH', `Акт ${a.kind}: ${problems.map(p => p.message).join('; ')}. Если разбор всё же верен — interpretation_override.reason.`, {details: {act_index, detected: problems.map(p => p.detected)}});

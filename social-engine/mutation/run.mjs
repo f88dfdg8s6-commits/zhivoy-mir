@@ -14,7 +14,7 @@ export {ALL as MUTANTS};
 const MUTANTS = process.env.MUTATION_ONLY ? ALL.filter(m => m[0].startsWith(process.env.MUTATION_ONLY)) : ALL;
 
 const TEST_FILES = ['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty', 'lite-action', 'lite-v32', 'lite-memory', 'lite-v34-privacy', 'lite-v34-life', 'lite-v34-scene', 'lite-v34-mcp', 'lite-universes', 'lite-v35-ambience', 'lite-v35-mcp', 'lite-v35-fixes', 'lite-v35-fixes-mcp', 'lite-v35-escalation', 'lite-v35-witness', 'lite-v35-hints',
-  'lite-v36-deeds', 'lite-v36-mutual', 'lite-v36-obligations', 'lite-v36-privacy', 'lite-v36-compat']
+  'lite-v36-deeds', 'lite-v36-mutual', 'lite-v36-obligations', 'lite-v36-privacy', 'lite-v36-compat', 'lite-v36-romance']
   // MUTATION_TESTS=«lite-v36» — только файлы тестов с этим префиксом: пойманный частью набора пойман и всем набором; выживших проверяйте полным набором.
   .filter(f => f.startsWith(process.env.MUTATION_TESTS ?? '')).map(f => `test/${f}.test.mjs`);
 const ARGS = ['--disable-warning=ExperimentalWarning', '--test', ...TEST_FILES];

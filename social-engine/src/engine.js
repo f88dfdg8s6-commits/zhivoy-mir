@@ -23,6 +23,7 @@ const intentionView = ({basis, topic, ...i}) => i;
 /** v3.4: фрагмент целиком лежит внутри непроизнесённого или скрытого текста. */
 const isPrivate = (privateText, x) => { const n = normalizeText(x); return n.length > 0 && privateText.some(p => normalizeText(p).includes(n)); };
 import {DEED_NOUNS, GOOD_DEEDS, deedClaim, linkClaim, outcomeProblem} from './lite/deeds.js';
+import {guardNarration} from './lite/guard.js';
 import {OBLIGATION_KINDS, commitmentProblems, obligationStep, validateObligationActs} from './lite/obligations.js';
 import {deliverTo} from './lite/mutual.js';
 import {closenessProblems, closenessView, validateCloseness} from './lite/courtship.js';
@@ -944,7 +945,10 @@ export class SocialEngine {
       violations.push(...checkPresentation({narration, state, turn: t, constitution: c, recent, timeline: isV35(state) ? this.timeline(state, t) : null}));
       constitution = {constitution: t.constitution, constitution_unverified: this.constitutionUnverified(c)};
     }
-    return {passed: violations.length === 0, violations, rules_passed: rules.passed, llm_checklist: this.checklistFor(t),
+    // v3.6: решения игрока и события движка рассказчик не сочиняет; сомнительное — замечание, а не отказ.
+    const guard = this.isLite(state) && isV36(state) ? guardNarration({narration, state, turn: t}) : null;
+    if (guard) violations.push(...guard.violations);
+    return {...(guard?.advisories.length ? {advisories: guard.advisories} : {}), passed: violations.length === 0, violations, rules_passed: rules.passed, llm_checklist: this.checklistFor(t),
       artistic_unverified: rules.artistic_unverified, skipped: rules.skipped, ruleset: t.ruleset, ...constitution};
   }
   /**
@@ -990,7 +994,7 @@ export class SocialEngine {
       }
       // Lite: по умолчанию кратко — номера пунктов и статей без текстов вопросов (они не меняются от хода к ходу).
       const brief = !!t.constitution && input.detail !== 'full';
-      return {turn_id: input.turn_id, attempt, passed: result.passed, committed, ...(moved ? {move: moved} : {}), violations: result.violations,
+      return {turn_id: input.turn_id, attempt, passed: result.passed, committed, ...(moved ? {move: moved} : {}), violations: result.violations, ...(result.advisories ? {advisories: result.advisories} : {}),
         llm_checklist: brief ? result.llm_checklist.map(c => ({id: c.id})) : result.llm_checklist, artistic_unverified: result.artistic_unverified,
         ...(result.passed ? {} : {next: 'Исправьте указанные фрагменты и отправьте новую попытку, либо commit_turn с fallback=true.'}),
         ...(result.constitution_unverified ? {constitution_unverified: brief ? result.constitution_unverified.map(({article, level}) => ({article, level})) : result.constitution_unverified} : {}),

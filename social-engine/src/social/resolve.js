@@ -10,6 +10,7 @@ import {fail, hashOf, seededRandom} from '../util.js';
 import {absMs, isV34, isV35, isV36} from '../lite/rules.js';
 import {GOOD_DEEDS, GOOD_WEIGHT, OUTCOME_K, actOutcome, applyDeeds, deedIntentions, turnDeeds} from '../lite/deeds.js';
 import {applyObligations, turnObligations} from '../lite/obligations.js';
+import {applyPerils} from '../lite/peril.js';
 
 const ANSWER_LABELS = {
   service: {granted: 'соглашается выполнить просьбу', declined: 'отказывает в просьбе'},
@@ -231,6 +232,7 @@ export function applyConsequences(state, c) {
   if (c.deeds36) applyDeeds(state, c.deeds36);
   if (c.obligations) applyObligations(state, c.obligations);
   if (c.closeness) applyCloseness(state, c.closeness);
+  if (c.perils) applyPerils(state, c.perils);
   if (c.noticed) applyNotice(state, c.noticed);
   if (c.cognition) applyCognition(state, c.cognition);
   for (const f of c.world_facts ?? []) { state.world ??= {facts: [], evidence: []}; state.world.facts.push(f); }

@@ -53,6 +53,7 @@ import {RULES, RULES_V33, absMs, defaultLiteRules, isV34, isV35, isV36, knownRul
 import {ambienceReactions, ambienceStep, offscreenEntry, warmExtras} from './lite/ambience.js';
 import {worldHandlers, worldToolDefs} from './lite/world-tools.js';
 import {injuryClaim, notice, visibleOf} from './lite/appearance.js';
+import {FATE, outcomeView, seenByPresent, turnPerils, witnessFate} from './lite/peril.js';
 import {pointOf} from './lite/whereabouts.js';
 import {placeHandlers, placeProblems, placeSchema, placeToolDefs} from './lite/places.js';
 
@@ -409,6 +410,7 @@ export class SocialEngine {
       check(input.character, characterSchema, 'character');
     }
     const c = input.character;
+    if (c.armed) fail('INVALID_INPUT', 'Оружие (armed) задаётся при создании вселенной или владельцем: новый персонаж не появляется вооружённым по ходу сцены.');
     if (s.characters[c.id]) this.deny(principal, 'introduce_character', `персонаж ${c.id} уже есть; существующих персонажей так изменить нельзя`, input.universe_id);
     if (c.kind !== 'npc') fail('INVALID_INPUT', 'Вводится только NPC: персонаж игрока задаётся при создании вселенной.');
     const known = id => !!s.characters[id] || id === c.id;
@@ -437,7 +439,10 @@ export class SocialEngine {
     return this.mutate(principal, input, (state, emit) => {
       this.noPendingTurn(state);
       if (!state.characters[input.character_id]) fail('UNKNOWN_CHARACTER', 'Персонаж не найден.');
-      emit('character_status_set', {character_id: input.character_id, status: input.status, reason: input.reason});
+      emit('character_status_set', {character_id: input.character_id, status: input.status, reason: input.reason,
+        // v3.6: тело остаётся там, где человек погиб, — иначе узнать об этом было бы не от кого.
+        ...(input.status === 'dead' && this.isLite(state) && isV36(state) && state.scene.present.some(p => p.id === input.character_id) ? {body: {harm: 100, at_ms: absMs(state), place_id: state.scene.place_id ?? null, peril: null, slot: gameTime(state).slot, aided: false}} : {})});
+      if (this.isLite(state) && isV36(state)) { const seen = seenByPresent(state, input.character_id, input.status, new Mind(state)); if (seen) emit('peril_period', {perils: seen}); }
       return {character_id: input.character_id, status: input.status};
     });
   }
@@ -460,6 +465,9 @@ export class SocialEngine {
       const v36 = this.isLite(state) && isV36(state);
       let missing = [], also = [];
       if (!v36) { if (scene.place_parent || scene.light) this.needsV36(state, 'scene.place_parent, scene.light'); } else {
+        // Лежащий без сознания и погибший никуда не переходят: сменой сцены человека не унести из опасности и не перенести в больницу.
+        const stuck = lenient ? null : scene.present.find(p => state.characters[p.id].status !== 'alive' && state.bodies?.[p.id] && state.bodies[p.id].place_id !== (scene.place_id ?? null));
+        if (stuck) fail('CANNOT_MOVE', `${state.characters[stuck.id].name} ${FATE[state.characters[stuck.id].status]} в другом месте (${state.bodies[stuck.id].place_id ?? 'не описано'}) и сам(а) сюда не попадёт. Переноску раненых сервер не ведёт: сцену можно задать без него(неё) или подождать.`);
         const P = state.places?.[scene.place_id], parent = scene.place_parent;
         if (parent && !state.places?.[parent]) fail('UNKNOWN_PLACE', `Место ${parent} (place_parent) не описано.`);
         if (P && parent && (P.profile.parent ?? null) !== parent) fail('INVALID_INPUT', `Место ${P.id} уже описано и вложено не в ${parent}.`);
@@ -798,6 +806,17 @@ export class SocialEngine {
     for (const d of records) if (d.level === undefined) for (const npc of d.observers)
       mind.remember(npc, {kind: 'observation', claim: deedClaim(d), source: 'self', reliability: state.scene.present.find(p => p.id === npc)?.distance === 'far' ? 0.75 : 0.9,
         circumstances: `${npc === d.beneficiary ? 'испытал(а) на себе' : 'видел(а)'} в сцене «${state.scene.title || state.scene.id}»`});
+    // v3.6: телесный исход насилия — до повествования и без участия рассказчика (lite/peril.js).
+    if (v36) {
+      const observers = state.scene.present.filter(p => !p.concealed && !['unconscious', 'dead'].includes(state.characters[p.id]?.status)).map(p => p.id);
+      const perils = turnPerils({state, seed: this.store.seed(state.id), turnId, actorId: t.actor, acts: t.acts, reactions: consequences.reactions, observers});
+      if (perils) {
+        consequences.perils = perils;
+        const deltas = {};
+        witnessFate({state, mind, perils, observers, deltas});
+        consequences.relation_deltas.push(...Object.values(deltas));
+      }
+    }
     // v3.6, группа C: проявленный интерес замечают те, к кому он обращён, и очевидцы — отсюда ревность и слухи с источником.
     for (const {npcs, claim} of consequences.observed_hearts ?? []) for (const npc of npcs) if (state.characters[npc]?.kind === 'npc' && !actorPresence?.concealed)
       mind.remember(npc, {kind: 'observation', claim, source: 'self', reliability: 0.9, circumstances: `видел(а) в сцене «${state.scene.title || state.scene.id}»`});
@@ -855,7 +874,8 @@ export class SocialEngine {
       ...(t.absent?.length ? {absent: t.absent.map(x => state?.characters[x]?.name ?? x)} : {}),
       verbatim_speech: t.speech,
       rules: t.rules.map(r => ({id: r.id, version: r.version, category: r.category, text: r.text})),
-      ...(state && isV35(state) ? narrationDepth(c, state) : {})
+      ...(state && isV35(state) ? narrationDepth(c, state) : {}),
+      ...(c.perils && state ? {outcome: outcomeView(c.perils, id => state.characters[id]?.name ?? id)} : {})
     }};
   }
   t_review_interpretation(principal, input) {

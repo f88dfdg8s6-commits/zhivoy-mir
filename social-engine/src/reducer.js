@@ -26,6 +26,8 @@ export function reduce(state, {type, payload: p}) {
     }
     case 'character_status_set': {
       state.characters[p.character_id].status = p.status;
+      if (p.body) (state.bodies ??= {})[p.character_id] = p.body;
+      if (p.status === 'alive' && state.bodies) delete state.bodies[p.character_id]; // решение владельца: тело считается здоровым
       if (p.status === 'dead') {
         for (const i of state.intentions) if (i.npc === p.character_id && i.status === 'active') Object.assign(i, {status: 'abandoned', outcome: 'персонаж погиб'});
       }

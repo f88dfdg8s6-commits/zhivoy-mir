@@ -37,6 +37,7 @@ import {agendaPeriod} from './agenda.js';
 import {reduce} from '../reducer.js';
 import {Mind} from '../cognition/mind.js';
 import {sceneLife, sceneStep} from './scene.js';
+import {perilPeriod} from './peril.js';
 
 export const HOUR_MS = 3_600_000;
 export const toMs = hours => Math.round(hours * HOUR_MS);
@@ -105,6 +106,11 @@ export function advanceLite({state, hours, ms, seed, emit, wait = false}) {
     if (boundary > t) { emit('clock_advanced', {ms: boundary - t}); t = boundary; }
     const weight = round((boundary - Math.max(k * PERIOD_MS, state.life.accounted_from)) / PERIOD_MS, 6);
     const h = PERIOD_HOURS * weight, pseed = `${seed}:period:${k}`;
+    // v3.6: раненые и погибшие — раньше прочей жизни периода: найти их могут только те, кто там был.
+    if (isV36(state) && state.bodies) {
+      const mind = new Mind(state), {events, ...perils} = perilPeriod({state, seed, period: k, mind}) ?? {};
+      if (events) emit('peril_period', {period: k, perils: {origin: `peril:p${k}`, perils, social_events: events.map(e => ({tick: state.clock.tick_seq, ...e})), cognition: mind.patch()}});
+    }
     const tick = advanceTime({state, hours: h, seed: pseed});
     emit('social_tick', {period: k, consequences: tick});
     const life = lifePeriod({state, seed, period: k, weight});

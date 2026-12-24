@@ -3,6 +3,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {op, rev} from './helpers.mjs';
+import {FATE} from '../src/lite/peril.js';
 import {liteSetup} from './lite-helpers.mjs';
 import {act, home, play, rel, state, wait, world, yard} from './lite-v36-helpers.mjs';
 import {decide} from '../src/lite/hearts.js';
@@ -46,10 +47,15 @@ test('помощь не пришла: обещанное игроку NPC сам
   assert.ok(!o().status.startsWith('fulfilled'), o().status); assert.ok(['overdue', 'broken'].includes(o().status), o().status);
   assert.ok(!(state(ctx, u).deeds ?? []).some(d => d.actor === 'nina' && d.beneficiary === 'player'));
 });
-test('смерть игрока: мир живёт дальше, мёртвому не пишут, действовать он не может, рассказчик его не оживит', () => {
+test('смерть игрока: мир живёт дальше, знающие о ней мёртвому не пишут, действовать он не может, рассказчик его не оживит', () => {
   const ctx = liteSetup(), u = world(ctx, 'dead', {}); yard(ctx, u, ['nina', 'vera']);
   const status = (who, st) => who('set_character_status', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), character_id: 'player', status: st, reason: 'исход сцены'});
   status(ctx.owner, 'dead'); const n = state(ctx, u).social_log.length; wait(ctx, u, 24 * 30); const l = state(ctx, u).social_log.slice(n);
-  assert.ok(l.length > 100); assert.equal(l.filter(e => e.to === 'player').length, 0);
+  assert.ok(l.length > 100);
+  // О смерти узнают, увидев или услышав; кто не знает, может написать — и это не всеведение, а его отсутствие.
+  const s = state(ctx, u), knew = x => s.cognition.memories.find(m => m.npc === x && m.claim.subject === 'player' && m.claim.value === FATE.dead);
+  assert.ok(knew('nina') && knew('vera'), 'бывшие рядом не заметили');
+  for (const e of l.filter(q => q.to === 'player')) { const m = knew(e.from); assert.ok(!m || (e.period ?? Infinity) * 8 * 3_600_000 <= m.at_ms + 8 * 3_600_000 || m.at_ms === undefined, `${e.from} знает и всё равно пишет`); }
+  assert.ok(!l.some(e => e.to === 'player' && ['nina', 'vera'].includes(e.from) && e.period > l.find(q => q.kind === 'npc_found')?.period), 'очевидцы пишут мёртвому');
   assert.throws(() => play(ctx, u, [act('small_talk', 'nina', 'Привет')]), e => e.code === 'ACTOR_NOT_ALIVE'); assert.throws(() => status(ctx.narrator, 'alive'), e => e.code === 'FORBIDDEN');
 });

@@ -31,12 +31,11 @@ import {applyConsequences} from '../social/resolve.js';
 import {round, seededRandom} from '../util.js';
 import {absMs, isV36} from './rules.js';
 import {APPROACH_LABEL, CONTACT_STEP, OFFER_LABEL, offer, sceneApproach, sceneNpcWishes, sceneTalk, sceneWishes} from './courtship.js';
-import {GOOD_TALK} from './hearts.js';
 import {compatibility, knows} from './life.js';
 import {GOOD_WEIGHT, OUTCOME_K, appraiseGood, deedClaim, deedName} from './deeds.js';
 import {willingness} from './kindness.js';
 import {knownFeatures} from './appearance.js';
-import {TALK, applyTalks, talkCount, talkWeight, tallyTalk} from './talk.js';
+import {BAD_AT, GOOD_AT, TALK, WARM_AT, applyTalks, talkCount, talkMood, talkWeight, tallyTalk} from './talk.js';
 import {wouldTell} from './visibility.js';
 import {pointOf, whereabouts} from './whereabouts.js';
 import {hear, shareCandidates, shareChance, toldKey, toldSet} from './share.js';
@@ -67,7 +66,8 @@ export const sceneLife = state => state.scene_life ?? {scene_seq: state.clock.sc
 export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = false, mode, busy = new Set(), noPlayer = new Set(), mind = new Mind(state), cap = Infinity, prefix = 'scene'}) {
   const L = sceneLife(state);
   const C = state.characters;
-  const player = state.scene.present.find(p => C[p.id]?.kind === 'player')?.id ?? null;
+  // v3.6: к лежащему без сознания и к погибшему не обращаются, и сам он ничего не слышит.
+  const player = state.scene.present.find(p => C[p.id]?.kind === 'player' && (isAlive(C[p.id]) || !isV36(state)))?.id ?? null;
   const present = new Map(state.scene.present.map(p => [p.id, {...p}]));
   const entered = {...(state.scene_entered ?? {})};
   const cool = {...L.cool};
@@ -188,18 +188,18 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
     const rng = seededRandom(`${seed}:scene:${minuteOf(t)}:${x}:${y}:chat`), comp = compatibility(C[x], C[y]), mood = {};
     for (const [a, b] of [[x, y], [y, x]]) {
       const r = relation(state, a, b), T = C[a].personality.temperament;
-      mood[a] = comp * 0.5 + (T.warmth - 0.5) + (r.sympathy - r.resentment - r.dislike) / 100 + (rng() - 0.5) * (0.4 + 0.8 * T.volatility);
+      mood[a] = v36 ? talkMood({comp, T, r, roll: rng()}) : comp * 0.5 + (T.warmth - 0.5) + (r.sympathy - r.resentment - r.dislike) / 100 + (rng() - 0.5) * (0.4 + 0.8 * T.volatility);
       if (again) continue;
-      if (mood[a] <= 0.35 && mood[a] >= -0.25) continue;
+      if (mood[a] <= GOOD_AT && mood[a] >= BAD_AT) continue;
       const sign = mood[a] > 0 ? 1 : -1, w = talkWeight(talkCount(state, a, b, sign) + (talked[`${a}>${b}`]?.[sign > 0 ? 0 : 1] ?? 0));
       out.relation_deltas.push({npc: a, subject: b, delta: Object.fromEntries(Object.entries(sign > 0 ? TALK.GOOD : TALK.BAD).map(([d, v]) => [d, round(v * w)]))});
       tallyTalk(talked, a, b, sign);
     }
-    const low = Math.min(mood[x], mood[y]), quarrel = !again && low < -0.25 && [[x, y], [y, x]].some(([a, b]) => relation(state, a, b).irritation > 50) && [[x, y], [y, x]].some(([a, b]) => relation(state, a, b).sympathy < 40);
+    const low = Math.min(mood[x], mood[y]), quarrel = !again && low < (v36 ? BAD_AT : -0.25) && [[x, y], [y, x]].some(([a, b]) => relation(state, a, b).irritation > 50) && [[x, y], [y, x]].some(([a, b]) => relation(state, a, b).sympathy < 40);
     if (!again && !knows(state, C[x], C[y])) out.social_events.push({kind: 'npc_met', from: x, to: y, at_ms: t, where: 'scene', seen_by_player: true});
-    if (!again && low > GOOD_TALK) { const s = sceneTalk({state, seed, x, y, at_ms: t}); out.relation_deltas.push(...s.deltas); hearts.push(s.closeness); }
+    if (!again && low > WARM_AT) { const s = sceneTalk({state, seed, x, y, at_ms: t}); out.relation_deltas.push(...s.deltas); hearts.push(s.closeness); }
     out.social_events.push({kind: 'npc_chat', from: x, to: y, at_ms: t, where: 'scene', seen_by_player: true}, ...(quarrel ? [{kind: 'npc_quarrel', from: x, to: y, at_ms: t, where: 'scene', seen_by_player: true}] : []));
-    rec.label = quarrel ? `ссорится (${nameOf(y)})` : `разговаривает (${nameOf(y)})${low > 0.35 ? ', оба увлечены' : low < -0.25 ? ', разговор не клеится' : ''}`;
+    rec.label = quarrel ? `ссорится (${nameOf(y)})` : `разговаривает (${nameOf(y)})${low > GOOD_AT ? ', оба увлечены' : low < (v36 ? BAD_AT : -0.25) ? ', разговор не клеится' : ''}`;
     cool[y] = t + coolMs(C[y]);
   }
 

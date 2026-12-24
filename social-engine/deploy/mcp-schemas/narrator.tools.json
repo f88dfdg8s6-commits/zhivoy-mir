@@ -1999,6 +1999,13 @@
               },
               "authority": {
                 "type": "boolean"
+              },
+              "armed": {
+                "type": "string",
+                "enum": [
+                  "blade",
+                  "firearm"
+                ]
               }
             },
             "required": [
@@ -5888,6 +5895,13 @@
                 },
                 "authority": {
                   "type": "boolean"
+                },
+                "armed": {
+                  "type": "string",
+                  "enum": [
+                    "blade",
+                    "firearm"
+                  ]
                 }
               },
               "required": [

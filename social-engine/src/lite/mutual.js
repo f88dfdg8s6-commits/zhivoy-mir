@@ -11,6 +11,7 @@ import {propKey} from '../cognition/props.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
 import {GOOD_WEIGHT, OUTCOME_K, appraiseGood, deedClaim, deedIntentions, deedName, foundClaim} from './deeds.js';
 import {injuryClaim, notice} from './appearance.js';
+import {knowsFate} from './peril.js';
 import {accepts, effort, motiveOf, occasion, willingness} from './kindness.js';
 import {trace} from './trace.js';
 import {epochMs} from './time.js';
@@ -50,8 +51,8 @@ export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
     return rngOf(`reach:${key}`)() < clamp(drive, 0, 0.9) * W.together(from, to).share * weight;
   };
   const contact = (from, mode, extra = {}) => {
-    const pl = Object.values(C).find(c => c.kind === 'player' && isAlive(c));
-    if (!pl || blocked(from, pl.id) || state.intentions.some(i => i.status === 'active' && i.npc === from && i.kind === 'contact_player' && i.mode === mode)) return;
+    const pl = Object.values(C).find(c => c.kind === 'player');
+    if (!pl || !isAlive(pl) && knowsFate(state, from, pl.id) || blocked(from, pl.id) || state.intentions.some(i => i.status === 'active' && i.npc === from && i.kind === 'contact_player' && i.mode === mode)) return;
     const r = relation(state, from, pl.id);
     intentions.push({npc: from, kind: 'contact_player', about: pl.id, priority: 2, disclosure: 'message', mode, ...extra,
       basis: {sympathy: round(r.sympathy, 1), attraction: round(r.attraction, 1), trust: round(r.trust, 1), resentment: round(r.resentment, 1)}});

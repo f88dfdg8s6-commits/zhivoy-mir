@@ -15,6 +15,7 @@ import {absMs} from './rules.js';
 import {whereabouts} from './whereabouts.js';
 import {COMPANY, agrees, impression, invites} from './company.js';
 import {trace} from './trace.js';
+import {knowsFate} from './peril.js';
 import {GOOD_TALK, agreementOf, closed, cooling, decide, feelings, fidelity, flirtLabel, flirtOutcome, heartKey, lastRefusal, milestones, ownWish, partnerOf, pull, quality, seenCount} from './hearts.js';
 
 const PERIOD_MS = 8 * 3_600_000;
@@ -435,12 +436,12 @@ export function courtshipPeriod({state, seed, period, weight = 1, met = [], talk
       basis: {sympathy: round(r.sympathy, 1), attraction: round(r.attraction, 1), trust: round(r.trust, 1), resentment: round(r.resentment, 1)}};
   }
   const here = new Set(state.scene.present.map(p => p.id));
-  for (const pl of Object.values(C).filter(c => c.kind === 'player' && isAlive(c))) for (const x of Object.keys(C).filter(npcOk).sort()) {
-    if (here.has(x) && here.has(pl.id) || intentions.some(i => i.npc === x) || state.intentions.some(i => i.status === 'active' && i.npc === x && i.about === pl.id && ['contact_player', 'avoid'].includes(i.kind))) continue;
+  for (const pl of Object.values(C).filter(c => c.kind === 'player')) for (const x of Object.keys(C).filter(npcOk).sort()) {
+    if (!isAlive(pl) && knowsFate(state, x, pl.id) || here.has(x) && here.has(pl.id) || intentions.some(i => i.npc === x) || state.intentions.some(i => i.status === 'active' && i.npc === x && i.about === pl.id && ['contact_player', 'avoid'].includes(i.kind))) continue;
     // Оставленное без ответа приглашение не повторяется, пока между ними не случится что-то новое.
     const last = state.intentions.filter(i => i.npc === x && i.about === pl.id && CONTACT_STEP[i.mode]).at(-1);
     if (last && last.contact_status !== 'answered' && milestones(state, x, pl.id) <= (last.mark ?? 0) && !(state.closeness ?? []).some(c => c.from === pl.id && c.to === x && c.at_ms > (last.created_ms ?? 0))) continue;
-    const w = (ownWish({state, x, y: pl.id}) ?? []).filter(q => ['date', 'relationship'].includes(q.step)).find(q => rngOf(`wish:${x}:${pl.id}:${q.step}`)() < q.drive * weight * 0.5 * (C[x].personality.social.sociability + 0.5));
+    const w = (ownWish({state, x, y: pl.id, afar: true}) ?? []).filter(q => ['date', 'relationship'].includes(q.step)).find(q => rngOf(`wish:${x}:${pl.id}:${q.step}`)() < q.drive * weight * 0.5 * (C[x].personality.social.sociability + 0.5));
     if (!w) continue;
     const mode = w.step === 'date' ? 'date' : 'confess';
     intentions.push(contact(x, pl.id, mode));

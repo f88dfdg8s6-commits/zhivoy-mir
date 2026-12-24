@@ -18,6 +18,8 @@
 // провал цели; результат (outcome) NPC запоминает как собственное наблюдение лишь после достижения.
 import {whereabouts} from './whereabouts.js';
 import {appraiseTarget} from '../social/appraise.js';
+import {knowsFate} from './peril.js';
+import {NEUTRAL} from './talk.js';
 import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, relation} from '../social/state.js';
 import {Mind} from '../cognition/mind.js';
 import {sameFact} from '../cognition/props.js';
@@ -103,7 +105,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
     const npc = C[i.npc];
     if (!isAlive(npc) || !npc.personality) continue; // смерть NPC закрывает намерения сама (tick.js, reducer)
     const about = i.about ? C[i.about] : null;
-    if (i.about && about && !isAlive(about)) { close(i, 'abandoned', 'адресата больше нет', 'target_gone'); continue; }
+    if (i.about && about && !isAlive(about) && (!isV36(state) || knowsFate(state, i.npc, i.about))) { close(i, 'abandoned', 'адресата больше нет', 'target_gone'); continue; }
     const r = about ? cur(i.npc, i.about) : null;
     const anger = r ? r.resentment + r.irritation + 0.5 * r.dislike : 0;
     const mode = i.kind === 'contact_player' ? i.mode : null;
@@ -284,7 +286,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
       if (blocked(q.who, npc.id) || cur(q.who, npc.id).dislike >= 60) { fail(`${nameOf(q.who)} не хочет иметь дела`); return true; }
       if (C[q.who].kind === 'player' || !canMeet(npc.id, q.who)) return changed; // чувства игрока не моделируются; занятый недоступен
       const r = cur(q.who, npc.id);
-      const mood = (r.sympathy - r.dislike - r.resentment) / 100 + (C[q.who].personality.temperament.warmth - 0.5) + (rng() - 0.5) * 0.6;
+      const mood = (r.sympathy - (v36 ? NEUTRAL : 0) - r.dislike - r.resentment) / 100 + (C[q.who].personality.temperament.warmth - 0.5) + (rng() - 0.5) * 0.6;
       const dim = ['trust', 'sympathy', 'respect', 'cooperation'].includes(q.dim) ? q.dim : 'sympathy'; // влечение намеренно не «добывается»
       if (mood > -0.2) { change(q.who, npc.id, dim, 3); step('spends_time', 'warmer', {with: q.who}); }
       else { change(q.who, npc.id, 'irritation', 2); prog.attempts[key] = (prog.attempts[key] ?? 0) + 1; step('spends_time', 'cool', {with: q.who}); }

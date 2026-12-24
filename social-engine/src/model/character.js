@@ -89,7 +89,9 @@ export const characterSchema = obj({
   personality: personalitySchema,
   relations: map(relationVector, 200),
   private_notes: str(5000),
-  authority: bool
+  authority: bool,
+  // v3.6: оружие, которое при человеке. Задаёт владелец или создание вселенной; упомянутое в тексте оружием не становится.
+  armed: oneOf(['blade', 'firearm'])
 }, ['id', 'name', 'kind']);
 
 export function validateCharacter(input) {
@@ -106,6 +108,7 @@ export function validateCharacter(input) {
     id: input.id, name: input.name, kind: input.kind, status: input.status ?? 'alive',
     public_description: input.public_description ?? '', tags: input.tags ?? [], ...(input.gender ? {gender: input.gender} : {}),
     ...(input.age !== undefined ? {age: input.age} : {}), ...(input.adult !== undefined ? {adult: input.adult} : {}),
+    ...(input.armed ? {armed: input.armed} : {}),
     ...(input.appearance ? {appearance: {hidden: [], ...structuredClone(input.appearance)}} : {}),
     authority: input.authority ?? false,
     personality: input.personality ?? null, private_notes: input.private_notes ?? '',
@@ -125,7 +128,7 @@ export const adulthood = c => c?.age !== undefined ? (c.age >= ADULT ? 'adult' :
 /** Поля и виды поступков lite-3.6 в карточке: в прежних версиях правил их нет, и персонаж означал бы не то, что написано. */
 export function v36Fields(c) {
   const p = c?.personality;
-  const own = ['age', 'adult', 'appearance'].filter(k => c?.[k] !== undefined);
+  const own = ['age', 'adult', 'appearance', 'armed'].filter(k => c?.[k] !== undefined);
   const heart = HEART_DIMS.filter(d => Object.values(c?.relations ?? c?.initial_relations ?? {}).some(r => r[d] !== undefined));
   if (!p) return [...own, ...heart];
   const all = [...(p.values ?? []).flatMap(v => [...v.violated_by, ...v.upheld_by]), ...(p.boundaries ?? []).flatMap(b => b.acts), ...(p.fears ?? []).flatMap(x => x.triggers), ...(p.grudge?.permanent_on ?? [])];

@@ -136,7 +136,35 @@ export function guardNarration({narration, state, turn}) {
     }
   }
 
-  // Неуязвимость и гибель код рассудить не может: только обратить внимание.
+  // Смерть и потерю сознания устанавливает сервер (peril.js): рассказчик не назначает их сам и не отменяет установленных.
+  const now = c.perils?.statuses ?? {}, HAPPENED = {
+    dead: /(?:^|[^а-я])(?:умирает|умираешь|умер|умерла|погибает|погибаешь|погиб|погибла|мертва?|скончал(?:ся|ась)|испускает дух|убита?(?! горем))(?=$|[^а-я])/,
+    unconscious: /теря(?:ет|ешь|л|ла) сознание|(?:^|[^а-я])без сознания|лишается чувств|падает без чувств/};
+  const BACK = /(?:^|[^а-я])(?:оживает|ожила?|воскресает|воскресла?|приходит в себя|пришла? в себя|очнул(?:ся|ась)|приходишь в себя|встает на ноги|цел и невредим|цела и невредима|открывает глаза)(?=$|[^а-я])/;
+  const TOLD = {dead: /уми|умер|погиб|мертв|смерт|не дыш|бездыхан|скончал|уби[тл]|жизн/, unconscious: /сознани|чувств|обмяк|отключ|не шевел|темне|в себя|забыть/};
+  // О ком сказано: имя в именительном падеже рядом с глаголом. «Отец Веры умер», «Вера говорит, что брат погиб» — не о Вере.
+  const OTHER = /^(?:что|как|когда|пока|если|и?з-за|отец|мать|мам|пап|муж|жен|брат|сестр|дед|баб|сын|доч|друг|подруг|сосед|собак|кот|который)/;
+  const about = (t, x, R) => {
+    const m = R.exec(t); if (!m) return false;
+    const own = new Set([...normalizeText(x.name).split(/\s+/), ...(x.kind === 'player' ? ['ты', 'вы', 'игрок'] : [])]), words = z => z.split(/[^а-яa-z-]+/).filter(Boolean);
+    const before = words(t.slice(0, m.index + (/^[а-я]/.test(m[0]) ? 0 : 1))), after = words(t.slice(m.index + m[0].length)), k = before.findLastIndex(w => own.has(w));
+    return k >= 0 && before.length - k <= 6 && !before.slice(k + 1).some(w => OTHER.test(w)) && !(k > 0 && OTHER.test(before[k - 1])) || own.has(after[0]);
+  };
+  for (const l of all.filter(x => x.kind === 'prose')) for (const t of clauses(l.text)) {
+    if (MAYBE.test(t) || stance(t).has('hypothetical')) continue;
+    for (const x of Object.values(C)) {
+      const is = now[x.id] ?? x.status;
+      if (is !== 'dead' && about(t, x, HAPPENED.dead)) bad('death_unbacked', t, `${x.name}: смерти сервер не устанавливал. Рассказчик не решает, кому умереть.`);
+      else if (is === 'alive' && about(t, x, HAPPENED.unconscious) && !/сознани|чувств|отключ/.test(source)) bad('faint_unbacked', t, `${x.name}: потери сознания сервер не устанавливал.`);
+      if (is !== 'alive' && about(t, x, BACK)) bad('outcome_undone', t, `${x.name}: установленный исход не отменяется повествованием — ${is === 'dead' ? 'смерть окончательна' : 'в себя приходят, когда это записал сервер'}.`);
+    }
+  }
+  for (const [id, status] of Object.entries(now)) if (TOLD[status] && !all.some(l => l.kind === 'prose' && TOLD[status].test(normalizeText(l.text))))
+    bad('outcome_hidden', narration.slice(0, 80), `${C[id].name}: ${status === 'dead' ? 'погибает' : 'теряет сознание'} — это установил сервер, а в тексте этого нет.`);
+  for (const l of all.filter(x => x.kind === 'speech' && x.who)) for (const x of Object.values(C)) if (['dead', 'unconscious'].includes(x.status) && mentions(l.who, x.name)) bad('fallen_speaks', l.text, `${x.name} не может говорить: ${x.status === 'dead' ? 'погиб(ла)' : 'без сознания'}.`);
+  if (actor?.kind === 'player' && /(?:^|[^а-я])(?:бью|ударяю|стреляю|режу|пинаю|толкаю|луплю)(?=$|[^а-я])/.test(source) && !(turn.acts ?? []).some(a => ['strike', 'shove'].includes(a.kind)))
+    note('violence_unmarked', turn.player_text, 'Игрок пишет о насилии, а акта strike или shove в разборе нет: телесного исхода у этого хода не будет.');
+  // Неуязвимость код рассудить не может: только обратить внимание.
   for (const l of all.filter(x => x.kind === 'prose')) {
     const t = normalizeText(l.text);
     if (/чудом (?:не|спас|уцел|выжи|избеж|остал)|в последн(?:ий|юю) (?:момент|миг|секунду)[^.]*(?:спас|появл|подосп|помощ)|пул[яи][^.]*(?:мимо|не зад)|словно невидимая сила/.test(t))

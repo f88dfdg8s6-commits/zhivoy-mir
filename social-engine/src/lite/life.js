@@ -24,13 +24,14 @@ import {ACTS} from '../model/acts.js';
 import {Mind} from '../cognition/mind.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
 import {isV34, isV35, isV36} from './rules.js';
-import {GOOD_TALK, adults, partnerOf as pairOf} from './hearts.js';
+import {adults, partnerOf as pairOf, romantic} from './hearts.js';
 import {whereabouts} from './whereabouts.js';
-import {TALK, talkCount, talkWeight, tallyTalk} from './talk.js';
+import {BAD_AT, GOOD_AT, SOUR_AT, TALK, WARM_AT, shuns, talkCount, talkMood, talkWeight, tallyTalk} from './talk.js';
 import {WARN, hear, shareCandidates, shareChance, toldKey, toldSet, warnCandidate} from './share.js';
 import {propKey} from '../cognition/props.js';
+import {knowsFate} from './peril.js';
 import {trace} from './trace.js';
-import {aftermath, grievance, regrets, speaksUp} from './friction.js';
+import {aftermath, apart, grievance, regrets, speaksUp} from './friction.js';
 
 export const PERIOD_HOURS = 8;
 export const PERIOD_MS = PERIOD_HOURS * 3_600_000;
@@ -41,7 +42,7 @@ export const BEATS = 4;
 export const CONTACT_COOLDOWN_MS = 48 * 3_600_000;
 const COUPLE = {attraction: 60, sympathy: 55};
 const JEALOUS_AT = 0.5, EASED_AT = 0.35; // порог толкования «измена вероятна» и порог снятия ревности (гистерезис)
-const BLOCKING = ['no_contact', 'no_cooperation', 'relationship_ended'];
+const BLOCKING = ['no_contact', 'no_cooperation', 'relationship_ended'], SILENT = new Set(['no_contact', 'relationship_ended']);
 const PREDICATES = new Set(['romance', 'flirted']); // интерес (чувство) и поступок (флирт) — раздельные утверждения
 const FLIRT_WEIGHT = 0.6; // сведение о флирте — лишь частичное основание думать о романе
 const TRUST_ACTS = new Set(['help', 'defend', 'keep_promise', 'rescue', 'care']);
@@ -158,7 +159,8 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   const mind = new Mind(state, {tick, rng});
   mind.deltas = deltas; // последствия выводов Cognition Engine и жизни — в одном наборе изменений
   const npcs = Object.values(state.characters).filter(c => isNpc(c) && isAlive(c) && social(c)).sort((a, b) => a.id.localeCompare(b.id));
-  const players = Object.values(state.characters).filter(c => c.kind === 'player' && isAlive(c));
+  // v3.6: о гибели или беспамятстве игрока знает только тот, кто видел или кому сказали; остальные пишут ему, как прежде.
+  const players = Object.values(state.characters).filter(c => c.kind === 'player' && (isAlive(c) || isV36(state)));
   const here = new Set(state.scene.present.map(p => p.id));
   const push = e => events.push({tick, period, ...e});
   const allEvents = () => state.social_log.concat(events);
@@ -182,6 +184,8 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   // v3.6: где каждый был в этом периоде; встреча возможна там и тогда, где и когда двое могли быть вместе.
   const from = Math.max(period * PERIOD_MS, L.accounted_from ?? 0), W = v36 ? whereabouts(state, period * PERIOD_MS, endMs) : null;
   const avoiding = (a, b) => state.intentions.some(i => i.status === 'active' && i.kind === 'avoid' && ((i.npc === a && i.about === b) || (i.npc === b && i.about === a)));
+  // v3.6: поссорившиеся несколько дней держатся порознь, пока не помирятся: иначе одни и те же двое бранятся каждый день.
+  const sulking = (a, b) => apart(state.social_log, a, b, period) || apart(events, a, b, period);
   const told = v34 ? toldSet(state.social_log) : null;
   const reflections = new Map();
   const reflect = (x, y, dim, v, why) => {
@@ -282,8 +286,10 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       const T = Math.max(beatFrom, from) < beatTo ? W.together(a.id, b.id, Math.max(beatFrom, from), beatTo) : {share: 0, same: 0};
       place = T.place_id ?? null; when = [T.from, T.to];
       // Незнакомые из одного круга сходятся только там, где бывают оба: в гости к незнакомому не идут.
-      meet = clamp(meet / Math.max(weight, 1e-6), 0, 0.95) / BEATS * (acquainted ? T.share : T.same) * (beatTo - Math.max(beatFrom, from)) / (beatTo - beatFrom) * (avoiding(a.id, b.id) ? 0.2 : 1);
+      meet = clamp(meet / Math.max(weight, 1e-6), 0, 0.95) / BEATS * (acquainted && ![[a, b], [b, a]].some(([x, y]) => shuns(cur(x.id, y.id))) ? T.share : T.same) * (beatTo - Math.max(beatFrom, from)) / (beatTo - beatFrom) * (avoiding(a.id, b.id) || sulking(a.id, b.id) ? 0.2 : 1);
     } else if (v34) meet = clamp(meet, 0, 0.95) / BEATS * freeOf(a.id) * freeOf(b.id) * (avoiding(a.id, b.id) ? 0.2 : 1);
+    // v3.6: прекратившие общение и столкнувшись не заговаривают; помириться можно, но это отдельный шаг (agenda.js).
+    if (v36 && [[a, b], [b, a]].some(([x, y]) => activeDecisions(state, x.id, y.id).concat(decisions.filter(d => d.npc === x.id && d.subject === y.id)).some(d => SILENT.has(d.kind)))) continue;
     const where = place ? {place_id: place} : {};
     // v3.6: очевидец — только тот, кто физически был там же и тогда же (whereabouts.couldSee) и сам не ушёл в это время в гости.
     const around = (o, x) => (v36 ? W.couldSee(o.id, place, ...when, [a.id, b.id]) > 0 && !meetings.some(m => m.beat === beat && m.place_id !== place && m.pair.split('|').includes(o.id))
@@ -300,10 +306,10 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     const ab0 = cur(a.id, b.id), ba0 = cur(b.id, a.id);
     for (const [x, y] of [[a, b], [b, a]]) {
       const r = cur(x.id, y.id), T = x.personality.temperament;
-      const mood = comp * 0.5 + (T.warmth - 0.5) + (r.sympathy - r.resentment - r.dislike) / 100 + (rng() - 0.5) * (0.4 + 0.8 * T.volatility);
+      const mood = v36 ? talkMood({comp, T, r, roll: rng()}) : comp * 0.5 + (T.warmth - 0.5) + (r.sympathy - r.resentment - r.dislike) / 100 + (rng() - 0.5) * (0.4 + 0.8 * T.volatility);
       moods[x.id] = mood;
       // v3.6: повтор обычного разговора весит всё меньше (talk.js); личная обида за резкость остаётся прежней.
-      if (v36 && (mood > 0.35 || mood < -0.25)) {
+      if (v36 && (mood > GOOD_AT || mood < BAD_AT)) {
         const sign = mood > 0 ? 1 : -1, w = talkWeight(talkCount(state, x.id, y.id, sign) + (talked[`${x.id}>${y.id}`]?.[sign > 0 ? 0 : 1] ?? 0));
         for (const [dim, v] of Object.entries(sign > 0 ? TALK.GOOD : TALK.BAD)) change(x.id, y.id, dim, round(v * w));
         if (sign < 0 && T.volatility > 0.6 && x.personality.conflict_tolerance < 0.4) change(x.id, y.id, 'resentment', round(3 * w));
@@ -321,7 +327,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     const ab = cur(a.id, b.id), ba = cur(b.id, a.id);
     // v3.4: ссора — только если в этой встрече кто-то и правда был не в духе; сближение — событие перехода порога, а не метка каждой встречи.
     const kind = v34
-      ? ((ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) && Math.min(moods[a.id], moods[b.id]) < -0.25 ? 'npc_quarrel'
+      ? ((ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) && Math.min(moods[a.id], moods[b.id]) < (v36 ? BAD_AT : -0.25) ? 'npc_quarrel'
         : ab0.sympathy + ba0.sympathy <= 120 && ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null)
       : (ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) ? 'npc_quarrel' : ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null;
     if (kind && !allEvents().some(e => e.kind === kind && e.from === a.id && e.to === b.id && Math.floor(e.period / DAY_PERIODS) === day)) push({kind, from: a.id, to: b.id, ...where});
@@ -329,7 +335,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     if (v36 && kind !== 'npc_quarrel') {
       const roll = seededRandom(`${seed}:tiff:${period}:${beat}:${pairKey(a.id, b.id)}`), sides = roll() < 0.5 ? [[a, b], [b, a]] : [[b, a], [a, b]];
       for (const [x, y] of sides) {
-        const g = grievance({state, events, x: x.id, y: y.id, at_ms: (period + 1) * PERIOD_MS, sour: moods[x.id] < -0.25}), u = roll();
+        const g = grievance({state, events, x: x.id, y: y.id, at_ms: (period + 1) * PERIOD_MS, sour: moods[x.id] < SOUR_AT}), u = roll();
         if (!g) continue;
         trace(`tiff:ground:${g.over}`);
         if (u >= speaksUp(x, cur(x.id, y.id), g.over)) { trace('tiff:silent'); continue; }
@@ -343,7 +349,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     }
 
     // v3.6: разговор, который удался обоим, — событие; чувства к нему у каждого свои (courtship.js).
-    if (v36 && Math.min(moods[a.id], moods[b.id]) > GOOD_TALK) talks.push(pairKey(a.id, b.id));
+    if (v36 && Math.min(moods[a.id], moods[b.id]) > WARM_AT) talks.push(pairKey(a.id, b.id));
     for (const [x, y] of [[a, b], [b, a]]) {
       const xy = cur(x.id, y.id), partner = partnerOf(x.id);
       // Флирт — поступок x по его собственному влечению; в паре его сдерживает собственная привязанность к партнёру.
@@ -361,7 +367,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
         }
       }
       // Ошибочное толкование: тёплый, но не романтический разговор подозрительный свидетель может принять за флирт.
-      if ((!v36 || adults(x, y)) && moods[x.id] > 0.35 && moods[y.id] > 0.35 && partnerOf(x.id) !== y.id && (interested(x, y) || interested(y, x))) {
+      if ((!v36 || adults(x, y)) && moods[x.id] > 0.35 && moods[y.id] > 0.35 && partnerOf(x.id) !== y.id && (v36 ? romantic(x, y) || romantic(y, x) : interested(x, y) || interested(y, x))) {
         for (const o of npcs) {
           if (o === x || o === y || !(o.personality.cognition?.suspicion >= 0.6) || !around(o, x)) continue;
           if (rng() < 0.04 * social(o).sociability * o.personality.cognition.suspicion)
@@ -390,8 +396,10 @@ export function lifePeriod({state, seed, period, weight = 1}) {
           const z = third.length ? third[Math.floor(rng() * third.length)] : null;
           if (z) {
             const xz = cur(x.id, z);
+            // v3.6: то же мнение о том же человеке от того же рассказчика — не новость: второй раз оно ничего не меняет.
+            const said = v36 ? allEvents().findLast(e => e.kind === 'npc_opinion' && e.from === x.id && e.to === y.id && e.about === z)?.tone : null;
             const v = clamp((xz.sympathy + xz.trust / 2 - xz.dislike - xz.resentment) / 100, -1, 1);
-            if (Math.abs(v) >= 0.2) {
+            if (Math.abs(v) >= 0.2 && said !== (v > 0 ? 'good' : 'bad')) {
               const w = cur(y.id, x.id).trust / 100 * (0.5 + (y.personality.cognition?.credulity ?? 0.5));
               if (v > 0) change(y.id, z, 'sympathy', round(3 * v * w, 2)); else change(y.id, z, 'dislike', round(-3 * v * w, 2));
               change(y.id, z, 'trust', round(2 * v * w, 2));
@@ -560,6 +568,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
 
   // ---------- Обращения к игроку: по собственным чувствам и сведениям NPC; шанс — за период, не за вызов ----------
   for (const npc of npcs) for (const pl of players) {
+    if (!isAlive(pl) && (here.has(npc.id) && here.has(pl.id) || knowsFate(state, npc.id, pl.id))) continue;
     const isTogether = here.has(npc.id) && here.has(pl.id);
     const known = hasRelation(npc, pl.id);
     if (!known && !isTogether) continue;

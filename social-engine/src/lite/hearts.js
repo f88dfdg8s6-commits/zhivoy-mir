@@ -16,6 +16,7 @@ import {activeDecisions, isAlive, relation} from '../social/state.js';
 import {clamp, round, seededRandom} from '../util.js';
 import {absMs} from './rules.js';
 import {compatibility, honestyOf} from './life.js';
+import {FATE, knowsFate} from './peril.js';
 
 const DAY_MS = 86_400_000;
 const BLOCKING = new Set(['no_contact', 'relationship_ended', 'conversation_ended']);
@@ -29,12 +30,18 @@ export const feelings = (state, a, b) => ({...Object.fromEntries(HEART_DIMS.map(
 export const kin = (a, b) => [[a, b], [b, a]].some(([x, y]) => (x?.personality?.attachments ?? []).some(t => t.to === y?.id && KIN.test(t.kind) && !FORMER.test(t.kind)));
 export const adults = (a, b) => adulthood(a) === 'adult' && adulthood(b) === 'adult';
 /** Возможны ли романтический интерес и физическое влечение x к y вообще: заявленные предпочтения, взрослость, не родня. */
-export const romantic = (x, y) => adults(x, y) && !kin(x, y) && !!y.gender && !!social(x) && social(x).romance_openness > 0 && social(x).interested_in.includes(y.gender);
-export const physical = (x, y) => adults(x, y) && !kin(x, y) && !!y.gender && (social(x)?.attracted_to ?? []).includes(y.gender) && (social(x).desire ?? 0) > 0;
+/** Пол и предпочтения пишут словами, и «ж», «женский», female — одно и то же: иначе разнобой в карточках молча отменяет чувства. */
+const GENDER = {'ж': 'ж', 'жен': 'ж', 'женский': 'ж', 'женщина': 'ж', 'женщины': 'ж', f: 'ж', female: 'ж', woman: 'ж', 'м': 'м', 'муж': 'м', 'мужской': 'м', 'мужчина': 'м', 'мужчины': 'м', m: 'м', male: 'м', man: 'м'};
+const genderOf = g => { const k = g.trim().toLowerCase().replace(/\.$/, ''); return GENDER[k] ?? k; };
+export const likesGender = (list, g) => (list ?? []).some(x => genderOf(x) === genderOf(g));
+export const romantic = (x, y) => adults(x, y) && !kin(x, y) && !!y.gender && !!social(x) && social(x).romance_openness > 0 && likesGender(social(x).interested_in, y.gender);
+export const physical = (x, y) => adults(x, y) && !kin(x, y) && !!y.gender && likesGender(social(x)?.attracted_to, y.gender) && (social(x).desire ?? 0) > 0;
 
 /** Действующая пара: возникшая в игре или заданная карточкой (жена, муж…). */
+/** Смерть размыкает пару для того, кто о ней знает; кто не знает — ждёт и остаётся верен. */
+const widowed = (state, id, z) => state.characters[z]?.status === 'dead' && (!state.characters[id]?.personality || knowsFate(state, id, z, FATE.dead));
 export function partnerOf(state, id) {
-  const b = (state.bonds ?? []).find(x => x.kind === 'couple' && x.status === 'active' && [x.a, x.b].includes(id));
+  const b = (state.bonds ?? []).find(x => x.kind === 'couple' && x.status === 'active' && [x.a, x.b].includes(id) && !widowed(state, id, x.a === id ? x.b : x.a));
   if (b) return {id: b.a === id ? b.b : b.a, agreement: b.agreement ?? 'unspoken', bond: b};
   const ended = z => (state.bonds ?? []).some(x => x.kind === 'couple' && x.status === 'ended' && [x.a, x.b].includes(id) && [x.a, x.b].includes(z));
   const declared = (x, y) => (state.characters[x]?.personality?.attachments ?? []).find(t => t.to === y && SPOUSE.test(t.kind) && !FORMER.test(t.kind));
@@ -63,10 +70,16 @@ export const PULL = Object.freeze({
   date: {romance: 14, attachment: 10, attraction: 8, love: 8}, embrace: {attachment: 8, romance: 5, love: 4, attraction: 3},
   kiss: {romance: 10, attraction: 10, attachment: 5, love: 5}, intimacy: {attraction: 8, attachment: 8, romance: 6, love: 6}, couple: {attachment: 12, romance: 8, love: 12}
 });
-/** Встреча прошла по-настоящему хорошо для обоих: порог настроения разговора. */
+/** Порог качества разговора с игроком (quality ниже): прошёл по-настоящему хорошо. Между NPC разговор считает talk.js. */
 export const GOOD_TALK = 0.5;
 /** Слова, подарки и чужая инициатива — одностороннее: повтор сходится. Пережитое вдвоём по согласию — медленнее. */
-const SHARED = new Set(['outing', 'date', 'embrace', 'kiss', 'intimacy']);
+const SHARED = new Set(['outing']);
+/**
+ * Шаги, на которые каждый раз согласны оба. Их вклад убывает не от счёта, а от силы самого чувства: оно приближается к пределу,
+ * заданному откликом этого человека (100 × respond), и не выше. Прежде и здесь было 1/(1+n): после семидесяти свиданий за год чувство
+ * застревало на 36 при нужных 45 — порог пары оставался недостижим почти для всех.
+ */
+const AGREED = new Set(['date', 'embrace', 'kiss', 'intimacy']);
 /** Независимые события: только они дают новый контекст после отказа (не слова, не подарки, не время). */
 const MILESTONES = ['bonding', 'cared', 'date', 'embrace', 'kiss', 'intimacy', 'couple'];
 export const heartKey = (a, b) => `${a}>${b}`;
@@ -83,7 +96,9 @@ export function respond({state, seed, x, y, dim}) {
   if (dim === 'attraction' && !physical(a, b)) return 0;
   const taste = b.personality && a.personality ? compatibility(a, b) : 0;
   const lean = clamp((seededRandom(`${seed}:heart:${x}>${y}:${dim}`)() + 0.15 * taste - 0.33) / 0.67, 0, 1);
-  const own = dim === 'romance' || dim === 'love' ? 0.4 + 0.6 * social(a).romance_openness : dim === 'attraction' ? 0.4 + 0.6 * social(a).desire : 0.5 + 0.5 * (a.personality?.temperament.warmth ?? 0);
+  // Открытость и желание решают, скоро ли человек шагнёт навстречу и согласится (ownWish, decide), — но не то, способен ли он чувствовать.
+  // Прежде они входили и сюда (0,4 + 0,6 × открытость): одно свойство считалось четырежды, и сдержанный не мог полюбить никого и никогда.
+  const own = dim === 'attachment' ? 0.5 + 0.5 * (a.personality?.temperament.warmth ?? 0) : 1;
   return round(lean * own, 4);
 }
 /** Изменение чувств x к y от события. quality −1..1: неудачное событие охлаждает, а не «меньше радует». */
@@ -91,7 +106,8 @@ export function pull({state, seed, x, y, kind, quality = 1}) {
   const n = seenCount(state, x, y, kind), novelty = SHARED.has(kind) ? 1 / (1 + n) : 1 / (1 + n) ** 2;
   const f = feelings(state, x, y), out = {};
   for (const [dim, base] of Object.entries(PULL[kind])) {
-    const v = quality >= 0 ? base * quality * novelty * respond({state, seed, x, y, dim}) : f[dim] > 0 ? base * quality * (dim === 'love' || dim === 'attachment' ? 0.3 : 0.6) : 0;
+    const R = respond({state, seed, x, y, dim}), room = !AGREED.has(kind) ? novelty : R > 0 ? clamp(1 - f[dim] / (100 * R), 0, 1) : 0;
+    const v = quality >= 0 ? base * quality * room * R : f[dim] > 0 ? base * quality * (dim === 'love' || dim === 'attachment' ? 0.3 : 0.6) : 0;
     if (round(v)) out[dim] = round(v);
   }
   return out;
@@ -210,9 +226,11 @@ function coldFlirts(state, x, y) {
  * уже произошло у x на глазах (шаги и ответы y). Чувства y не читаются; для игрока правила и числа те же. Доверие и близость
  * в пространстве поводом не являются.
  */
-export function ownWish({state, x, y, alone = true}) {
+export function ownWish({state, x, y, alone = true, afar = false}) {
   const a = state.characters[x], b = state.characters[y], S = social(a);
-  if (!S || closed(a, b) || kin(a, b) || finalRefusal(state, y, x) || finalRefusal(state, x, y)) return null;
+  // afar — y не рядом: о том, что с ним случилось, x может и не знать.
+  const shut = closed(a, b), unaware = afar && shut === 'unable' && isAlive(a) && !knowsFate(state, x, y);
+  if (!S || shut && !unaware || kin(a, b) || finalRefusal(state, y, x) || finalRefusal(state, x, y)) return null;
   if ([[x, y], [y, x]].some(([p, q]) => activeDecisions(state, p, q).some(d => BLOCKING.has(d.kind)))) return null;
   const log = between(state, x, y);
   if (log.some(c => c.status === 'proposed' || (c.status === 'accepted' && c.step === 'date'))) return null; // ждёт ответа или назначенного

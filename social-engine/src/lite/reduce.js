@@ -47,6 +47,7 @@ export function reduceLite(state, type, p) {
     case 'mutual_period': applyConsequences(state, p.mutual); return true;
     // v3.6, группа C: чувства и шаги между людьми; установленный в игре возраст; подтверждённый шаг.
     case 'courtship_period': applyConsequences(state, p.court); return true;
+    case 'peril_period': applyConsequences(state, p.perils); return true;
     case 'closeness_confirmed': applyConsequences(state, p.consequences); return true;
     case 'age_established': state.characters[p.character_id].age = p.age; return true;
     case 'obligations_updated': applyConsequences(state, {relation_deltas: p.deltas, obligations: {updates: p.updates}}); return true;

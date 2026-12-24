@@ -92,7 +92,9 @@ test('36-C03 чувства независимы: отклик по каждом
   for (const [i, j] of [[3, 1], [1, 2], [2, 0], [0, 3]]) assert.ok([...combos].some(c => c[i] === '1' && c[j] === '0'), `нет сочетания ${i} без ${j}`);
   // Изменение одного показателя не меняет остальных: прибавка события не зависит от их нынешних величин.
   const high = edit(st, s => { s.relations.vera = {stas: {...rel0(s, 'vera', 'stas'), trust: 100, sympathy: 100, attachment: 100}}; });
-  assert.deepEqual(pull({state: high, seed: 'q', x: 'vera', y: 'stas', kind: 'date'}), pull({state: st, seed: 'q', x: 'vera', y: 'stas', kind: 'date'}));
+  // Само это чувство ближе к своему пределу растёт медленнее; остальные этого не замечают.
+  const {attachment: near = 0, ...othersHigh} = pull({state: high, seed: 'q', x: 'vera', y: 'stas', kind: 'date'}), {attachment: far, ...others} = pull({state: st, seed: 'q', x: 'vera', y: 'stas', kind: 'date'});
+  assert.deepEqual(othersHigh, others); assert.ok(Object.keys(others).length >= 2 && near < far);
   const ctx = liteSetup(), u = world(ctx, 'both', {keep: ['alla'], patch: PAIR()}); alone(ctx, u);
   play(ctx, u, [act('betray', 'alla', 'Это я тебя выдал')]);
   const r = rel(ctx, u, 'alla');

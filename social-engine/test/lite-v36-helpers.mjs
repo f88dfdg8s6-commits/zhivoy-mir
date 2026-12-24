@@ -44,7 +44,9 @@ export function play(ctx, u, acts, {text, seconds = 5, facts = [], actor = 'play
   const turn_id = `t${++n}`;
   const player_text = text ?? [...acts.map(a => a.quote), ...acts.map(a => a.circumstances?.quote).filter(Boolean), ...facts.map(f => f.quote), extraText].filter(Boolean).join('. ');
   const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id, actor_id: actor, duration_seconds: seconds, player_text, acts, ...(facts.length ? {facts} : {})});
-  const nar = liteNarration(ctx, u, res, {extra: lines});
+  // Исход, установленный сервером, рассказчик обязан изобразить.
+  const fate = (res.narration_requirements.outcome?.list ?? []).filter(x => x.result !== 'hurt').map(x => `*${x.who} ${x.result === 'dead' ? 'погибает' : 'теряет сознание'}.*`);
+  const nar = liteNarration(ctx, u, res, {extra: [...lines, ...fate]});
   const out = ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id, ...nar, commit: true});
   if (!out.committed) throw new Error('ход не сохранён: ' + JSON.stringify(out.violations));
   return {turn_id, res, out};

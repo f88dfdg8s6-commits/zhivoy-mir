@@ -53,3 +53,14 @@ export function aftermath(npc, began) {
 }
 /** Захочет ли npc помириться: тёплый и всё ещё неравнодушный; сильная обида мешает. */
 export const regrets = (npc, r) => (r.sympathy < 45 || r.resentment >= 50 ? 0 : round(0.2 + 0.6 * npc.personality.temperament.warmth, 4));
+/** Поссорились не больше трёх дней назад и ещё не помирились: смотрим журнал с конца. */
+export function apart(log, a, b, period) {
+  for (let i = log.length - 1; i >= 0; i--) {
+    const e = log[i];
+    if (e.period !== undefined && (period - e.period) * PERIOD_MS >= FRICTION.FRESH_MS) return false;
+    if (![e.from, e.to].includes(a) || ![e.from, e.to].includes(b)) continue;
+    if (e.kind === 'npc_apologized') return false;
+    if (e.kind === 'npc_quarrel') return true;
+  }
+  return false;
+}

@@ -206,7 +206,7 @@ test('изоляция: недоступный NPC факт не меняет н
   assert.deepEqual(run('ограбил кассу'), run('купил хлеб'));
 });
 test('происхождение: у каждого воспоминания есть источник, а пять пересказов одной лжи — одно основание', async () => {
-  const ctx = liteSetup(), u = town(ctx, 'prov'); home(ctx, u); wait(ctx, u, 24 * 20);
+  const ctx = liteSetup(), u = town(ctx, 'prov'); home(ctx, u); wait(ctx, u, 24 * 40);
   const s = state(ctx, u); assert.ok(s.cognition.memories.length > 10);
   for (const m of s.cognition.memories) { assert.ok(m.source, m.id); assert.equal(m.kind === 'statement', m.source !== 'self', `${m.id}: ${m.kind} от ${m.source}`); assert.ok(m.circumstances, m.id); }
   const {Mind} = await import('../src/cognition/mind.js'), claim = {subject: 'gleb', predicate: 'did', value: 'кража', severity: 3};

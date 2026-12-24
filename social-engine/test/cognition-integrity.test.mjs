@@ -220,6 +220,7 @@ test('9. контролёр проверяет актуальные facts (шл�
   assert.equal(out.published, true);
   assert.equal(reviews.length, 2);
   assert.equal(reviews[0].facts[0].mode, 'said');
+  assert.equal(reviews[1].facts.length, 1, 'исправленные факты дошли до контролёра');
   assert.equal(reviews[1].facts[0].mode, 'covert', 'на повторной проверке контролёр видел исправленные факты');
   noTrace(ctx, u, before);
   // Утверждение, выданное для устаревшей интерпретации, не принимается.

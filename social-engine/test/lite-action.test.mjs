@@ -119,6 +119,7 @@ test('v3.2 уход: ушедший не в сцене, не отвечает и
   const r = scene(ctx, 'va-4', {...S, id: 's-park-2'});
   assert.deepEqual(r.returned, [{npc: 'g', reason: 'появляется в новой сцене', via: 'scene_change'}]);
   const dep = ctx.narrator('get_turn_context', {universe_id: 'va-4'}).departures.find(d => d.npc === 'g');
+  assert.ok(dep, 'уход помнится и в следующей сцене');
   assert.equal(dep.because_of, 'player');
   assert.equal(dep.status, 'returned');
   const after = ctx.owner('get_character', {universe_id: 'va-4', character_id: 'g'});

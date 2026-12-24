@@ -187,7 +187,7 @@ export const MUTANTS = [
   ["Lite: отчёт об ожидании раскрывает рассказчику скрытую жизнь NPC", "src/engine.js", "    if (!CAPS[principal.role].includes('read.hidden')) return {...base, note: 'NPC жили своей жизнью; подробности скрыты до появления игрового основания.',\n      incoming_contacts", "    if (false) return {...base, note: 'NPC жили своей жизнью; подробности скрыты до появления игрового основания.',\n      incoming_contacts"],
   ["v3.5: описанное место перезаписывается повторным описанием", "src/lite/places.js", "if (existing) fail('PLACE_EXISTS'", "if (false) fail('PLACE_EXISTS'"],
   ["v3.5: похожее место создаётся без подтверждения", "src/lite/places.js", "if (similar.length && !input.confirm_new)", "if (false)"],
-  ["v3.5: место меняется по несохранённому ходу", "src/lite/places.js", "if (t.status !== 'committed') fail(", "if (false) fail("],
+  ["v3.5: место меняется по несохранённому ходу", "src/lite/places.js", "if (t.status !== 'committed') fail('INVALID_STATE', 'Изменение места фиксирует только то, что установлено сохранённым ходом.');\n      const hay = normalizeText(`${t.player_text}\\n${t.final.narration}`);", "const hay = normalizeText(`${t.player_text}\\n${t.final?.narration ?? ''}`);"],
   ["v3.5: место меняется без цитаты хода", "src/lite/places.js", "if (!hay.includes(normalizeText(input.quote))) fail(", "if (false) fail("],
   ["v3.5: критическое событие без последствий", "src/lite/ambience.js", "if (h.tier === 'critical' && !(h.effects ?? []).length) out.push(", "if (false) out.push("],
   ["v3.5: обращение к кому-то у заметного и критического (статья 28)", "src/lite/ambience.js", "if (h.addresses_someone && h.tier !== 'ambient') out.push(", "if (false) out.push("],
@@ -271,7 +271,7 @@ export const MUTANTS = [
   ["Р12: нет списка персонажей в брифе", "src/lite/tools.js", "      ...(isV35(s) ? {cast:", "      ...(false ? {cast:"],
   ["v3.6 A1: старые правила принимают новые поля", "src/engine.js", "if (used.length) this.needsV36(state, used[0]); return [];", "return [];"],
   ["v3.6 A1: слова «я тебя спас» подтверждают результат", "src/lite/deeds.js", "if (a.kind !== 'defend' && speech.some(", "if (false && speech.some("],
-  ["v3.6 A1: «пытаюсь» считается результатом", "src/lite/deeds.js", "  if (TRYING.test(q)) return 'цитата", "  if (false) return 'цитата"],
+  ["v3.6 A1: «пытаюсь» считается результатом", "src/lite/deeds.js", "  if (why) return `${why}: outcome", "  if (false) return `${why}: outcome", {"target": "36-04"}],
   ["v3.6 A1: исход по умолчанию — успех", "src/lite/deeds.js", "a.outcome ?? 'attempted'", "a.outcome ?? 'succeeded'"],
   ["v3.6 A1: обстоятельство без подтверждения текстом", "src/engine.js", "if (!source.includes(normalizeText(a.circumstances.quote)))", "if (false)"],
   ["v3.6 A1: попытка ценится как результат", "src/lite/deeds.js", "partial: 0.7, attempted: 0.4,", "partial: 0.7, attempted: 1,"],
@@ -492,5 +492,10 @@ export const MUTANTS = [
   ["v3.6 D1: двадцатое обещание подряд ценится как первое", "src/lite/obligations.js", "* part * kept(state, o, absMs(state)) *", "* part *"],
   ["v3.6 D3: возвращение видно и незамеченное", "src/lite/obligations.js", "const noticed = (who, by) => here.has(who) && here.has(by) && !at.get(who).concealed &&", "const noticed = (who, by) => here.has(who) && here.has(by) &&", {"target": "D3"}],
   ["v3.6 X: рассказчик видит, что домысел ложен", "src/lite/stance.js", "  'accurate']);", "  ]);", {"target": "36-P"}],
-  ["v3.6 X: ложное убеждение названо ложным", "src/lite/stance.js", "k === 'kind' && KINDS[v] ? KINDS[v] : narratorSafe(v, k)", "narratorSafe(v, k)", {"target": "36-P"}]
+  ["v3.6 X: ложное убеждение названо ложным", "src/lite/stance.js", "k === 'kind' && KINDS[v] ? KINDS[v] : narratorSafe(v, k)", "narratorSafe(v, k)", {"target": "36-P"}],
+  // Аудит §24, §26: журнал, сохранения и правка испорченной истории.
+  ['v3.6 X: запись истории правится на месте — пересчёт расходится с миром', 'src/lite/reduce.js', "list[at] = {...h, acts: [...h.acts, p.settled.kind], ...(rest.length ? {attempted: rest} : {})};", "Object.assign(list[at], {acts: [...h.acts, p.settled.kind]}); delete list[at].attempted;", {target: 'HTTP MCP: скрытая помощь'}],
+  ['v3.6 X: любое расхождение с журналом выдаётся за старый формат', 'src/lite/integrity.js', 'paths.every(p => LATER.some(r => r.test(p)))', 'true', {target: 'расхождение с журналом'}],
+  ['v3.6 X: правка истории оставляет выдуманного очевидца', 'src/lite/integrity.js', "claim: {...claim, subject: '?'}", 'claim', {target: 'испорченная история: правка только на копии'}],
+  ['v3.6 X: правка пишется поверх сохранения', 'tools/repair-save.mjs', 'resolve(out) === resolve(db) || existsSync(out)', 'false', {target: 'испорченная история: правка только на копии'}]
 ];

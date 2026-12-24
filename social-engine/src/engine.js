@@ -24,7 +24,7 @@ const intentionView = ({basis, topic, ...i}) => i;
 const isPrivate = (privateText, x) => { const n = normalizeText(x); return n.length > 0 && privateText.some(p => normalizeText(p).includes(n)); };
 import {DEED_NOUNS, GOOD_DEEDS, deedClaim, linkClaim, outcomeProblem} from './lite/deeds.js';
 import {guardNarration} from './lite/guard.js';
-import {examine} from './lite/integrity.js';
+import {examine, replayDifference} from './lite/integrity.js';
 import {OBLIGATION_KINDS, commitmentProblems, obligationStep, validateObligationActs} from './lite/obligations.js';
 import {deliverTo} from './lite/mutual.js';
 import {closenessProblems, closenessView, validateCloseness} from './lite/courtship.js';
@@ -662,8 +662,14 @@ export class SocialEngine {
     // v3.6: смысловые противоречия истории — отдельно от целостности журнала: старое сохранение остаётся рабочим и не переписывается.
     const history = isV36(u.state) ? examine(u.state) : null, count = l => history.filter(x => x.level === l).length;
     return {ok: chain.ok && replayHash === u.state_hash && hashOf(u.state) === u.state_hash && rules.ok, chain, rules,
-      replay_matches_snapshot: replayHash === u.state_hash, snapshot_hash_valid: hashOf(u.state) === u.state_hash, revision: u.revision,
+      replay_matches_snapshot: replayHash === u.state_hash, ...(isV36(u.state) && replayHash !== u.state_hash ? {replay_difference: this.replayDifferenceView(principal, u.state, replay)} : {}), snapshot_hash_valid: hashOf(u.state) === u.state_hash, revision: u.revision,
       ...(history ? {history: {contradictions: count('contradiction'), uncertain: count('uncertain'), ...(CAPS[principal.role].includes('read.hidden') && history.length ? {found: history.slice(0, 100)} : {})}} : {})};
+  }
+
+  replayDifferenceView(principal, saved, replay) {
+    const {paths, only_later_fields} = replayDifference(saved, replay);
+    return {only_later_fields, ...(CAPS[principal.role].includes('read.hidden') ? {paths} : {}),
+      note: only_later_fields ? 'Сохранение начато сборкой 3.6, которая ещё не вела учёт занятости: расходятся только эти служебные поля. Играть можно.' : 'Состояние не совпадает с журналом: восстановите мир из резервной копии.'};
   }
 
   // ---------- Игровой ход ----------

@@ -77,7 +77,7 @@ export function failuresOf(tap, file) {
     const body = block.join('\n'), code = body.match(/^\s*code: '?([\w.]+)'?/m)?.[1] ?? null, name = body.match(/^\s*name: '?(\w+)'?/m)?.[1] ?? null;
     if (/failureType: 'subtestsFailed'/.test(body)) continue;
     const text = (body.match(/error: \|-\n([\s\S]*?)\n\s*(?:code|name|stack|expected|actual|operator):/)?.[1] ?? body.match(/error: (.*)/)?.[1] ?? '').split('\n').map(x => x.trim()).filter(Boolean).join(' ').replace(/^['"]|['"]$/g, '');
-    const kind = INFRA.test(text) ? 'infrastructure' : /^(ReferenceError|TypeError|SyntaxError|RangeError)$/.test(name ?? '') || TECHNICAL.test(text) || /failureType: 'uncaughtException'/.test(body) ? 'technical' : code === 'ERR_ASSERTION' ? 'assertion' : 'domain';
+    const kind = INFRA.test(text) ? 'infrastructure' : /^(ReferenceError|TypeError|SyntaxError|RangeError)$/.test(name ?? '') || (TECHNICAL.test(text) && !/^Missing expected (exception|rejection)/.test(text)) || /failureType: 'uncaughtException'/.test(body) ? 'technical' : code === 'ERR_ASSERTION' ? 'assertion' : 'domain';
     out.push({test: m[2].trim(), file, code, kind, error: text.slice(0, 400)});
   }
   return out;

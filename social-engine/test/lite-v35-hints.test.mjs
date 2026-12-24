@@ -145,7 +145,7 @@ test('35-111 Р12: бриф перечисляет персонажей с id; g
   const ctx = liteSetup();
   const u = world(ctx, 'h111');
   const b = ctx.narrator('get_game_brief', {universe_id: u});
-  assert.ok(b.cast.some(c => c.id === 'nina' && c.name), JSON.stringify(b.cast));
+  assert.ok(b.cast?.some(c => c.id === 'nina' && c.name), JSON.stringify(b.cast));
   const k = ctx.narrator('get_constitution', {universe_id: u});
   assert.deepEqual(k, ctx.narrator('get_constitution', {}), 'universe_id принимается и не влияет');
   scene(ctx, u, {...room, present: []});

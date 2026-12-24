@@ -78,12 +78,13 @@ if (env.MUTATION_BASELINE !== '0') {
   console.log(`Базовый прогон: ${FILES.length} файлов, ${r.out.match(/# pass (\d+)/)?.[1]} пройдено, ${r.out.match(/# fail (\d+)/)?.[1]} упало`);
   if (r.code !== 0) { console.error('Базовый прогон должен быть зелёным.', failuresOf(r.out).slice(0, 5)); process.exit(2); }
 }
+const jsonCheck = text => { try { JSON.parse(text); return {code: 0}; } catch (e) { return {code: 1, out: String(e)}; } };
 async function trial(p) {
   if (p.status) return p;
   const dir = copy(), started = Date.now();
   try {
     writeFileSync(join(dir, p.file), p.text);
-    const syntax = await node(dir, ['--check', p.file]);
+    const syntax = p.file.endsWith('.json') ? jsonCheck(p.text) : await node(dir, ['--check', p.file]);
     if (syntax.code !== 0) return {...p, status: 'INVALID_SYNTAX', reason: syntax.out.match(/SyntaxError: .*/)?.[0] ?? syntax.out.slice(0, 200)};
     const t = targetOf(p), near = FILES.filter(f => (t.test ? f.includes(t.test) || sources.get(f).includes(t.test) : t.files.test(f))), hint = hints.get(p.description), known = hint && sources.has(hint.failed_file) ? hint.failed_file : null;
     const order = [...new Set([...(known && near.includes(known) ? [known] : []), ...near, ...(known ? [known] : []), ...FILES])];

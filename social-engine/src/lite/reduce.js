@@ -55,8 +55,9 @@ export function reduceLite(state, type, p) {
         Object.assign(state.deeds.find(d => d.id === p.deed.id), {outcome: p.deed.outcome, value: p.deed.value, ...(p.discovered ? {} : {confirmed: p.source})});
         applyDeeds(state, {appraisals: p.appraisals, found: p.found ?? []});
         // Попытка, ставшая помощью, в истории отношений — помощь: так же, как если бы исход был известен сразу.
-        const h = p.settled && state.history[p.settled.npc]?.[p.settled.subject]?.interactions.find(i => i.turn_seq === p.settled.turn_seq && i.attempted?.includes(p.settled.kind));
-        if (h) { h.attempted = h.attempted.filter(k => k !== p.settled.kind); if (!h.attempted.length) delete h.attempted; h.acts = [...h.acts, p.settled.kind]; }
+        // Запись заменяется новой, а не правится на месте: при пересчёте по журналу тот же объект лежит и в последствиях хода.
+        const list = p.settled && state.history[p.settled.npc]?.[p.settled.subject]?.interactions, at = (list ?? []).findIndex(i => i.turn_seq === p.settled.turn_seq && i.attempted?.includes(p.settled.kind));
+        if (at >= 0) { const {attempted, ...h} = list[at], rest = attempted.filter(k => k !== p.settled.kind); list[at] = {...h, acts: [...h.acts, p.settled.kind], ...(rest.length ? {attempted: rest} : {})}; }
       }
       applyConsequences(state, p.consequences);
       return true;
@@ -73,6 +74,10 @@ export function reduceLite(state, type, p) {
     case 'appearance_changed': changeAppearance(state.characters[p.character_id], p.change); return true;
     case 'interpretation_overridden':
       (state.interpretation_overrides ??= []).push(...p.items.map(x => ({turn_id: p.turn_id, by: p.by, ...x})));
+      return true;
+    // Правка испорченной истории на копии (tools/repair-save.mjs): память остаётся, но перестаёт выдавать себя за личное свидетельство.
+    case 'history_marked':
+      for (const x of p.memories) Object.assign(state.cognition.memories.find(m => m.id === x.id), x.change, {origin: 'unknown'});
       return true;
     case 'scene_minutes': applyScene(state, p.scene); if (p.hidden) applyConsequences(state, p.hidden); return true;
     case 'goal_set': {

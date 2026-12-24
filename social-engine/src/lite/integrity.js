@@ -20,7 +20,7 @@ export function examine(state) {
     const d = m.claim.deed_id && deeds.get(m.claim.deed_id);
     if (d && m.npc !== d.actor && !d.observers.includes(m.npc)) add('contradiction', 5, 'eyewitness_not_present', m.id, `${m.npc} помнит как очевидец поступок ${d.id}, которого не видел(а)`);
     // Записи о чужом флирте вне сцены до исправления C1 места не хранили.
-    if (m.claim.predicate === 'flirted' && ![m.claim.subject, m.claim.value].includes(m.npc) && /вместе$/.test(m.circumstances ?? '')) add('uncertain', 3, 'origin_unknown', m.id, `${m.npc}: где это было, не записано — происхождение неизвестно`);
+    if (m.claim.predicate === 'flirted' && ![m.claim.subject, m.claim.value].includes(m.npc) && (m.origin === 'unknown' || /вместе$/.test(m.circumstances ?? ''))) add('uncertain', 3, 'origin_unknown', m.id, `${m.npc}: где это было, не записано — происхождение неизвестно`);
   }
   for (const d of deeds.values()) {
     for (const [npc, a] of Object.entries(d.appraisals ?? {})) if (a.via !== 'heard' && !d.observers.includes(npc)) add('contradiction', 9, 'judged_without_knowing', d.id, `${npc} оценивает поступок ${d.id}, о котором не мог(ла) знать`);
@@ -44,6 +44,36 @@ export function examine(state) {
   const seen = new Map();
   for (const e of state.social_log ?? []) if (e.deed_id && ['npc_helped', 'npc_goal_help'].includes(e.kind)) { if (seen.has(e.deed_id)) add('contradiction', 1, 'deed_logged_twice', e.deed_id, `поступок ${e.deed_id} записан событием дважды`); seen.set(e.deed_id, e); }
   return out;
+}
+/**
+ * Чем воспроизведённое состояние отличается от сохранённого: пути полей (не больше 20). Сборки 3.6 до групп E+F не вели life.spans,
+ * life.last_seen и departures[].place_id, поэтому их сохранения воспроизводятся с добавкой. Это только пояснение: ok остаётся false.
+ */
+const LATER = [/^life\.spans(\.|$)/, /^life\.last_seen(\.|$)/, /^departures\.\d+\.place_id$/];
+export function replayDifference(saved, replayed) {
+  const paths = [], walk = (a, b, p) => {
+    if (paths.length >= 1000 || a === b) return;
+    if (a && b && typeof a === 'object' && typeof b === 'object') for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) walk(a[k], b[k], p ? `${p}.${k}` : k);
+    else paths.push(p);
+  };
+  walk(saved, replayed, '');
+  return {only_later_fields: paths.length > 0 && paths.length < 1000 && paths.every(p => LATER.some(r => r.test(p))), paths: paths.slice(0, 20)};
+}
+/**
+ * Безопасная правка: только пометки о происхождении. Ничего не удаляется, источник не выдумывается; отношения не пересчитываются —
+ * чем они были бы без ошибки, по журналу не восстановить. Записанное с опорой на неё остаётся в отчёте как противоречие.
+ */
+export function repairPlan(state) {
+  const deeds = new Map((state.deeds ?? []).map(d => [d.id, d])), mems = new Map((state.cognition?.memories ?? []).map(m => [m.id, m])), memories = [], left = [];
+  for (const f of examine(state)) {
+    const m = mems.get(f.where);
+    if (f.code === 'eyewitness_not_present') {
+      const {deed_id, ...claim} = m.claim, own = deeds.get(deed_id).beneficiary === m.npc;
+      memories.push({id: m.id, change: {claim: {...claim, subject: '?'}, circumstances: own ? 'обнаружил(а) результат; кто это сделал — неизвестно' : 'происхождение неизвестно'}});
+    } else if (f.code === 'origin_unknown') memories.push({id: m.id, change: {circumstances: 'происхождение неизвестно'}});
+    else left.push(f);
+  }
+  return {memories, left};
 }
 /** Только доказанные противоречия. */
 export const inspect = state => examine(state).filter(x => x.level === 'contradiction');

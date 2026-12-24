@@ -425,23 +425,29 @@ function nightAway({steps, places = [YARD()], secret} = {}) {
 }
 
 test('35-21 вход игрока разыгрывает только минуты отсутствия до входа (правка А5); остальное — при продвижении времени', () => {
-  const {ctx, u, events} = nightAway({steps: [72]});
-  const off = ambienceRecords(events).offscreen.flatMap(p => p.happenings);
-  assert.ok(off.length > 0, 'за трое суток без игрока что-то случилось');
-  const lastSeq = events.at(-1).seq;
-  const entry = absMs(state(ctx, u)), periodStart = Math.floor(entry / (8 * H)) * 8 * H;
-  scene(ctx, u, yardScene({id: 'back'}));
-  const after = history(ctx, u).filter(e => e.seq > lastSeq);
-  const atEntry = after.filter(e => e.type === 'offscreen_period');
-  assert.ok(atEntry.length <= 1, 'при входе — не больше одной записи');
-  for (const e of atEntry) {
-    assert.equal(e.payload.entry.place, 'yard');
-    for (const h of e.payload.happenings) assert.ok(h.place === 'yard' && h.started_ms < entry && h.started_ms >= periodStart, 'событие — раньше входа, в текущем периоде');
+  // Событие в последние часы перед входом бывает не каждый раз: несколько миров и часов, и хотя бы однажды оно обязано случиться.
+  const busyYard = {...YARD(), happenings: YARD().happenings.map(x => x.offscreen ? {...x, per_hour: 1, cooldown_h: 1} : x)};
+  let atEntries = 0, away = 0;
+  for (let i = 0; i < 8; i++) {
+    const {ctx, u, events} = nightAway({steps: [72 + i], secret: `вход-${i}`, places: [busyYard]});
+    away += ambienceRecords(events).offscreen.flatMap(p => p.happenings).length;
+    const lastSeq = events.at(-1).seq;
+    const entry = absMs(state(ctx, u)), periodStart = Math.floor(entry / (8 * H)) * 8 * H;
+    scene(ctx, u, yardScene({id: 'back'}));
+    const after = history(ctx, u).filter(e => e.seq > lastSeq);
+    const atEntry = after.filter(e => e.type === 'offscreen_period');
+    assert.ok(atEntry.length <= 1, 'при входе — не больше одной записи');
+    for (const e of atEntry) {
+      assert.equal(e.payload.entry.place, 'yard');
+      for (const h of e.payload.happenings) { atEntries++; assert.ok(h.place === 'yard' && h.started_ms < entry && h.started_ms >= periodStart, 'событие — раньше входа, в текущем периоде'); }
+      assert.ok(e.seq < after.find(x => x.type === 'scene_set').seq, 'розыгрыш записан до входа');
+    }
+    wait(ctx, u, 1800);
+    const later = history(ctx, u).filter(e => e.seq > lastSeq);
+    for (const h of later.filter(e => e.type === 'offscreen_period').flatMap(e => e.payload.happenings)) assert.ok(h.started_ms < entry, 'за минуты присутствия событий вне присутствия нет');
   }
-  if (atEntry.length) assert.ok(atEntry[0].seq < after.find(e => e.type === 'scene_set').seq, 'розыгрыш записан до входа');
-  wait(ctx, u, 1800);
-  const later = history(ctx, u).filter(e => e.seq > lastSeq);
-  for (const h of later.filter(e => e.type === 'offscreen_period').flatMap(e => e.payload.happenings)) assert.ok(h.started_ms < entry, 'за минуты присутствия событий вне присутствия нет');
+  assert.ok(away > 0, 'за трое суток без игрока что-то случалось');
+  assert.ok(atEntries > 0, 'розыгрыш перед входом проверен на настоящем событии');
 });
 
 test('35-22 размер шага не влияет: 3 суток одним переходом = несколько переходов на те же 3 суток', () => {

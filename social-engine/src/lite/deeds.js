@@ -99,7 +99,6 @@ export const TRYING = /(^|[^а-я])(пыта(юсь|лся|лась|ясь)|по
 export function outcomeProblem(a, speech, text = a.quote) {
   if (!(isGoodAct(a) || a.kind === 'keep_promise') || !['succeeded', 'partial'].includes(a.outcome)) return null;
   const q = normalizeText(a.quote);
-  if (TRYING.test(q)) return 'цитата говорит о попытке, а не о результате: outcome=attempted (исход подтвердит record_outcome после сохранённого хода)';
   const why = outcomeContradiction(text, a.quote, a.outcome);
   if (why) return `${why}: outcome=${why.includes('неудача') ? 'failed' : 'attempted'}`;
   if (a.kind !== 'defend' && speech.some(s => normalizeText(s).includes(q))) return 'цитата — слова персонажа о поступке, а не сам поступок: слова результата не подтверждают';

@@ -52,8 +52,11 @@ export function reduceLite(state, type, p) {
     case 'obligations_updated': applyConsequences(state, {relation_deltas: p.deltas, obligations: {updates: p.updates}}); return true;
     case 'outcome_confirmed': {
       if (p.deed) {
-        Object.assign(state.deeds.find(d => d.id === p.deed.id), {outcome: p.deed.outcome, value: p.deed.value, confirmed: p.source});
-        applyDeeds(state, {appraisals: p.appraisals});
+        Object.assign(state.deeds.find(d => d.id === p.deed.id), {outcome: p.deed.outcome, value: p.deed.value, ...(p.discovered ? {} : {confirmed: p.source})});
+        applyDeeds(state, {appraisals: p.appraisals, found: p.found ?? []});
+        // Попытка, ставшая помощью, в истории отношений — помощь: так же, как если бы исход был известен сразу.
+        const h = p.settled && state.history[p.settled.npc]?.[p.settled.subject]?.interactions.find(i => i.turn_seq === p.settled.turn_seq && i.attempted?.includes(p.settled.kind));
+        if (h) { h.attempted = h.attempted.filter(k => k !== p.settled.kind); if (!h.attempted.length) delete h.attempted; h.acts = [...h.acts, p.settled.kind]; }
       }
       applyConsequences(state, p.consequences);
       return true;

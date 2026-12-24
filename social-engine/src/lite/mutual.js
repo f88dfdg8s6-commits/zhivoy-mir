@@ -12,7 +12,7 @@ import {clamp, hashOf, round, seededRandom} from '../util.js';
 import {GOOD_WEIGHT, OUTCOME_K, appraiseGood, deedClaim, deedIntentions, deedName} from './deeds.js';
 import {injuryClaim, notice} from './appearance.js';
 import {occasion, willingness} from './kindness.js';
-import {KIND_K, PENDING, keptDelta} from './obligations.js';
+import {KIND_K, PENDING, keptDelta, upstream} from './obligations.js';
 import {whereabouts} from './whereabouts.js';
 import {SHARE, hear, toldKey, toldSet} from './share.js';
 
@@ -20,8 +20,10 @@ const H = 3_600_000, PERIOD_MS = 8 * H;
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 /** Сколько часов чужой работы снимает помощь за один раз. */
 const HELP_HOURS = 2;
+/** Сколько ещё ждут обещанной помощи после срока. */
+const GOAL_GRACE_MS = 48 * H;
 const BLOCKING = new Set(['no_contact', 'no_cooperation', 'relationship_ended']);
-export const MUTUAL = Object.freeze({CLOSE: 0.3, FRIEND: 60, VISIT_EVERY_MS: 48 * H, REPAY_DUE_MS: 7 * 24 * H, ERRAND_TTL_MS: 7 * 24 * H});
+export const MUTUAL = Object.freeze({TRIES: 2, CLOSE: 0.3, FRIEND: 60, VISIT_EVERY_MS: 48 * H, REPAY_DUE_MS: 7 * 24 * H, ERRAND_TTL_MS: 7 * 24 * H});
 
 export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
   const C = state.characters, tick = state.clock.tick_seq, endMs = (period + 1) * PERIOD_MS;
@@ -54,17 +56,17 @@ export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
     push({kind: 'npc_contacts_player', from, to: pl.id, mode});
   };
   /** Поступок NPC для NPC вне сцены: та же запись, память и оценка, что у поступка игрока. */
-  const deed = (kind, actor, beneficiary, scale = 1, need = null) => {
-    const d = {id: `p${period}:d${records.length + 1}`, actor, beneficiary, kind, good: true, outcome: 'succeeded', weight: GOOD_WEIGHT[kind], turn_id: null, period, at_ms: endMs, place: null, slot: null,
-      scene_seq: null, observers: alive(beneficiary) ? [beneficiary] : [], value: deedName(kind, 'succeeded', nameOf(beneficiary))};
+  const deed = (kind, actor, beneficiary, scale = 1, need = null, outcome = 'succeeded', extra = {}) => {
+    const d = {id: `p${period}:d${records.length + 1}`, actor, beneficiary, kind, good: true, outcome, weight: GOOD_WEIGHT[kind], ...extra, turn_id: null, period, at_ms: endMs, place: null, slot: null,
+      scene_seq: null, observers: alive(beneficiary) ? [beneficiary] : [], value: deedName(kind, outcome, nameOf(beneficiary))};
     records.push(d);
     if (!npcOk(beneficiary)) return;
-    const recent = (state.deeds ?? []).filter(x => x.actor === actor && x.beneficiary === beneficiary && x.kind === kind && endMs - x.at_ms < MUTUAL.VISIT_EVERY_MS).length;
+    const recent = (state.deeds ?? []).filter(x => x.actor === actor && x.beneficiary === beneficiary && x.kind === kind && Object.hasOwn(x.appraisals, beneficiary) && endMs - x.at_ms < MUTUAL.VISIT_EVERY_MS).length;
     // Бытовая мелочь от того же человека скоро привычна: отношения меняет не их число.
     const usual = need === 'everyday' ? state.social_log.filter(e => e.kind === 'npc_helped' && e.need === 'everyday' && e.from === actor && e.to === beneficiary).length : 0;
-    const a = appraiseGood({npc: C[beneficiary], deed: d, role: 'beneficiary', rel: relation(state, beneficiary, actor), factor: OUTCOME_K.succeeded * scale, novelty: 1 / (1 + recent + usual)});
+    const a = appraiseGood({npc: C[beneficiary], deed: d, role: 'beneficiary', rel: relation(state, beneficiary, actor), factor: OUTCOME_K[outcome] * scale, novelty: 1 / (1 + recent + usual)});
     for (const [dim, v] of Object.entries(a.delta)) addDelta(deltas, beneficiary, actor, dim, v);
-    appraisals.push({deed_id: d.id, npc: beneficiary, role: 'beneficiary', via: 'self', label: a.label, gratitude: a.gratitude, outcome: 'succeeded'});
+    appraisals.push({deed_id: d.id, npc: beneficiary, role: 'beneficiary', via: 'self', label: a.label, gratitude: a.gratitude, outcome});
     mind.remember(beneficiary, {kind: 'observation', claim: deedClaim(d), source: 'self', reliability: 0.9, circumstances: 'было со мной', at: {}});
     return {d, a};
   };
@@ -99,6 +101,21 @@ export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
       deliverTo({mind, state, o, messenger: o.from});
       push({kind: 'npc_delivered', from: o.from, to: o.recipient, obligation: o.id});
       up(o, o.due_ms === null || endMs <= o.due_ms + o.window_ms || o.status !== 'overdue' ? 'fulfilled' : 'fulfilled_late', {result: `передано: ${nameOf(o.recipient)}`, creditor_knows: false});
+      updates.push(...upstream(state, o, endMs));
+    } else if (o.goal && npcOk(o.to)) {
+      // Согласился помочь с делом — это ещё впереди: дойти, взяться и довести до конца. Чем кончится, решают его усердие и случай.
+      if (o.status === 'overdue' && endMs > o.due_ms + GOAL_GRACE_MS) { up(o, 'broken', {result: 'так и не собрался(лась)', creditor_knows: true}); push({kind: 'npc_help_lapsed', from: o.from, to: o.to, obligation: o.id, goal: o.goal}); continue; }
+      const r = relation(state, o.from, o.to), D = C[o.from].personality.cognition?.diligence ?? 0.5;
+      if (blocked(o.from, o.to) || Math.max(r.resentment, r.dislike) >= 60) { up(o, 'broken', {result: 'передумал(а) помогать', creditor_knows: true}); push({kind: 'npc_help_lapsed', from: o.from, to: o.to, obligation: o.id, goal: o.goal}); continue; }
+      if (!reach(o.from, o.to, o.id, 0.4 + 0.4 * D)) continue;
+      const roll = rngOf(`goal-help:${o.id}:${o.tries ?? 0}`)(), good = 0.5 + 0.4 * D, tries = (o.tries ?? 0) + 1;
+      const outcome = roll < good ? 'succeeded' : roll < good + (1 - good) / 2 ? 'partial' : 'failed';
+      const {d, a} = deed('help', o.from, o.to, 1, 'goal', outcome, {quote: o.what, obligation: o.id});
+      push({kind: 'npc_goal_help', from: o.from, to: o.to, goal: o.goal, result: outcome, obligation: o.id, deed_id: d.id});
+      intentions.push(...deedIntentions({state, npc: C[o.to], deed: d, gratitude: a.gratitude, label: a.label, rng: rngOf(`thanks:${d.id}`)}));
+      if (outcome === 'succeeded') up(o, o.status === 'overdue' ? 'fulfilled_late' : 'fulfilled', {tries, result: 'помог(ла), дело сделано', creditor_knows: true});
+      else if (outcome === 'failed' && tries >= MUTUAL.TRIES) up(o, 'impossible', {tries, result: 'взялся(лась), но не вышло', creditor_knows: true});
+      else up(o, outcome === 'partial' ? 'partial' : o.status, {tries, note: outcome});
     } else if (o.act === 'help' && npcOk(o.to) && reach(o.from, o.to, o.id, 0.4 + 0.3 * C[o.from].personality.temperament.warmth)) {
       deed('help', o.from, o.to);
       up(o, o.status === 'overdue' ? 'fulfilled_late' : 'fulfilled', {result: 'помог(ла) в ответ', creditor_knows: true});
@@ -114,21 +131,23 @@ export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
   }
 
   // ---------- Ожидание: напомнить, встревожиться, перестать ждать ----------
-  for (const o of obligations) {
-    const late = o.status === 'overdue';
+  // Ждущий судит по тому, что знает сам: незаметно вернувшийся для него всё ещё не вернулся.
+  const unseen = (state.obligations ?? []).filter(o => o.kind === 'return' && o.status.startsWith('fulfilled') && o.creditor_knows === false && o.due_ms !== null && endMs > o.due_ms + o.window_ms);
+  for (const o of [...obligations, ...unseen]) {
+    const late = o.status === 'overdue' || unseen.includes(o);
     if (!late || !npcOk(o.to) || updates.some(u => u.id === o.id) || o.excuse?.believed) continue;
     const npc = C[o.to], T = npc.personality.temperament, r = relation(state, o.to, o.from), waited = endMs - (o.due_ms + o.window_ms);
     const toPlayer = C[o.from]?.kind === 'player', closeOne = attachment(npc, o.from) >= MUTUAL.CLOSE || r.sympathy >= MUTUAL.FRIEND;
     if (!o.stage) {
       // Близкий и тёплый сначала тревожится, прямой — напоминает, остальные молча ждут.
       const stage = closeOne && T.warmth >= 0.5 ? 'worried' : T.assertiveness >= 0.5 ? 'reminded' : 'waiting';
-      up(o, 'overdue', {stage, note: stage});
+      up(o, o.status, {stage, note: stage});
       if (stage !== 'waiting') { if (toPlayer) contact(o.to, stage === 'worried' ? 'worry' : 'remind', {obligation: o.id}); else push({kind: 'npc_reminded', from: o.to, to: o.from, obligation: o.id}); }
     } else if (o.stage !== 'gave_up' && waited >= 24 * H * (0.5 + 2 * T.patience)) {
       // Судит по тому, что знает: причины не услышал. Объяснение и исполнение позже это исправляют.
       const drop = round(8 * KIND_K[o.kind] * (0.5 + npc.personality.grudge.holds));
       addDelta(deltas, o.to, o.from, 'trust', -drop); addDelta(deltas, o.to, o.from, 'cooperation', -round(drop / 2));
-      up(o, 'overdue', {stage: 'gave_up', note: 'gave_up', revised: drop});
+      up(o, o.status, {stage: 'gave_up', note: 'gave_up', revised: drop});
       if (toPlayer && T.assertiveness >= 0.5) contact(o.to, 'ask_explanation', {obligation: o.id});
       push({kind: 'npc_gave_up_waiting', from: o.to, to: o.from, obligation: o.id});
     }

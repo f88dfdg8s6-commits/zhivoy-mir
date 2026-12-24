@@ -104,7 +104,7 @@ export function whereabouts(state, from, to) {
    * вычитается). За работой, во сне, в пути и в сцене игрока навестить нельзя. same — без визитов: для незнакомых.
    */
   const together = (a, b, f = from, t = to) => {
-    let same = 0, visit = 0, place = null, best = 0;
+    let same = 0, visit = 0, place = null, best = 0, when = [f, t];
     for (const x of segments(a)) for (const y of segments(b)) {
       let [p, q] = cross(x, y);
       p = Math.max(p, f); q = Math.min(q, t);
@@ -119,14 +119,29 @@ export function whereabouts(state, from, to) {
         sort = 'visit'; where = (y.role === 'lives' || !x.place_id ? y.place_id : x.place_id) ?? x.place_id;
       }
       if (sort === 'same') same += len; else visit += len;
-      if (len > best) { best = len; place = where; }
+      if (len > best) { best = len; place = where; when = [p, q]; }
     }
     const n = Math.max(1, t - f);
-    return {share: (same + visit) / n, same: same / n, place_id: place};
+    return {share: (same + visit) / n, same: same / n, place_id: place, from: when[0], to: when[1]};
+  };
+  /**
+   * Мог ли o своими глазами видеть то, что случилось в месте place на отрезке [f, t) между people. Сначала тело, потом внимание:
+   * расписание помещает o именно туда и именно тогда, он не спит, не в дороге и не в сцене игрока — как и сами участники.
+   * Место события или самого o неизвестно — очевидца нет: круг общения и дружба зрения не дают. 0 — не мог, 0,5 — был занят, 1 — мог.
+   */
+  const couldSee = (o, place, f, t, people = []) => {
+    if (!place) return 0;
+    let best = 0;
+    for (const s of segments(o)) {
+      if (!s.known || s.place_id !== place || s.rest || s.moving) continue;
+      const p = Math.max(s.from, f), q = Math.min(s.to, t);
+      if (q > p && outside(state, [o, ...people], p, q) > 0) best = Math.max(best, s.role === 'works' ? 0.5 : 1);
+    }
+    return best;
   };
   /** Доля времени для своих дел: не в сцене, не на работе, не во сне и не в дороге. */
   const freeShare = id => segments(id).filter(s => s.free).reduce((n, s) => n + outside(state, [id], s.from, s.to), 0) / Math.max(1, to - from);
-  return {segments, at, together, freeShare};
+  return {segments, at, together, couldSee, freeShare};
 }
 /** Отрезок, в который попадает момент ms (с запасом, чтобы видеть его настоящее начало). */
 export const pointOf = (state, npc, ms) => segmentsOf(state, npc, ms - DAY, ms + DAY).find(s => s.from <= ms && ms < s.to);

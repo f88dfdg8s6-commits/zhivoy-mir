@@ -24,6 +24,7 @@ import {sameFact} from '../cognition/props.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
 import {hear} from './share.js';
 import {PENDING} from './obligations.js';
+import {matterOf, overlap} from './meaning.js';
 import {CONTACT_STEP} from './courtship.js';
 import {isV36} from './rules.js';
 
@@ -46,7 +47,9 @@ const SEEKING = new Set(['retaliate', 'confront_later', 'reconcile', 'protect'])
 const BLOCKING = new Set(['no_contact', 'no_cooperation', 'relationship_ended']);
 /** Повторная просьба к тому же человеку по тому же требованию — не раньше чем через двое суток. */
 export const ASK_COOLDOWN_MS = 48 * H;
-export const GOAL = Object.freeze({MIN_FREE: 0.25, MIN_KNOWN: 0.4, WILLING: 40});
+export const GOAL = Object.freeze({MIN_FREE: 0.25, MIN_KNOWN: 0.4, WILLING: 40,
+  // v3.6: за сколько согласившийся должен взяться за дело и сколько часов уходит у того, кто справляется один.
+  HELP_DUE_MS: 72 * H, ALONE_H: 24});
 
 const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
@@ -71,8 +74,8 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
   const rng = seededRandom(`${seed}:agenda:period:${period}`);
   const tick = state.clock.tick_seq;
   const endMs = (period + 1) * PERIOD_MS;
-  const deltas = {}, events = [], done = [], intentions = [], decisions = [], goalsSet = {};
-  const mind = new Mind(state, {tick, rng});
+  const deltas = {}, events = [], done = [], intentions = [], decisions = [], goalsSet = {}, agreed = [], dropped = [], facts = [];
+  const mind = new Mind(state, {tick, rng}), v36 = isV36(state);
   mind.deltas = deltas;
   const C = state.characters;
   const push = e => events.push({tick, period, ...e});
@@ -116,7 +119,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
     else if (mode === 'ask_help' && !goalsOf(state, npc).some(g => g.id === i.goal && g.status === 'active')) cancel = 'цель больше не актуальна';
     else if (r && KIND.has(mode ?? i.kind) && blocked(i.npc, i.about)) cancel = 'решил(а) больше не общаться';
     else if (r && GRATEFUL.has(mode ?? i.kind) && i.deed_id && r.resentment / 100 > ((state.deeds ?? []).find(d => d.id === i.deed_id)?.appraisals[i.npc]?.gratitude ?? 0)) cancel = 'обида перевесила благодарность';
-    else if (WAITING.has(mode) && !(state.obligations ?? []).some(o => o.id === i.obligation && PENDING.has(o.status) && !o.excuse?.believed)) cancel = 'повод отпал';
+    else if (WAITING.has(mode) && !(state.obligations ?? []).some(o => o.id === i.obligation && (PENDING.has(o.status) || (o.status.startsWith('fulfilled') && o.creditor_knows === false)) && !o.excuse?.believed)) cancel = 'повод отпал';
     else if (i.kind === 'investigate' && !(state.cognition?.investigations ?? []).some(x => x.npc === i.npc && x.status === 'active')) {
       close(i, 'done', 'расследование завершено', 'investigation_over'); continue;
     }
@@ -194,6 +197,12 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
     if (changed) goalsSet[npc.id] = list;
   }
 
+  // Дело оставлено или закрыто — обещанная для него помощь больше не нужна.
+  if (v36) for (const o of state.obligations ?? []) if (o.goal && PENDING.has(o.status)) {
+    const g = (goalsSet[o.to] ?? goalsOf(state, C[o.to])).find(x => x.id === o.goal);
+    if (!g || !['active', 'postponed'].includes(g.status)) dropped.push({id: o.id, status: 'cancelled', at_ms: endMs, result: 'дело больше не нужно', creditor_knows: true});
+  }
+
   /** Один шаг к цели за период (если NPC свободен и взялся за дело). Возвращает true, если цель изменилась. */
   function pursue(npc, g) {
     const p = npc.personality, cog = p.cognition;
@@ -207,7 +216,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
         const st = stages[prog.stage];
         st.requires.forEach((q, k) => {
           const key = `${st.id}:${k}`;
-          if (!prog.done[key] && satisfied(npc, q, key, prog)) { prog.done[key] = {at_ms: endMs}; changed = true; }
+          if (!prog.done[key] && satisfied(npc, q, key, prog, g, st)) { prog.done[key] = {at_ms: endMs}; changed = true; }
         });
         if (!st.requires.every((q, k) => prog.done[`${st.id}:${k}`])) return;
         push({kind: 'goal_stage_done', from: npc.id, goal: g.id, stage: st.id});
@@ -226,14 +235,26 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
     const maxAttempts = 1 + Math.round(3 * (1 - p.plan_flexibility));
     if (q.kind === 'help') {
       const helpers = q.any_of ?? [q.who];
-      const usable = helpers.filter(h => C[h] && isAlive(C[h]) && (prog.attempts[`${key}:${h}`] ?? 0) < maxAttempts && !blocked(h, npc.id));
+      // v3.6: согласие — ещё не помощь. Кто-то взялся — ждём его дела; сорвалось — это такая же неудачная попытка, как отказ.
+      const mine = v36 ? (state.obligations ?? []).filter(o => o.goal === g.id && o.goal_key === key && o.to === npc.id) : [];
+      if (mine.some(o => ['open', 'partial', 'overdue'].includes(o.status))) return changed;
+      const lost = h => mine.filter(o => o.from === h && ['broken', 'cancelled', 'impossible'].includes(o.status)).length;
+      const usable = helpers.filter(h => C[h] && isAlive(C[h]) && (prog.attempts[`${key}:${h}`] ?? 0) + lost(h) < maxAttempts && !blocked(h, npc.id));
+      if (v36 && !usable.length && cog.diligence >= 0.5) {
+        // Помощи не дождался — усердный берётся сам: дольше, но без чужих рук.
+        const was = prog.effort_h[key] ?? 0, now = round(was + 8 * weight * free * (0.4 + 0.6 * cog.diligence), 2);
+        prog.effort_h[key] = now; changed = true;
+        if (!was) step('works_alone', 'started');
+        if (now >= GOAL.ALONE_H) { prog.done[key] = {at_ms: endMs, by: npc.id}; step('works_alone', 'done'); check(); if (prog.stage >= stages.length) achieve(npc, g); }
+        return changed;
+      }
       if (!usable.length) { fail(`никто не согласился помочь: ${q.label ?? st.label}`); return true; }
       const h = usable.find(x => prog.asked[`${key}:${x}`] === undefined || endMs - prog.asked[`${key}:${x}`] >= ASK_COOLDOWN_MS);
       if (!h) return changed; // ждёт, прежде чем просить снова
       if (C[h].kind === 'player') {
         if (activeIntentions.some(i => i.npc === npc.id && i.kind === 'contact_player' && i.mode === 'ask_help' && i.goal === g.id) || intentions.some(i => i.npc === npc.id && i.mode === 'ask_help')) return changed;
         const r = cur(npc.id, h);
-        intentions.push({npc: npc.id, kind: 'contact_player', about: h, priority: g.priority, disclosure: 'message', mode: 'ask_help', goal: g.id,
+        intentions.push({npc: npc.id, kind: 'contact_player', about: h, priority: g.priority, disclosure: 'message', mode: 'ask_help', goal: g.id, ...(v36 ? {need: q.label ?? st.label} : {}),
           basis: {sympathy: round(r.sympathy, 1), attraction: round(r.attraction, 1), trust: round(r.trust, 1), resentment: round(r.resentment, 1)}});
         prog.asked[`${key}:${h}`] = endMs; prog.asked_turn_seq = state.turn_seq;
         prog.attempts[`${key}:${h}`] = (prog.attempts[`${key}:${h}`] ?? 0) + 1;
@@ -245,7 +266,11 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
       const r = cur(h, npc.id);
       const willing = r.cooperation - 0.5 * r.resentment - 0.25 * r.irritation + 30 * attachment(C[h], npc.id) + 0.2 * r.trust + (rng() - 0.5) * 20;
       prog.asked[`${key}:${h}`] = endMs;
-      if (willing >= GOAL.WILLING) {
+      if (willing >= GOAL.WILLING && v36) {
+        agreed.push({id: `o${(state.obligations ?? []).length + agreed.length + 1}`, from: h, to: npc.id, kind: 'do', what: q.label ?? st.label, quote: null, turn_id: null, made_ms: endMs, due_ms: endMs + GOAL.HELP_DUE_MS, window_ms: 0,
+          condition: null, recipient: null, message: null, place_id: null, known_to: [h, npc.id].sort(), status: 'open', result: null, act: 'help', goal: g.id, goal_key: key});
+        step('asks_help', 'agreed', {with: h});
+      } else if (willing >= GOAL.WILLING) {
         prog.done[key] = {at_ms: endMs, by: h};
         change(npc.id, h, 'sympathy', 2); change(npc.id, h, 'trust', 2);
         step('asks_help', 'agreed', {with: h});
@@ -298,7 +323,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
     return changed;
   }
 
-  function satisfied(npc, q, key, prog) {
+  function satisfied(npc, q, key, prog, g, st) {
     switch (q.kind) {
       case 'relation': return C[q.who] ? cur(q.who, npc.id)[q.dim] >= q.at_least : false;
       case 'knowledge': {
@@ -308,7 +333,15 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
       }
       case 'effort': return (prog.effort_h[key] ?? 0) >= q.hours;
       case 'confirmed': return confirmedFact(state, q.claim);
-      case 'help': {
+      case 'help': if (v36) {
+        // Только настоящее дело, доведённое до конца, и именно это: зонтик над головой насоса не чинит, половина ремонта — не ремонт.
+        const who = q.any_of ?? [q.who], names = Object.values(C).map(c => c.name);
+        const topic = new Set([...matterOf(q.label ?? '', names), ...(q.label ? [] : matterOf(`${st.label ?? ''} ${g.text}`, names))]);
+        const about = text => !topic.size || overlap(matterOf(text, names), topic).length > 0;
+        return (state.deeds ?? []).some(d => d.kind === 'help' && d.outcome === 'succeeded' && who.includes(d.actor) && d.beneficiary === npc.id && d.at_ms >= prog.started_ms
+            && d.quote && about([d.quote, d.confirmed?.quote, d.circumstances?.quote].filter(Boolean).join(' ')))
+          || (state.obligations ?? []).some(o => who.includes(o.from) && o.to === npc.id && o.kind === 'do' && o.status.startsWith('fulfilled') && (o.goal ? o.goal === g.id && o.goal_key === key : o.made_ms >= prog.started_ms && about(`${o.what} ${o.quote ?? ''}`)));
+      } else {
         // Помощь игрока — только его поступком в игре (акт help/keep_promise к этому NPC после просьбы).
         const players = (q.any_of ?? [q.who]).filter(h => C[h]?.kind === 'player');
         return players.some(h => prog.asked_turn_seq !== undefined && pairHistory(state, npc.id, h).interactions
@@ -321,6 +354,8 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
   function achieve(npc, g) {
     if (g.status !== 'active') return false;
     g.status = 'achieved'; g.achieved_ms = endMs;
+    // Сначала случившееся в мире, потом — память того, кто это сделал: воспоминания без события не бывает.
+    if (g.aim.outcome && v36 && !confirmedFact(state, g.aim.outcome)) facts.push({id: `goal:${npc.id}:${g.id}:${period}`, proposition: g.aim.outcome, source: `goal:${npc.id}:${g.id}`});
     if (g.aim.outcome) mind.remember(npc.id, {kind: 'observation', claim: g.aim.outcome, source: 'self', reliability: 0.95, circumstances: `добился(лась) своего: ${g.text}`});
     push({kind: 'goal_achieved', from: npc.id, goal: g.id});
     return true;
@@ -328,7 +363,7 @@ export function agendaPeriod({state, seed, period, weight = 1, met = []}) {
 
   const c = {origin: `agenda:p${period}`, tick, period, relation_deltas: Object.values(deltas), social_events: events,
     intentions: [...mind.intentions, ...intentions], intentions_done: done, decisions_created: [...mind.decisions, ...decisions],
-    cognition: mind.patch(), goals_set: goalsSet};
+    cognition: mind.patch(), goals_set: goalsSet, ...(agreed.length || dropped.length ? {obligations: {created: agreed, updates: dropped}} : {}), ...(facts.length ? {world_facts: facts} : {})};
   c.hash = hashOf(c);
   return c;
 }

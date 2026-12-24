@@ -4,7 +4,7 @@
 import {ACTS, ACTION_LABELS, CONSENT_ACTS, PHYSICAL, REACTION_AS_ACT, REACTION_LABELS} from '../model/acts.js';
 import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, relation} from './state.js';
 import {clamp, round} from '../util.js';
-import {isV35, isV36} from '../lite/rules.js';
+import {isV35, isV36, seqSince} from '../lite/rules.js';
 import {APPRAISED_ELSEWHERE, GOOD_DEEDS, VISIBLE_DEEDS} from '../lite/deeds.js';
 import {CLOSENESS_ACTS, HEART_ACTS} from '../lite/courtship.js';
 
@@ -90,11 +90,28 @@ const callHelpTendency = p => p.reaction_tendencies.call_help ?? round(0.6 * (1 
  * Повторы в текущей сцене: сколько раз действующий уже был враждебен, сколько явных ответов NPC
  * проигнорировано и какие реакции уже были испробованы против продолжающейся враждебности.
  */
-export function sceneRepeats(hist, sceneSeq) {
-  const here = hist.interactions.filter(i => i.scene_seq === sceneSeq && hostileKinds(i.acts));
+export function sceneRepeats(hist, sceneSeq, sinceSeq = Infinity) {
+  const here = hist.interactions.filter(i => (i.scene_seq === sceneSeq || i.turn_seq >= sinceSeq) && hostileKinds(i.acts));
   const tried = {};
   for (const i of here) tried[i.reaction] = (tried[i.reaction] ?? 0) + 1;
   return {hostile: here.length, signals: here.filter(i => EXPLICIT.has(i.reaction)).length, tried};
+}
+
+/** v3.6: переоткрытая сцена — не новая жизнь: враждебное за последние полчаса помнится и в ней. */
+const EPISODE_MS = 30 * 60_000;
+/** v3.6: то же самое, повторённое за двое суток, действует всё слабее; ссора между повторами даёт словам новый смысл. */
+const FADE_MS = 48 * 3_600_000;
+export function fadeOf(state, hist, kind) {
+  const since = seqSince(state, FADE_MS), last = hist.interactions.findLastIndex(i => hostileKinds(i.acts));
+  return 1 / (1 + hist.interactions.slice(last + 1).filter(i => i.turn_seq >= since && (i.acts ?? []).includes(kind)).length);
+}
+/** v3.6: возмещения, между которыми прошло время, — разные; десять сцен за одну минуту — одно. */
+const AMENDS_GAP_MS = 8 * 3_600_000;
+function amendsCount(state, list) {
+  const when = seq => { const t = state.turns[state.turn_order.find(k => state.turns[k].seq === seq)]; return t?.started_ms ?? state.clock.social_ms ?? 0; };
+  let n = 0, last = -Infinity;
+  for (const at of list.map(r => when(r.turn_seq)).sort((a, b) => a - b)) if (at - last >= AMENDS_GAP_MS) { n++; last = at; }
+  return n;
 }
 
 /** Исполняемые действия, которые следуют из выбранной реакции, — только в пределах возможностей сцены. */
@@ -145,7 +162,8 @@ export function reconsider({state, npc, actorId, rel, rng, turnSeq, sceneSeq, ne
   for (const d of activeDecisions(state, npc.id, actorId)) {
     if (d.kind === 'conversation_ended') { kept.push({id: d.id, why: 'разговор в этой сцене уже прекращён'}); continue; }
     if (d.reopen.permanent) { kept.push({id: d.id, why: 'решение окончательное для этой личности'}); continue; }
-    const amendScenes = new Set(repairs.filter(r => r.kind === 'make_amends' && r.turn_seq > d.created_turn_seq).map(r => r.scene_seq)).size;
+    const amends = repairs.filter(r => r.kind === 'make_amends' && r.turn_seq > d.created_turn_seq), byScene = new Set(amends.map(r => r.scene_seq)).size;
+    const amendScenes = isV36(state) ? Math.min(byScene, amendsCount(state, amends)) : byScene;
     const unmet = [];
     if (amendScenes < d.reopen.min_amends_scenes) unmet.push(`нужны реальные возмещения в ${d.reopen.min_amends_scenes} разных сценах (есть ${amendScenes})`);
     if (rel.resentment > d.reopen.max_resentment) unmet.push(`обида ${rel.resentment} выше порога ${d.reopen.max_resentment}`);
@@ -174,11 +192,17 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
   let publicFactor = 1;
   const before = {...rel};
   const v36 = isV36(state);
-  const rep = sceneRepeats(hist, state.clock.scene_seq);
+  const rep = sceneRepeats(hist, state.clock.scene_seq, v36 ? seqSince(state, EPISODE_MS) : undefined);
   const aff = sceneAffordances(state, npc.id, actorId);
+  const counted = new Set(), fade = {};
 
   for (const act of acts) {
     const def = ACTS[act.kind];
+    // v3.6: пять извинений подряд в одном сообщении — одно извинение. Враждебное складывается, как и прежде.
+    if (v36 && def.severity === 0 && !def.needsConsent) {
+      if (counted.has(act.kind)) continue;
+      counted.add(act.kind); fade[act.kind] = fadeOf(state, hist, act.kind);
+    }
     if (def.repair) repairs.push({kind: act.kind, turn_seq: turnSeq, scene_seq: state.clock.scene_seq, check_success: act.check_success === true});
     if (def.needsConsent) request = true;
     if (def.positive) positive += 1;
@@ -226,7 +250,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
     const repeat = 1 + 0.5 * priorMax;
     // v3.6: сколько стоят поступок и обещание, решает оценка (lite/deeds.js, lite/obligations.js), а не сам факт акта.
     for (const [dim, base] of v36 && (APPRAISED_ELSEWHERE.has(act.kind) || HEART_ACTS.has(act.kind)) ? [] : Object.entries(def.effects)) {
-      let k = base;
+      let k = base * (fade[act.kind] ?? 1);
       if (base < 0 || ['irritation', 'resentment', 'dislike', 'fear'].includes(dim)) k *= repeat;
       if (dim === 'resentment') k *= 0.5 + p.grudge.holds;
       if (dim === 'irritation') k *= 0.5 + T.volatility;
@@ -242,10 +266,10 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
 
   // Восстановительные акты: их эффект зависит от личности и истории, но не отменяет решений сам по себе.
   for (const r of repairs) {
-    const holdsK = 1 - p.grudge.holds;
+    const holdsK = 1 - p.grudge.holds, f = fade[r.kind] ?? 1;
     if (r.kind === 'apology') {
-      addDelta(deltas, npc.id, actorId, 'irritation', -10 * T.warmth * p.grudge.forgiveness);
-      addDelta(deltas, npc.id, actorId, 'resentment', -6 * p.grudge.forgiveness * holdsK);
+      addDelta(deltas, npc.id, actorId, 'irritation', -10 * T.warmth * p.grudge.forgiveness * f);
+      addDelta(deltas, npc.id, actorId, 'resentment', -6 * p.grudge.forgiveness * holdsK * f);
       reasons.push('извинение принято к сведению; доверие от слов не восстанавливается');
     } else if (r.kind === 'gift') {
       if (rel.resentment >= 40 || p.preferences.dislikes.includes('gifts_as_bribes')) {
@@ -253,11 +277,11 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
         reasons.push('подарок воспринят как попытка откупиться');
       } else if (!v36) addDelta(deltas, npc.id, actorId, 'sympathy', 3); // v3.6: подарок оценивает courtship.js, повтор — слабее
     } else if (r.kind === 'make_amends') {
-      addDelta(deltas, npc.id, actorId, 'resentment', -12 * p.grudge.forgiveness);
-      addDelta(deltas, npc.id, actorId, 'trust', 3);
+      addDelta(deltas, npc.id, actorId, 'resentment', -12 * p.grudge.forgiveness * f);
+      addDelta(deltas, npc.id, actorId, 'trust', 3 * f);
       reasons.push('конкретное возмещение учтено');
     } else if (r.kind === 'persuade') {
-      addDelta(deltas, npc.id, actorId, 'cooperation', r.check_success ? 3 : 0);
+      addDelta(deltas, npc.id, actorId, 'cooperation', r.check_success ? 3 * f : 0);
       if (r.check_success) reasons.push('успешный бросок убеждения влияет только на тон, не на принятые решения');
     }
   }
@@ -474,8 +498,10 @@ export function appraiseWitness({state, npc, presence, actorId, acts, targetResu
   const likesConflict = p.preferences.likes.some(x => ['conflict', 'drama', 'scandal'].includes(x));
   const actorAttach = attachment(npc, actorId);
   let worst = 0, valueScore = 0, fearHit = 0, maxAttach = 0;
+  const v36 = isV36(state), counted = new Set();
   for (const act of perceived) {
     const def = ACTS[act.kind];
+    if (v36 && def.severity === 0) { const k = `${act.kind}|${act.target}`; if (counted.has(k)) continue; counted.add(k); }
     worst = Math.max(worst, def.severity);
     const a = attachment(npc, act.target);
     maxAttach = Math.max(maxAttach, a);

@@ -13,9 +13,11 @@ import {ambienceView} from './ambience.js';
 import {placeProblems, placeSchema} from './places.js';
 import {Mind} from '../cognition/mind.js';
 import {extractSpeech} from '../turn/speech.js';
-import {TRYING, confirmDeed, deedClaim} from './deeds.js';
-import {CLOSENESS_ACTS, closenessView, confirmCloseness} from './courtship.js';
-import {PENDING, keptDelta, obligationsView} from './obligations.js';
+import {TRYING, confirmDeed, deedClaim, foundClaim} from './deeds.js';
+import {aboutSomeoneElse, agesOf, evidenceFor, mentions, outcomeContradiction, sentencesAround, yearsNamed} from './meaning.js';
+import {CLOSENESS_ACTS, caredFor, closenessView, confirmCloseness} from './courtship.js';
+import {PENDING, keptDelta, obligationsView, upstream} from './obligations.js';
+import {deliverTo} from './mutual.js';
 import {elapsedMs, epochMs, nowMs} from './time.js';
 
 const op = {operation_id: id};
@@ -63,32 +65,14 @@ export function liteToolDefs({sceneSchema}) {
     ['mark_contact', 'turn.narrate', obj({...op, ...uni, ...rev, intention_id: id, outcome: oneOf(['delivered', 'expired', 'attempted', 'answered'])}, ['operation_id', 'universe_id', 'expected_revision', 'intention_id', 'outcome']), true,
       'Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл. Lite v3.5: отмечайте после сохранения хода, в котором оно показано (при незавершённом ходе — TURN_PENDING). '
       + 'Lite v3.6: attempted — попытка не дошла (не взял трубку, не застал), обращение остаётся; delivered — дошло; answered — игрок ответил на доставленное.'],
-    ['record_outcome', 'turn.narrate', obj({...op, ...uni, ...rev, deed_id: id, obligation_id: id, closeness_id: id, outcome: oneOf(['succeeded', 'failed', 'fulfilled', 'partial', 'impossible', 'cancelled', 'happened']), turn_id: id, quote: str(2000, 1)},
+    ['record_outcome', 'turn.narrate', obj({...op, ...uni, ...rev, deed_id: id, obligation_id: id, closeness_id: id, outcome: oneOf(['succeeded', 'failed', 'discovered', 'fulfilled', 'partial', 'impossible', 'cancelled', 'happened']), turn_id: id, quote: str(2000, 1), link: str(500, 10)},
       ['operation_id', 'universe_id', 'expected_revision', 'outcome', 'turn_id', 'quote']), true,
-      'Lite v3.6: подтвердить исход попытки (deed_id: succeeded|failed) или обязательства (obligation_id: fulfilled|partial|impossible|cancelled) тем, что произошло в сохранённом ходе (quote — дословно из повествования этого хода, не из слов персонажа о себе). Слова «я спас» или «сделал» исходом не являются. Узнают об исходе только участники хода. closeness_id: happened|cancelled — принятое свидание или близость состоялись (достаточно краткой фразы с переходом за кадр; цитата не сохраняется, подробности не нужны) либо не состоялись.']
+      'Lite v3.6: подтвердить исход попытки (deed_id: succeeded|failed; discovered — тот, кому помогли тайно, обнаружил результат, но не знает, кто это сделал) или обязательства (obligation_id: fulfilled|partial|impossible|cancelled) тем, что произошло в сохранённом ходе (quote — дословно из повествования этого хода, не из слов персонажа о себе). Слова «я спас» или «сделал» исходом не являются. Цитата должна быть об этом же деле: общее слово с ним или имя того, кого оно касалось; если связь видна лишь из смысла, объясните её в link — объяснение сохраняется. Кто помог, узнают только видевшие сам поступок. Обещание передать сообщение исполняет только передача получателю в его присутствии. closeness_id: happened|cancelled — принятое свидание или близость состоялись (достаточно краткой фразы с переходом за кадр; цитата не сохраняется, подробности не нужны) либо не состоялись.']
   ];
 }
 
-/** Сроки «N лет», названные в цитате числом или словами («двадцать семь лет»). Возраст ли это и чей — решает ageStated. */
-const TENS = [['двадцат', 20], ['тридцат', 30], ['сорок', 40], ['пят(?:ь|и)десят', 50], ['шест(?:ь|и)десят', 60], ['сем(?:ь|и)десят', 70], ['вос(?:е|ь)м(?:ь|и)десят', 80], ['девяност', 90]];
-const TEENS = [['десят', 10], ['одиннадцат', 11], ['двенадцат', 12], ['тринадцат', 13], ['четырнадцат', 14], ['пятнадцат', 15], ['шестнадцат', 16], ['семнадцат', 17], ['восемнадцат', 18], ['девятнадцат', 19]];
-const ONES = [['один|одного|одна|одному', 1], ['два|двух|двум', 2], ['три|тр[её]х|тр[её]м', 3], ['четыр(?:е|[её]х|[её]м)', 4], ['пят(?:ь|и)', 5], ['шест(?:ь|и)', 6], ['сем(?:ь|и)', 7], ['вос(?:е|ь)м(?:ь|и)', 8], ['девят(?:ь|и)', 9]];
-export function statedAges(q) {
-  const s = ` ${q.toLowerCase()} `, YEARS = '\\s+(?:лет|года?|годик)', out = [];
-  for (const m of s.matchAll(new RegExp(`[^\\d](\\d{1,3})(?:-?(?:летн[а-я]*)|${YEARS})`, 'g'))) out.push(Number(m[1]));
-  const word = (re, v) => { if (new RegExp(`[^а-яё](?:${re})${YEARS}`).test(s)) out.push(v); };
-  for (const [t, v] of TENS) { word(`${t}[а-я]{0,2}`, v); for (const [o, w] of ONES) word(`${t}[а-я]{0,2}\\s+(?:${o})`, v + w); }
-  for (const [t, v] of TEENS) word(`${t}[ьи]`, v);
-  for (const [o, w] of ONES) if (!TENS.some(([t]) => new RegExp(`[^а-яё]${t}[а-я]{0,2}\\s+(?:${o})${YEARS}`).test(s))) word(o, w);
-  return out;
-}
-const DURATION = /назад|стаж|опыт|работа|служ|прож|жил|жив[её]т|женат|замуж|знаком|спустя|через|длил|вместе|брак|прош|провел|провёл/;
-/** Цитата прямо называет именно этот возраст этого человека: он упомянут (имя или местоимение), а срок — не стаж и не давность. */
-export function ageStated(quote, age, name) {
-  const stems = name.toLowerCase().split(/[^а-яёa-z]+/).map(w => w.replace(/[аеёиоуыэюяйь]$/, '')).filter(w => w.length >= 2);
-  const about = new RegExp(`(^|[^а-яёa-z])(?:(?:${stems.join('|')})[а-яёa-z]{0,3}|ей|ему|она|он|мне|я)(?![а-яёa-z])`);
-  return quote.toLowerCase().split(/[.;!?—\n]/).some(c => statedAges(c).includes(age) && about.test(c) && !DURATION.test(c));
-}
+/** Прямо ли названо, что этому человеку столько лет. who — персонаж; everyone — все известные: чужое имя рядом не даёт спутать, кому. */
+export const ageStated = (quote, age, who, everyone = []) => agesOf(quote, who, everyone).includes(age);
 
 /** Сводка конституции для игрового контекста: статья, заголовок, честный уровень исполнения, обязанность рассказчика. */
 // Что NPC делает открыто; причины (чувства, сведения, сомнения) рассказчику не раскрываются.
@@ -256,7 +240,9 @@ export const liteHandlers = {
         this.needsV36(state, 'record_canon.adulthood');
         const c = state.characters[input.adulthood.character] ?? fail('UNKNOWN_CHARACTER', 'Персонаж не найден.'), q = normalizeText(input.quote);
         if (e.kind !== 'fact') fail('INVALID_INPUT', 'Возраст устанавливает только запись-факт (kind=fact).');
-        if (!ageStated(q, input.adulthood.age, c.name)) fail('AGE_NOT_STATED', 'В цитате прямо не назван именно этот возраст этого персонажа (срок работы или давность — не возраст): возраст не додумывается.');
+        // Судится вся фраза повествования, а не вырезанный кусок: «Алла сказала, что Нине тридцать» возраста Аллы не называет.
+        if (!yearsNamed(q).includes(input.adulthood.age) || !sentencesAround(t.final.narration, q).some(x => ageStated(x, input.adulthood.age, c, Object.values(state.characters))))
+          fail('AGE_NOT_STATED', `Во фразе прямо не сказано, что ${c.name} именно этого возраста («Имя в дательном падеже + N лет», «N-летняя Имя»; местоимение — только если назван один этот человек). Чужие слова, догадки, сравнения, срок работы и возраст другого не подходят: возраст не додумывается.`);
         if (c.kind === 'npc' && normalizeText(t.player_text).includes(q)) fail('AGE_NOT_STATED', 'Возраст NPC не устанавливают слова игрока.');
         if (adulthood(c) !== 'unknown') fail('INVALID_STATE', 'Возраст уже установлен; изменить его может только владелец.');
       }
@@ -344,7 +330,16 @@ export const liteHandlers = {
       if ([...extractSpeech(t.player_text), ...extractSpeech(t.final.narration)].some(s => normalizeText(s).includes(q)) || TRYING.test(q))
         fail('DEED_NOT_CONFIRMED', 'Цитата — слова персонажа или намерение, а не случившееся: исход они не подтверждают.');
       if (!normalizeText(t.final.narration).includes(q)) fail('QUOTE_NOT_IN_SOURCE', 'Цитаты нет в повествовании этого хода.');
-      const source = {turn_id: t.turn_id, quote: input.quote, by: principal.id};
+      // Вторая проверка: цитата говорит именно об этом деле и не противоречит заявленному исходу.
+      const relevant = (about, whom, actor) => {
+        if (!sentencesAround(t.final.narration, q).some(x => evidenceFor(x, about, [state.characters[whom]?.name])) && !(input.deed_id && input.link))
+          fail('EVIDENCE_UNRELATED', 'Цитата не относится к этому делу: в ней нет ни того, о чём шла речь, ни имени того, кого это касалось. Возьмите фразу, где виден сам результат, — или объясните связь в link (для поступка).');
+        const other = aboutSomeoneElse(state, q, whom);
+        if (other && !mentions(q, state.characters[actor]?.name ?? '')) fail('EVIDENCE_UNRELATED', `Цитата говорит о другом человеке (${other}).`);
+        const why = ['succeeded', 'fulfilled', 'discovered', 'partial'].includes(input.outcome) ? outcomeContradiction(t.final.narration, q, input.outcome) : null;
+        if (why) fail('DEED_NOT_CONFIRMED', `Цитата не подтверждает результат: ${why}.`);
+      };
+      const source = {turn_id: t.turn_id, quote: input.quote, by: principal.id, ...(input.link ? {link: input.link} : {})};
       const witnesses = (t.present ?? []).filter(x => state.characters[x]?.kind === 'npc');
       if (input.closeness_id) {
         if (!['happened', 'cancelled'].includes(input.outcome)) fail('INVALID_INPUT', 'Для близости: happened или cancelled.');
@@ -357,16 +352,25 @@ export const liteHandlers = {
         return {closeness_id: c.id, outcome: input.outcome};
       }
       if (input.deed_id) {
-        if (!['succeeded', 'failed'].includes(input.outcome)) fail('INVALID_INPUT', 'Для поступка: succeeded или failed.');
+        if (!['succeeded', 'failed', 'discovered'].includes(input.outcome)) fail('INVALID_INPUT', 'Для поступка: succeeded, failed или discovered (получатель обнаружил результат, не зная, кто это сделал).');
         const d = (state.deeds ?? []).find(x => x.id === input.deed_id) ?? fail('NOT_FOUND', 'Поступок не найден.');
-        if (!d.good || !['attempted', 'partial'].includes(d.outcome)) fail('INVALID_STATE', `Исход уже известен: ${d.outcome}.`);
+        const discovered = input.outcome === 'discovered';
+        if (discovered) {
+          if (!d.good || !['succeeded', 'partial'].includes(d.outcome)) fail('INVALID_STATE', 'Обнаружить можно только состоявшийся результат: сначала подтвердите исход.');
+          if (d.observers.includes(d.beneficiary) || d.found?.[d.beneficiary]) fail('INVALID_STATE', 'Получатель уже знает о результате.');
+          if (!witnesses.includes(d.beneficiary) || state.characters[d.beneficiary]?.status !== 'alive') fail('INVALID_INPUT', 'Получателя в этом ходе не было: обнаружить результат он не мог.');
+        } else if (!d.good || !['attempted', 'partial'].includes(d.outcome)) fail('INVALID_STATE', `Исход уже известен: ${d.outcome}.`);
         if (d.turn_id && t.seq < state.turns[d.turn_id].seq) fail('INVALID_INPUT', 'Подтверждающий ход раньше самого поступка.');
-        const c = confirmDeed({state, deed: d, outcome: input.outcome, witnesses});
+        relevant([d.quote, d.value, d.circumstances?.quote].filter(Boolean).join(' '), d.beneficiary, d.actor);
+        const c = confirmDeed({state, deed: d, outcome: discovered ? d.outcome : input.outcome, witnesses: discovered ? [d.beneficiary] : witnesses});
         const mind = new Mind(state);
-        for (const w of witnesses) mind.remember(w, {kind: 'observation', claim: deedClaim(c.deed), source: 'self', reliability: 0.9, circumstances: 'стало ясно, чем кончилось'});
-        const h = mind.consequences();
-        emit('outcome_confirmed', {deed: {id: d.id, outcome: input.outcome, value: c.deed.value}, source, appraisals: c.appraisals,
-          consequences: {...h, relation_deltas: [...h.relation_deltas, ...c.deltas], intentions: [...h.intentions, ...c.intentions]}});
+        for (const w of c.aware) mind.remember(w, {kind: 'observation', claim: deedClaim(c.deed), source: 'self', reliability: 0.9, circumstances: 'стало ясно, чем кончилось'});
+        for (const w of c.found) mind.remember(w, {kind: 'observation', claim: foundClaim(c.deed), source: 'self', reliability: 0.9, circumstances: 'обнаружил(а) результат; кто это сделал — неизвестно'});
+        const h = mind.consequences(), felt = caredFor({state, seed: this.store.seed(state.id), id: `${d.id}:cared`, pairs: c.cared.map(x => [x, d.actor])});
+        emit('outcome_confirmed', {deed: {id: d.id, outcome: c.deed.outcome, value: c.deed.value}, source, appraisals: c.appraisals,
+          ...(discovered ? {discovered: true} : {}), ...(c.found.length ? {found: c.found.map(npc => ({deed_id: d.id, npc, at_ms: epochMs(state) + (t.ends_ms ?? t.started_ms), turn_id: t.turn_id}))} : {}),
+          ...(d.turn_id && ['succeeded', 'partial'].includes(c.deed.outcome) ? {settled: {npc: d.beneficiary, subject: d.actor, turn_seq: state.turns[d.turn_id].seq, kind: d.kind}} : {}),
+          consequences: {...h, relation_deltas: [...h.relation_deltas, ...c.deltas, ...felt.relation_deltas], intentions: [...h.intentions, ...c.intentions], ...(felt.closeness ? {closeness: felt.closeness} : {})}});
         return {deed_id: d.id, outcome: input.outcome};
       }
       if (!['fulfilled', 'partial', 'impossible', 'cancelled'].includes(input.outcome)) fail('INVALID_INPUT', 'Для обязательства: fulfilled, partial, impossible или cancelled.');
@@ -374,11 +378,21 @@ export const liteHandlers = {
       if (!PENDING.has(o.status)) fail('INVALID_STATE', `Обязательство уже завершено (${o.status}).`);
       if (o.turn_id && t.seq <= state.turns[o.turn_id].seq) fail('INVALID_INPUT', 'Подтверждающий ход должен быть позже обещания.');
       const at = epochMs(state) + (t.ends_ms ?? t.started_ms), knows = (t.present ?? []).includes(o.to) && state.characters[o.to]?.status === 'alive';
+      const positive = ['fulfilled', 'partial'].includes(input.outcome);
+      if (o.kind === 'deliver' && positive) {
+        // Передача — это встреча с получателем, который услышал: слов о передаче и чужой уверенности мало.
+        const got = (t.present ?? []).includes(o.recipient) && state.characters[o.recipient]?.status === 'alive' && (t.actor === o.from || (t.present ?? []).includes(o.from));
+        if (!got || input.outcome === 'partial') fail('DELIVERY_REQUIRED', `Обязательство ${o.id} исполняет только передача сообщения получателю (${state.characters[o.recipient]?.name ?? o.recipient}), который рядом и слышит. Обычно это акт deliver_message.`);
+      }
+      if (positive) relevant([o.what, o.quote].filter(Boolean).join(' '), o.kind === 'deliver' ? o.recipient : o.to, o.from);
       const inTime = o.due_ms === null || at <= o.due_ms + o.window_ms;
       const status = input.outcome === 'fulfilled' && !inTime ? 'fulfilled_late' : input.outcome;
       const part = input.outcome === 'partial' ? (o.status === 'partial' ? 0 : 0.5) : input.outcome === 'fulfilled' ? (o.status === 'partial' ? 0.5 : 1) : 0;
       const d = knows ? keptDelta(state, o, part * (inTime ? 1 : 0.3)) : null;
-      emit('outcome_confirmed', {source, consequences: {relation_deltas: d ? [d] : [], obligations: {updates: [{id: o.id, status, at_ms: at, turn_id: t.turn_id, note: 'confirmed', result: input.quote, creditor_knows: knows}]}}});
+      const mind = new Mind(state), sent = o.kind === 'deliver' && input.outcome === 'fulfilled';
+      if (sent) deliverTo({mind, state, o, messenger: o.from, circumstances: 'передано лично'});
+      const heard = sent ? mind.consequences() : null;
+      emit('outcome_confirmed', {source, consequences: {...(heard ?? {}), relation_deltas: [...(heard?.relation_deltas ?? []), ...(d ? [d] : [])], obligations: {updates: [...(sent ? upstream(state, o, at, t.turn_id) : []), {id: o.id, status, at_ms: at, turn_id: t.turn_id, note: 'confirmed', result: input.quote, creditor_knows: knows}]}}});
       return {obligation_id: o.id, outcome: status};
     });
   },
@@ -390,7 +404,7 @@ export const liteHandlers = {
     const v36 = isV36(state), abs = ms => at(ms - epochMs(state));
     const nameOf = x => state.characters[x]?.name ?? x;
     /** v3.6: о чём обращение — то, что NPC сам знает: за что благодарит, какое обещание помнит. */
-    const regarding = i => (state.deeds ?? []).find(d => d.id === i.deed_id)?.value ?? (state.obligations ?? []).find(o => o.id === i.obligation)?.what;
+    const regarding = i => (state.deeds ?? []).find(d => d.id === i.deed_id)?.value ?? (state.obligations ?? []).find(o => o.id === i.obligation)?.what ?? i.need;
     const contacts = full ? state.intentions.filter(i => i.status === 'active' && i.kind === 'contact_player').map(i => ({
       intention_id: i.id, from: i.npc, from_name: state.characters[i.npc]?.name, to: i.about, mode: i.mode,
       hint: CONTACT_HINTS[i.mode], ...(v36 ? {status: i.contact_status ?? 'planned', ...(regarding(i) ? {regarding: regarding(i)} : {})} : {}),

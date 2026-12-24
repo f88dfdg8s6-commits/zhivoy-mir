@@ -115,7 +115,7 @@ export function advanceLite({state, hours, ms, seed, emit, wait = false}) {
     // v3.6: обязательства — на момент конца периода, затем взаимность, забота и ожидание.
     const mutual = isV36(state) ? (settle(), mutualPeriod({state, seed, period: k, weight, met: life.life_state.met})) : null;
     if (mutual) emit('mutual_period', {period: k, mutual});
-    const court = isV36(state) ? courtshipPeriod({state, seed, period: k, weight, met: life.life_state.met, talks: life.life_state.talks}) : null;
+    const court = isV36(state) ? courtshipPeriod({state, seed, period: k, weight, met: life.life_state.met, talks: life.life_state.talks, meetings: life.life_state.meetings}) : null;
     if (court) emit('courtship_period', {period: k, court});
     const cognition = cognitionTick({state, hours: h, seed: pseed, tick: state.clock.tick_seq});
     emit('cognition_updated', {consequences: cognition, period: k});

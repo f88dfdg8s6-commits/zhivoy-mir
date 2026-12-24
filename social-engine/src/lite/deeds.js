@@ -15,6 +15,7 @@ import {ACTS} from '../model/acts.js';
 import {activeDecisions, attachment, relation} from '../social/state.js';
 import {clamp, normalizeText, round, seededRandom} from '../util.js';
 import {absMs} from './rules.js';
+import {outcomeContradiction} from './meaning.js';
 
 /** Значимость доброго поступка — та же шкала 0..5, что тяжесть проступка (удар — 5). */
 export const GOOD_WEIGHT = Object.freeze({help: 2, care: 3, defend: 3, rescue: 5});
@@ -27,6 +28,8 @@ export const APPRAISED_ELSEWHERE = Object.freeze(new Set([...GOOD_DEEDS, 'promis
 export const VISIBLE_DEEDS = Object.freeze(new Set(['help', 'care', 'rescue']));
 /** Какая часть поступка состоялась. Попытка без результата ценится как попытка. */
 export const OUTCOME_K = Object.freeze({succeeded: 1, partial: 0.7, attempted: 0.4, failed: 0.3});
+/** Повторение одного и того же для одного человека за это время ценится всё меньше — считая по игровым часам, а не по сценам. */
+export const NOVELTY_MS = 48 * 3_600_000;
 const BLOCKING = new Set(['no_contact', 'no_cooperation', 'relationship_ended']);
 const RISK_K = {some: 1.15, high: 1.3};
 /** Ценность, названная для близкого по смыслу поступка, распространяется на него (спасение — тоже помощь). */
@@ -81,6 +84,10 @@ export function appraiseGood({npc, deed, role, rel, factor, clash = false, novel
     delta: {respect: 8 * W * base * involved * k, sympathy: 6 * W * base * involved * warm * k, trust: 5 * W * base * involved * faith * k}};
 }
 
+/** Отношение к совершившему в момент поступка: по нему же оценивается и результат, ставший известным позже. */
+const moodOf = r => ({trust: r.trust, fear: r.fear, resentment: r.resentment, dislike: r.dislike});
+/** Прежняя оценка не становится мягче от времени: новая враждебность учитывается, накопленное с тех пор доверие — нет. */
+const thenAndNow = (basis, now) => basis?.trust === undefined ? now : {...now, trust: Math.min(basis.trust, now.trust), fear: Math.max(basis.fear, now.fear), resentment: Math.max(basis.resentment, now.resentment), dislike: Math.max(basis.dislike, now.dislike)};
 const isGoodAct = a => GOOD_DEEDS.has(a.kind);
 export const actOutcome = a => a.outcome ?? 'attempted';
 
@@ -89,10 +96,12 @@ export const actOutcome = a => a.outcome ?? 'attempted';
  * speech — нормализованные реплики игрока. defend не проверяется на речь: заступаются и словами.
  */
 export const TRYING = /(^|[^а-я])(пыта(юсь|лся|лась|ясь)|попыта(юсь|лся|лась)|пробую|попробую|попробовал|старал(ся|ась)|стараюсь|хочу|собираюсь|намерен|чуть не|едва не)([^а-я]|$)/;
-export function outcomeProblem(a, speech) {
+export function outcomeProblem(a, speech, text = a.quote) {
   if (!(isGoodAct(a) || a.kind === 'keep_promise') || !['succeeded', 'partial'].includes(a.outcome)) return null;
   const q = normalizeText(a.quote);
   if (TRYING.test(q)) return 'цитата говорит о попытке, а не о результате: outcome=attempted (исход подтвердит record_outcome после сохранённого хода)';
+  const why = outcomeContradiction(text, a.quote, a.outcome);
+  if (why) return `${why}: outcome=${why.includes('неудача') ? 'failed' : 'attempted'}`;
   if (a.kind !== 'defend' && speech.some(s => normalizeText(s).includes(q))) return 'цитата — слова персонажа о поступке, а не сам поступок: слова результата не подтверждают';
   return null;
 }
@@ -118,16 +127,20 @@ export function turnDeeds({state, turnId, actorId, acts, witnessResults, hostile
     const npc = C[npcId];
     if (npc?.kind !== 'npc' || !npc.personality || !conscious(npcId)) return;
     const rel = relation(state, npcId, actorId);
-    const novelty = 1 / (1 + (state.deeds ?? []).filter(x => x.actor === actorId && x.kind === d.kind && x.beneficiary === d.beneficiary && x.scene_seq === d.scene_seq && Object.hasOwn(x.appraisals, npcId)).length);
+    const novelty = 1 / (1 + (state.deeds ?? []).filter(x => x.actor === actorId && x.kind === d.kind && x.beneficiary === d.beneficiary && at_ms - x.at_ms < NOVELTY_MS && Object.hasOwn(x.appraisals, npcId)).length);
     const a = appraiseGood({npc, deed: {...d, disliked: relation(state, npcId, d.beneficiary).dislike >= 60}, role, rel, factor: OUTCOME_K[d.outcome], clash, novelty});
-    appraisals.push({deed_id: d.id, npc: npcId, role, via: role === 'beneficiary' || role === 'harmed' ? 'self' : 'saw', label: a.label, gratitude: a.gratitude, outcome: d.outcome});
+    appraisals.push({deed_id: d.id, npc: npcId, role, via: role === 'beneficiary' || role === 'harmed' ? 'self' : 'saw', label: a.label, gratitude: a.gratitude, outcome: d.outcome,
+      basis: {novelty, ...(clash ? {clash: true} : {}), ...moodOf(rel)}});
     deltas.push({npc: npcId, subject: actorId, delta: clean(a.delta)});
   };
 
   // Добрые поступки: по одному на получателя и вид — две цитаты об одной помощи не удваивают её.
   const rank = {succeeded: 3, partial: 2, attempted: 1, failed: 0};
   const good = new Map();
-  for (const a of acts.filter(isGoodAct)) {
+  // Одни и те же слова, размеченные и помощью, и заботой, и спасением, — один поступок: остаётся самый весомый вид.
+  const same = new Map();
+  for (const a of acts.filter(isGoodAct)) { const k = `${a.target}|${normalizeText(a.quote)}`; if (!same.has(k) || GOOD_WEIGHT[a.kind] > GOOD_WEIGHT[same.get(k)]) same.set(k, a.kind); }
+  for (const a of acts.filter(x => isGoodAct(x) && same.get(`${x.target}|${normalizeText(x.quote)}`) === x.kind)) {
     const key = `${a.kind}|${a.target}`, cur = good.get(key);
     if (!cur || rank[actOutcome(a)] > rank[actOutcome(cur)]) good.set(key, a);
   }
@@ -203,8 +216,10 @@ export function linkClaim({state, mind, speaker, claim}) {
  */
 export function appraiseHeard({state, npc, m, pending, rel}) {
   const c = m.claim;
-  if (!c.good || c.negated || c.subject === npc.id || m.source === c.subject) return null;
+  if (!c.good || c.negated || c.subject === npc.id) return null;
   const d = c.deed_id ? (state.deeds ?? []).find(x => x.id === c.deed_id) : null;
+  // Признание самого совершившего — не похвала себе, только если слушатель сам обнаружил результат, не зная, чей он.
+  if (m.source === c.subject && !(d?.found?.[npc.id] && d.beneficiary === npc.id)) return null;
   const outcome = d ? ['partial', 'attempted', 'failed'].find(o => c.value.startsWith(PREFIX[o])) ?? 'succeeded' : 'succeeded';
   const prior = c.deed_id ? pending.get(c.deed_id) ?? d?.appraisals[npc.id] : null;
   const factor = OUTCOME_K[outcome] - (prior ? OUTCOME_K[prior.outcome] : 0);
@@ -219,21 +234,36 @@ export function appraiseHeard({state, npc, m, pending, rel}) {
     appraisal: c.deed_id ? {deed_id: c.deed_id, npc: npc.id, role: 'heard', via: 'heard', source: m.source, reliability: m.reliability, label: a.label, gratitude: Math.max(prior?.gratitude ?? 0, a.gratitude), outcome} : null};
 }
 
-/** Подтверждённый исход попытки: что узнают участники хода и насколько это меняет их прежнюю оценку. */
+/** Что обнаружил получатель, не видевший, кто это сделал: результат есть, исполнитель неизвестен, ссылки на поступок нет. */
+export const foundClaim = d => { const {deed_id, ...c} = deedClaim(d); return {...c, subject: '?'}; };
+
+/**
+ * Подтверждённый исход попытки. Событие, исполнитель, намерение, попытка, результат, обнаружение результата и авторство —
+ * разные сведения, и каждый узнаёт только доступное ему:
+ *   кто воспринимал сам поступок (deed.observers) и видит исход — знает, чьих это рук дело; его оценка дополняется ровно до той,
+ *     какой была бы сразу (исходные новизна, обстоятельства и отношение: подтверждение — не новая услуга);
+ *   получатель, который исполнителя не видел, обнаруживает только результат: ни благодарности, ни памяти об авторе;
+ *   остальные присутствующие ничего о поступке не узнают.
+ * Авторство может установиться позже — признанием или рассказом очевидца (appraiseHeard): оценка применяется один раз.
+ */
 export function confirmDeed({state, deed, outcome, witnesses}) {
   const after = {...deed, outcome, value: deedName(deed.kind, outcome, state.characters[deed.beneficiary]?.name ?? deed.beneficiary)};
-  const appraisals = [], deltas = [], intentions = [];
-  for (const id of witnesses) {
+  const appraisals = [], deltas = [], intentions = [], cared = [], here = witnesses.filter(id => state.characters[id]?.kind === 'npc' && state.characters[id].status === 'alive' && state.characters[id].personality);
+  const aware = here.filter(id => deed.observers.includes(id));
+  for (const id of aware) {
     const npc = state.characters[id];
-    if (npc?.kind !== 'npc' || npc.status !== 'alive' || !npc.personality) continue;
-    const prior = deed.appraisals[id], role = id === deed.beneficiary ? 'beneficiary' : prior?.role ?? 'witness';
+    const prior = deed.appraisals[id], role = prior?.role ?? (id === deed.beneficiary ? 'beneficiary' : 'witness');
     const factor = OUTCOME_K[outcome] - (prior ? OUTCOME_K[prior.outcome] : 0);
-    const a = appraiseGood({npc, deed: {...after, disliked: relation(state, id, deed.beneficiary).dislike >= 60}, role, rel: relation(state, id, deed.actor), factor: OUTCOME_K[outcome]});
-    appraisals.push({deed_id: deed.id, npc: id, role, via: role === 'beneficiary' ? 'self' : 'saw', label: factor > 0 ? a.label : prior.label, gratitude: Math.max(prior?.gratitude ?? 0, a.gratitude), outcome});
-    if (factor > 0) intentions.push(...deedIntentions({state, npc, deed: after, gratitude: a.gratitude, label: a.label, rng: seededRandom(`${state.id}:confirmed:${id}:${deed.id}`)}));
-    if (factor > 0) deltas.push({npc: id, subject: deed.actor, delta: clean(Object.fromEntries(Object.entries(a.delta).map(([k, v]) => [k, v * factor / OUTCOME_K[outcome]])))});
+    const a = appraiseGood({npc, deed: {...after, disliked: relation(state, id, deed.beneficiary).dislike >= 60}, role, rel: thenAndNow(prior?.basis, relation(state, id, deed.actor)), factor: OUTCOME_K[outcome],
+      novelty: prior?.basis?.novelty ?? 1, clash: !!prior?.basis?.clash});
+    appraisals.push({deed_id: deed.id, npc: id, role, via: role === 'beneficiary' ? 'self' : 'saw', label: factor > 0 ? a.label : prior.label, gratitude: Math.max(prior?.gratitude ?? 0, a.gratitude), outcome, ...(prior?.basis ? {basis: prior.basis} : {})});
+    if (!(factor > 0)) continue;
+    if (role === 'beneficiary' && a.gratitude >= 0.5 && !((prior?.gratitude ?? 0) >= 0.5)) cared.push(id);
+    intentions.push(...deedIntentions({state, npc, deed: after, gratitude: a.gratitude, label: a.label, rng: seededRandom(`${state.id}:confirmed:${id}:${deed.id}`)}));
+    deltas.push({npc: id, subject: deed.actor, delta: clean(Object.fromEntries(Object.entries(a.delta).map(([k, v]) => [k, v * factor / OUTCOME_K[outcome]])))});
   }
-  return {deed: after, appraisals, intentions, deltas: deltas.filter(x => Object.keys(x.delta).length)};
+  const found = OUTCOME_K[outcome] > OUTCOME_K.attempted && here.includes(deed.beneficiary) && !aware.includes(deed.beneficiary) && !deed.found?.[deed.beneficiary] ? [deed.beneficiary] : [];
+  return {deed: after, appraisals, intentions, aware, found, cared, deltas: deltas.filter(x => Object.keys(x.delta).length)};
 }
 
 /**
@@ -259,10 +289,11 @@ export function deedIntentions({state, npc, deed, gratitude, label, rng}) {
 }
 
 /** Применение (редьюсер): записи поступков и оценки. */
-export function applyDeeds(state, {records = [], appraisals = []}) {
+export function applyDeeds(state, {records = [], appraisals = [], found = []}) {
   if (records.length) { state.deeds ??= []; for (const r of records) state.deeds.push({...r, appraisals: {}}); }
   for (const {deed_id, npc, ...a} of appraisals) {
     const d = (state.deeds ?? []).find(x => x.id === deed_id);
     if (d) d.appraisals[npc] = {...a, at_turn_seq: state.turn_seq};
   }
+  for (const {deed_id, npc, at_ms, turn_id} of found) { const d = (state.deeds ?? []).find(x => x.id === deed_id); if (d) (d.found ??= {})[npc] = {at_ms, turn_id}; }
 }

@@ -33,3 +33,10 @@ export function absMs(state) {
   const d = new Date(parseStart(state.calendar?.start ?? '2000-01-01T00:00'));
   return (d.getUTCHours() * 60 + d.getUTCMinutes()) * 60_000 + (state.clock.social_ms ?? Math.round(state.clock.social_hours * HOUR));
 }
+/** v3.6: номер самого раннего хода, закончившегося не раньше чем ms назад: «недавно» — это игровое время, а не номер сцены. */
+export function seqSince(state, ms) {
+  const from = (state.clock.social_ms ?? Math.round(state.clock.social_hours * HOUR)) - ms;
+  let seq = state.turn_seq;
+  for (let i = state.turn_order.length - 1; i >= 0; i--) { const t = state.turns[state.turn_order[i]]; if ((t.ends_ms ?? t.started_ms ?? 0) < from) break; seq = t.seq; }
+  return seq;
+}

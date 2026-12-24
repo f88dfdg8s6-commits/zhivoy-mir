@@ -80,7 +80,8 @@ test('36-06 исход попытки подтверждается сохран�
   const mid = rel(ctx, u, 'nina');
   const line = '*Огонь остался позади, она дышит.*';
   const t = play(ctx, u, [act('small_talk', 'vera', 'оглядываюсь на Веру')], {lines: [line]});
-  const confirm = (quote, turn_id = t.turn_id) => ctx.narrator('record_outcome', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), deed_id: id, outcome: 'succeeded', turn_id, quote});
+  const confirm = (quote, turn_id = t.turn_id, link = 'огонь — это горящая машина, из которой её вытащили') => ctx.narrator('record_outcome', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), deed_id: id, outcome: 'succeeded', turn_id, quote, ...(link ? {link} : {})});
+  rejects(() => confirm('Огонь остался позади, она дышит', t.turn_id, null), 'EVIDENCE_UNRELATED'); // связь видна только из смысла: её называет рассказчик
   rejects(() => confirm('Огонь потушили пожарные'), 'QUOTE_NOT_IN_SOURCE');
   confirm('Огонь остался позади, она дышит');
   const st = state(ctx, u);
@@ -303,7 +304,7 @@ test('36-24 попытка, затем подтверждённый успех �
     play(ctx, u, [RESCUE('nina', mode === 'direct' ? 'succeeded' : 'attempted')], {seconds: 0});
     if (mode === 'steps') {
       const t = play(ctx, u, [act('small_talk', 'vera', 'оглядываюсь')], {seconds: 0, lines: ['*Огонь остался позади.*']});
-      ctx.narrator('record_outcome', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), deed_id: state(ctx, u).deeds[0].id, outcome: 'succeeded', turn_id: t.turn_id, quote: 'Огонь остался позади'});
+      ctx.narrator('record_outcome', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), deed_id: state(ctx, u).deeds[0].id, outcome: 'succeeded', turn_id: t.turn_id, quote: 'Огонь остался позади', link: 'огонь — горящая машина, из которой вытащили'});
     }
     gain[mode] = diff(b, rel(ctx, u, 'nina'));
   }

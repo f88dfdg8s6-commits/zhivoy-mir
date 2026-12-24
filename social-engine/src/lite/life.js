@@ -152,7 +152,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
   const L = state.life ?? {day: {index: -1, met: []}, last_together: {}, reappraised: {}, accounted_from: 0};
   const day = Math.floor(period / DAY_PERIODS);
   const endMs = (period + 1) * PERIOD_MS;
-  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [], met = [], talks = [], reappraised = [], talked = {};
+  const deltas = {}, events = [], intentions = [], bonds = [], decisions = [], met = [], talks = [], meetings = [], reappraised = [], talked = {};
   const mind = new Mind(state, {tick, rng});
   mind.deltas = deltas; // последствия выводов Cognition Engine и жизни — в одном наборе изменений
   const npcs = Object.values(state.characters).filter(c => isNpc(c) && isAlive(c) && social(c)).sort((a, b) => a.id.localeCompare(b.id));
@@ -275,19 +275,21 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     let meet = ((0.1 + 0.5 * (social(a).sociability + social(b).sociability) / 2) * (acquainted ? 1 : 0.35)
       + 0.25 * Math.max(attachment(a, b.id), attachment(b, a.id))) * weight;
     // Такт не меняет частоты общения: ожидаемое число встреч за период прежнее, точнее только время встречи.
-    let place = null;
+    let place = null, when = null;
     if (v36) {
       const T = Math.max(beatFrom, from) < beatTo ? W.together(a.id, b.id, Math.max(beatFrom, from), beatTo) : {share: 0, same: 0};
-      place = T.place_id ?? null;
+      place = T.place_id ?? null; when = [T.from, T.to];
       // Незнакомые из одного круга сходятся только там, где бывают оба: в гости к незнакомому не идут.
       meet = clamp(meet / Math.max(weight, 1e-6), 0, 0.95) / BEATS * (acquainted ? T.share : T.same) * (beatTo - Math.max(beatFrom, from)) / (beatTo - beatFrom) * (avoiding(a.id, b.id) ? 0.2 : 1);
     } else if (v34) meet = clamp(meet, 0, 0.95) / BEATS * freeOf(a.id) * freeOf(b.id) * (avoiding(a.id, b.id) ? 0.2 : 1);
     const where = place ? {place_id: place} : {};
-    // Очевидец — тот, кто был там же; где встретились, неизвестно — люди тех же кругов, как прежде.
-    const around = (o, x, y) => (place ? W.at(o.id, (beatFrom + beatTo) / 2)?.place_id === place : shared(social(o).circles, [...social(x).circles, ...social(y).circles]).length > 0);
+    // v3.6: очевидец — только тот, кто физически был там же и тогда же (whereabouts.couldSee) и сам не ушёл в это время в гости.
+    const around = (o, x) => (v36 ? W.couldSee(o.id, place, ...when, [a.id, b.id]) > 0 && !meetings.some(m => m.beat === beat && m.place_id !== place && m.pair.split('|').includes(o.id))
+      : shared(social(o).circles, social(x).circles).length > 0);
     if (rng() >= meet) continue;
     if (v34) { busy.add(a.id); busy.add(b.id); }
     met.push(pairKey(a.id, b.id));
+    if (v36) meetings.push({pair: pairKey(a.id, b.id), place_id: place, from: when[0], to: when[1], beat});
     if (!acquainted) push({kind: 'npc_met', from: a.id, to: b.id, ...where});
     const comp = compatibility(a, b);
     const moods = {};
@@ -341,7 +343,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       // Ошибочное толкование: тёплый, но не романтический разговор подозрительный свидетель может принять за флирт.
       if ((!v36 || adults(x, y)) && moods[x.id] > 0.35 && moods[y.id] > 0.35 && partnerOf(x.id) !== y.id && (interested(x, y) || interested(y, x))) {
         for (const o of npcs) {
-          if (o === x || o === y || !(o.personality.cognition?.suspicion >= 0.6) || !(place ? around(o, x, y) : shared(social(o).circles, social(x).circles).length)) continue;
+          if (o === x || o === y || !(o.personality.cognition?.suspicion >= 0.6) || !around(o, x)) continue;
           if (rng() < 0.04 * social(o).sociability * o.personality.cognition.suspicion)
             observe(o.id, claim('flirted', x.id, y.id), 0.3, `видел(а) ${nameOf(x.id)} и ${nameOf(y.id)} вдвоём; показалось, что они заигрывают`);
         }
@@ -585,7 +587,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
 
   const c = {origin: `life:p${period}`, tick, period, weight, relation_deltas: Object.values(deltas), social_events: events,
     intentions: [...mind.intentions, ...intentions], bonds, decisions_created: [...mind.decisions, ...decisions], cognition: mind.patch(),
-    life_state: {day, met: [...new Set(met)].sort(), reflected, reappraised, ...(talks.length ? {talks: [...new Set(talks)].sort()} : {}), ...(Object.keys(talked).length ? {talked} : {})}};
+    life_state: {day, met: [...new Set(met)].sort(), reflected, reappraised, ...(talks.length ? {talks: [...new Set(talks)].sort()} : {}), ...(meetings.length ? {meetings} : {}), ...(Object.keys(talked).length ? {talked} : {})}};
   c.hash = hashOf(c);
   return c;
 }

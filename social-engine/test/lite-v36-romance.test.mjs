@@ -9,7 +9,8 @@ import {createHttpServer} from '../src/mcp/server.js';
 import {PULL, agreementOf, decide, feelings, fidelity, flirtOutcome, kin, ownWish, partnerOf, pull, quality, respond} from '../src/lite/hearts.js';
 import {CLOSENESS_ACTS, STEP_TEXT, closenessView, courtshipPeriod} from '../src/lite/courtship.js';
 import {adulthood} from '../src/model/character.js';
-import {ageStated, statedAges} from '../src/lite/tools.js';
+import {ageStated} from '../src/lite/tools.js';
+import {agesOf} from '../src/lite/meaning.js';
 
 import {socialLife} from '../src/lite/time.js';
 import {narratorSafe} from '../src/lite/stance.js';
@@ -246,6 +247,7 @@ test('36-C11 возраст: неизвестный закрывает ветк�
   assert.ok(b.romance <= a.romance && b.attraction <= a.attraction && b.safety < a.safety);
 });
 
+const ALLA = {id: 'alla', name: 'Алла Крылова', gender: 'female'}, PEOPLE = [ALLA, {id: 'nina', name: 'Нина Соколова', gender: 'female'}, {id: 'gleb', name: 'Глеб', gender: 'male'}];
 test('36-C12 возраст устанавливает только прямое указание в сохранённом повествовании; изменить его нельзя', () => {
   const ctx = liteSetup(), u = world(ctx, 'canon', {keep: ['alla'], patch: {...PAIR(), alla: all(PAIR().alla, c => { delete c.age; })}}); alone(ctx, u);
   const t = play(ctx, u, [act('small_talk', 'alla', 'Тебе сорок лет')], {lines: ['*Алле двадцать семь лет, и она этого не скрывает. Работает девять лет.*']}).turn_id;
@@ -254,9 +256,12 @@ test('36-C12 возраст устанавливает только прямое
   // Срок — не возраст: стаж, давность и чужой возраст ветку не открывают и не закрывают.
   fails('AGE_NOT_STATED', () => rec('Работает девять лет', 9));
   for (const [q, n] of [['Работает здесь двадцать лет', 20], ['Алла прожила тут двадцать лет', 20], ['Алла с двадцатилетним стажем', 20], ['Это было тридцать лет назад', 30], ['Дому сорок лет', 40], ['Глебу тридцать шесть лет', 36], ['Алле двадцать лет назад подарили часы', 20]])
-    assert.equal(ageStated(q, n, 'Алла Крылова'), false, q);
-  for (const [q, n] of [['Алле двадцать семь лет', 27], ['Ей 27 лет', 27], ['Алла, 27-летняя врач', 27], ['Алле исполнилось тридцать три года', 33], ['Алла в свои сорок лет', 40]])
-    assert.equal(ageStated(q, n, 'Алла Крылова'), true, q);
+    assert.equal(ageStated(q, n, ALLA, PEOPLE), false, q);
+  for (const [q, n] of [['Алле двадцать семь лет', 27], ['Алла задумалась. Ей 27 лет', 27], ['Алла, 27-летняя врач', 27], ['Алле исполнилось тридцать три года', 33], ['Алла в свои сорок лет', 40]])
+    assert.equal(ageStated(q, n, ALLA, PEOPLE), true, q);
+  // Два имени и один возраст: он принадлежит тому, к кому грамматически относится, — и никому, если это не ясно.
+  for (const [q, n, whose] of [['Алле и Нине по 30 лет', 30, []], ['Алла посмотрела на Нину: ей 30 лет', 30, []], ['Алле, сестре Нины, 30 лет', 30, []], ['Алле 30 лет, Нина рядом', 30, ['alla']], ['Рядом с Аллой стояла тридцатилетняя Нина', 30, ['nina']], ['Ей 27 лет', 27, []]])
+    assert.deepEqual(PEOPLE.filter(c => ageStated(q, n, c, PEOPLE)).map(c => c.id), whose, q);
   fails('INVALID_INPUT', () => rec('Алле двадцать семь лет', 27, {kind: 'assumption', holder: 'alla'}));
   assert.equal(ctx.narrator('get_character', {universe_id: u, character_id: 'alla'}).adulthood, 'unknown');
   assert.deepEqual(ctx.narrator('get_turn_context', {universe_id: u}).romance_closed_for, ['alla']);
@@ -264,8 +269,9 @@ test('36-C12 возраст устанавливает только прямое
   fails('INVALID_STATE', () => rec('Алле двадцать семь лет', 27));
   assert.equal(ctx.narrator('get_turn_context', {universe_id: u}).romance_closed_for, undefined);
   play(ctx, u, [ask('date')]);
-  assert.deepEqual(statedAges('ей 27 лет'), [27]); assert.deepEqual(statedAges('27-летняя'), [27]); assert.deepEqual(statedAges('исполнилось семнадцать лет'), [17]); assert.deepEqual(statedAges('двадцати семи лет'), [27]);
-  assert.deepEqual(statedAges('взрослая женщина с дипломом, дом 27'), []); assert.deepEqual(statedAges('двадцать лет'), [20]);
+  const ages = q => agesOf(q, ALLA, PEOPLE);
+  assert.deepEqual(ages('Алле 27 лет'), [27]); assert.deepEqual(ages('27-летняя Алла'), [27]); assert.deepEqual(ages('Алле исполнилось семнадцать лет'), [17]); assert.deepEqual(ages('Алле двадцать один год'), [21]);
+  assert.deepEqual(ages('Алла — взрослая женщина с дипломом, дом 27'), []); assert.deepEqual(ages('Алле двадцать лет'), [20]);
   assert.equal(adulthood({public_description: 'взрослая'}), 'unknown');
 });
 
@@ -324,7 +330,8 @@ test('36-C15 согласие отзывно обеими сторонами и 
   const v = mk('cons2'); play(ctx, v, [ask('intimacy')]); const d = last(ctx, v);
   const s = play(ctx, v, [act('persuade', 'alla', 'Быстрее давай')]);
   assert.deepEqual([log(ctx, v)[0].status, log(ctx, v)[0].by], ['withdrawn', 'alla']); assert.ok(s.res.consequences.reactions.some(x => x.reaction === 'withdraws'));
-  fails('INVALID_INPUT', () => play(ctx, v, [act('withdraw_consent', 'alla', 'Стоп')]));
+  // «Стоп» принимается и тогда, когда отзывать уже нечего: отказать в остановке сервер не вправе.
+  play(ctx, v, [act('withdraw_consent', 'alla', 'Стоп')]); assert.deepEqual(log(ctx, v).map(x => x.status), ['withdrawn']);
   assert.equal(d.step, 'intimacy');
   // Согласие прошлой сцены не действует в новой.
   const w = mk('cons3'); play(ctx, w, [ask('intimacy')]); const e = last(ctx, w); alone(ctx, w);

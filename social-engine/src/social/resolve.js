@@ -38,8 +38,9 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
   const turnSeq = state.turn_seq;
   const targets = [...new Set(acts.map(a => a.target))].filter(t => isNpc(state.characters[t]) && isAlive(state.characters[t]));
   const witnesses = !acts.length ? [] : presentNpcs(state).filter(p => p.id !== actorId && !targets.includes(p.id) && isAlive(state.characters[p.id]));
-  const audience = witnesses.length;
   const v36 = isV36(state);
+  // v3.6: адресат одной реплики — такой же очевидец всего остального, что происходит при нём. Зрители — для каждого свои.
+  const onlookers = t => (v36 ? presentNpcs(state).filter(p => p.id !== actorId && p.id !== t && isAlive(state.characters[p.id])).length : witnesses.length);
   // v3.6: совершённое и не совершённое различаются и в памяти, и в истории: попытка помочь — не помощь.
   const done = a => !v36 || !(GOOD_DEEDS.has(a.kind) || a.kind === 'keep_promise') || ['succeeded', 'partial'].includes(actOutcome(a));
   const weightOf = list => v36 ? Math.max(0, ...list.filter(a => GOOD_DEEDS.has(a.kind)).map(a => Math.max(1, Math.round(GOOD_WEIGHT[a.kind] * OUTCOME_K[actOutcome(a)])))) : 0;
@@ -51,7 +52,7 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
     const rng = rngFor(t);
     const own = acts.filter(a => a.target === t);
     const flirt = v36 ? flirtOf({state, seed, npc, actorId, acts: own, turnId}) : null;
-    const res = appraiseTarget({state, npc, actorId, acts: own, rng, turnSeq, audience, flirt});
+    const res = appraiseTarget({state, npc, actorId, acts: own, rng, turnSeq, audience: onlookers(t), flirt});
     if (flirt) res.flirt = flirt;
     if (res.repairs.length) {
       const rel = applyDelta(relation(state, t, actorId), res.deltas[0]?.delta ?? {});
@@ -65,6 +66,13 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
   }
   const witnessResults = witnesses.map(w => appraiseWitness({state, npc: state.characters[w.id], presence: w, actorId,
     acts, targetResults, rng: rngFor('w:' + w.id)}));
+  if (v36) for (const t of targets.filter(x => acts.some(a => a.target !== x))) {
+    const w = appraiseWitness({state, npc: state.characters[t], presence: state.scene.present.find(p => p.id === t), actorId, acts: acts.filter(a => a.target !== t),
+      targetResults: targetResults.filter(r => r.npc !== t), rng: rngFor('w:' + t)});
+    if (!w.seen.length && !w.knowledge.length) continue;
+    // Отвечает адресат по-прежнему на своё; отдельная реакция очевидца обязательна, только когда на глазах нападение.
+    witnessResults.push(w.forced ? w : {...w, silent: true, actions: []});
+  }
   if (v36) for (const r of witnessResults) for (const k of r.knowledge) if (k.about === actorId && k.kind === 'observation' && weightOf(r.seen)) k.weight = weightOf(r.seen);
 
   let n = 0, m = 0;
@@ -73,7 +81,7 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
   for (const r of [...targetResults, ...witnessResults]) {
     const name = state.characters[r.npc].name;
     const acted = (r.actions ?? []).map(a => a.label);
-    if (!r.answers_only) {
+    if (!r.answers_only && !r.silent) {
       // Неизменная реакция свидетеля (та же, что в прошлом ходе этой сцены, без новых действий) повторно изображать не обязательно.
       // v3.5 (правка Б2): ответ свидетеля на нападение изображается всегда.
       const optional = r.role === 'witness' && !r.forced && !acted.length && prevWitness[r.npc] === r.reaction;
@@ -110,14 +118,14 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
   };
   // v3.5, правка В1: поступки, ставшие сведениями (пострадавший и воспринявшие очевидцы). Записывает в память engine.resolve.
   if (isV35(state) && !state.scene.present.find(p => p.id === actorId)?.concealed) {
-    const isPublic = state.scene.publicness === 'public' && audience > 0;
     const deeds = [];
     for (const t of targets) {
+      const isPublic = state.scene.publicness === 'public' && onlookers(t) > 0;
       const d = deedOf(acts.filter(a => a.target === t).map(a => a.kind), {isPublic});
       if (d) deeds.push({npc: t, target: t, ...d, far: false});
     }
     for (const w of witnessResults) for (const d of w.deeds ?? [])
-      deeds.push({npc: w.npc, ...d, far: witnesses.find(x => x.id === w.npc)?.distance === 'far'});
+      deeds.push({npc: w.npc, ...d, far: state.scene.present.find(x => x.id === w.npc)?.distance === 'far'});
     if (deeds.length) consequences.deeds = deeds;
   }
   // v3.6: поступки (в обе стороны), их оценка каждым, кто воспринял, и обязательства.

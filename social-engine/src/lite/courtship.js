@@ -10,6 +10,7 @@ import {adulthood} from '../model/character.js';
 import {addDelta, isAlive, isNpc, relation} from '../social/state.js';
 import {Mind} from '../cognition/mind.js';
 import {clamp, fail, hashOf, normalizeText, round, seededRandom} from '../util.js';
+import {consentContradiction, spokenContradiction} from './meaning.js';
 import {absMs} from './rules.js';
 import {whereabouts} from './whereabouts.js';
 import {GOOD_TALK, agreementOf, closed, cooling, decide, feelings, fidelity, flirtLabel, flirtOutcome, heartKey, lastRefusal, milestones, ownWish, partnerOf, pull, quality, seenCount} from './hearts.js';
@@ -29,12 +30,14 @@ export const OFFER_LABEL = {date: 'зовёт игрока провести вр
   relationship: 'признаётся игроку в чувствах и предлагает быть вместе', flirt: 'заигрывает с игроком'};
 
 const INTIMATE = /(поцелу|целова|переспа|заняться любовью|в постель|обними меня|обнимемся)/;
-const NEGATIVE = /(^|[^а-яё])(нет|не хочу|не надо|не могу|не буду|нельзя|отстань|прекрати|остановись|стоп|хватит)([^а-яё]|$)/;
-/** Структурные расхождения разбора: интимное предложение под видом просьбы и «согласие» из слов отказа. */
-export function closenessProblems(a) {
+/** Структурные расхождения разбора: интимное предложение под видом просьбы, «согласие» без согласия, признание, которого вслух не было. */
+export function closenessProblems(a, text = a.quote) {
   const q = normalizeText(a.quote).toLowerCase(), out = [];
   if (['request', 'ask_personal'].includes(a.kind) && INTIMATE.test(q)) out.push({detected: 'closeness', message: 'предложение близости — не бытовая просьба: передайте propose_closeness с closeness.step'});
-  if (a.kind === 'answer_proposal' && a.closeness?.answer === 'accept' && NEGATIVE.test(q)) out.push({detected: 'refusal', message: 'в цитате отказ: closeness.answer не может быть accept'});
+  const no = a.kind === 'answer_proposal' && a.closeness?.answer === 'accept' ? consentContradiction(text, a.quote) : null;
+  if (no) out.push({detected: 'no_consent', firm: true, message: `это не согласие (${no}): closeness.answer не может быть accept. Молчание, сомнение и условие согласием не считаются`});
+  const unsaid = ['propose_closeness', 'confess_feelings', 'flirt', 'break_up'].includes(a.kind) ? spokenContradiction(text, a.quote) : null;
+  if (unsaid) out.push({detected: 'not_said', message: `вслух этого не было (${unsaid})`});
   return out;
 }
 const openOf = (state, a, b) => (state.closeness ?? []).filter(c => OPEN.has(c.status) && [c.from, c.to].includes(a) && [c.from, c.to].includes(b));
@@ -50,7 +53,7 @@ export function validateCloseness(state, actorId, acts) {
     if (actor.kind !== 'player') bad(`Акт ${a.kind}: о близости и парах NPC решают сами (движок), рассказчик за них не предлагает и не соглашается.`);
     if (!isNpc(target)) bad(`Акт ${a.kind} обращён к NPC.`);
     if (a.kind === 'break_up') { if (partnerOf(state, actorId)?.id !== a.target) bad('break_up — только для действующей пары.'); continue; }
-    if (a.kind === 'withdraw_consent') { if (!openOf(state, actorId, a.target).length) bad('Отзывать нечего: открытых предложений и согласий с этим персонажем нет.'); continue; }
+    if (a.kind === 'withdraw_consent') { if (c?.proposal_id && !(state.closeness ?? []).some(x => x.id === c.proposal_id && [x.from, x.to].includes(actorId) && [x.from, x.to].includes(a.target))) bad(`Предложения ${c.proposal_id} между этими людьми нет: чтобы отозвать всё, передайте withdraw_consent без closeness.`); continue; } // «стоп» принимается всегда
     const p = a.kind === 'answer_proposal' ? (state.closeness ?? []).find(x => x.id === c?.proposal_id) : null;
     if (a.kind === 'answer_proposal') {
       if (!c?.answer || !c.proposal_id) bad('answer_proposal: нужны closeness.proposal_id и closeness.answer (accept, decline, unsure).');
@@ -157,50 +160,68 @@ export function turnHearts({state, seed, turnId, actorId, acts, results, witness
       L.updates.push({id: c.id, status: 'withdrawn', by: t, at_ms: absMs(state), ...refusalMark(state, t, actorId)});
       if (c.status === 'accepted') say(own.find(a => ACTS[a.kind].severity >= 2 || PRESSURE.has(a.kind)), 'withdraws', `передумывает: ${STEP_TEXT[c.step]} — больше нет`);
     }
-    const gone = id => L.updates.some(u => u.id === id);
-    const stop = once('withdraw_consent');
-    if (stop) {
-      for (const c of openOf(state, t, actorId)) if (!gone(c.id)) L.updates.push({id: c.id, status: 'withdrawn', by: actorId, at_ms: absMs(state), ...refusalMark(state, actorId, t)});
-      say(stop, 'accepts_stop', 'сразу останавливается и принимает это');
-    }
-    if (once('break_up')) {
-      const p = partnerOf(state, actorId);
-      L.bonds.push(p.bond ? endBond(p.bond, actorId, 'решение игрока') : endBond({a: actorId < t ? actorId : t, b: actorId < t ? t : actorId}, actorId, 'решение игрока'));
-      add(t, actorId, {resentment: round(12 * npc.personality.grudge.holds), romance: -round(Math.min(feelings(state, t, actorId).romance, 8))});
-      for (const c of openOf(state, t, actorId)) if (!gone(c.id)) L.updates.push({id: c.id, status: 'cancelled', at_ms: absMs(state)});
-      say(once('break_up'), 'hears_end', (npc.personality.cognition?.discretion ?? 0.5) >= 0.65 ? 'выслушивает и держит лицо' : 'тяжело принимает услышанное');
-    }
-    for (const a of own.filter(x => x.kind === 'answer_proposal')) {
-      const c = state.closeness.find(x => x.id === a.closeness.proposal_id);
-      if (gone(c.id)) continue;
-      const answer = {accept: 'accepted', decline: 'declined', unsure: 'unsure'}[a.closeness.answer];
-      if (answer === 'accepted') {
-        const now = AT_ONCE.has(c.step);
-        L.updates.push({id: c.id, status: now ? 'happened' : 'accepted', at_ms: absMs(state), scene_seq: state.clock.scene_seq, turn_id: turnId});
-        if (now) { happen(c.from, c.to, c.step, c.id); if (c.step === 'relationship') L.bonds.push(coupleBond(state, t, actorId)); }
-        say(a, 'answer_heard', `принимает согласие: ${STEP_TEXT[c.step]}`);
+    // Слова хода действуют в том порядке, в каком сказаны, а шаг происходит, только когда сообщение дочитано до конца:
+    // «поцелуй меня… нет, стоп» — это «стоп». Согласие, отозванное хотя бы раз, в этом же сообщении не возвращается:
+    // новое предложение после «стоп» — отдельная запись со своим решением.
+    const drafts = [], held = new Map(); // drafts — предложения этого хода; held — решённое в этом ходе о прежних записях
+    const asked = new Set(), answers = {}, decided = new Map();
+    const settle = (c, patch) => { L.updates = L.updates.filter(u => u.id !== c.id); L.updates.push({id: c.id, at_ms: absMs(state), ...patch}); held.set(c.id, patch.status); };
+    for (const u of L.updates) held.set(u.id, u.status);
+    const statusOf = c => held.get(c.id) ?? c.status;
+    for (const a of own.filter(x => CLOSENESS_ACTS.has(x.kind))) {
+      if (a.kind === 'withdraw_consent') {
+        const {proposal_id, step} = a.closeness ?? {}, hit = c => (!proposal_id || c.id === proposal_id) && (!step || c.step === step);
+        for (const c of (state.closeness ?? []).filter(c => OPEN.has(statusOf(c)) && [c.from, c.to].includes(t) && [c.from, c.to].includes(actorId) && hit(c)))
+          settle(c, {status: 'withdrawn', by: actorId, ...refusalMark(state, actorId, t)});
+        // Принятое и начатое этим же сообщением ещё не произошло — оно тоже остановлено.
+        for (const d of drafts) if (!proposal_id && (!step || d.step === step) && d.status !== 'declined') Object.assign(d, {status: 'withdrawn', by: actorId, ...refusalMark(state, actorId, t)});
+        if (a === once('withdraw_consent')) say(a, 'accepts_stop', 'сразу останавливается и принимает это');
+      } else if (a.kind === 'break_up') {
+        if (a !== once('break_up')) continue;
+        const p = partnerOf(state, actorId);
+        L.bonds.push(p.bond ? endBond(p.bond, actorId, 'решение игрока') : endBond({a: actorId < t ? actorId : t, b: actorId < t ? t : actorId}, actorId, 'решение игрока'));
+        add(t, actorId, {resentment: round(12 * npc.personality.grudge.holds), romance: -round(Math.min(feelings(state, t, actorId).romance, 8))});
+        for (const c of openOf(state, t, actorId)) if (OPEN.has(statusOf(c))) settle(c, {status: 'cancelled'});
+        for (const d of drafts) if (OPEN.has(d.status)) d.status = 'cancelled';
+        say(a, 'hears_end', (npc.personality.cognition?.discretion ?? 0.5) >= 0.65 ? 'выслушивает и держит лицо' : 'тяжело принимает услышанное');
+      } else if (a.kind === 'answer_proposal') {
+        const c = state.closeness.find(x => x.id === a.closeness.proposal_id), answer = {accept: 'accepted', decline: 'declined', unsure: 'unsure'}[a.closeness.answer];
+        // Передумать в сторону отказа можно до конца сообщения; обратно — только новым ответом в другой раз.
+        if (held.has(c.id) && !(answer !== 'accepted' && held.get(c.id) === 'accepted')) continue;
+        if (answer === 'accepted') settle(c, {status: 'accepted', scene_seq: state.clock.scene_seq, turn_id: turnId});
+        else settle(c, {status: answer, ...(a.closeness.final ? {final: true} : {}), ...refusalMark(state, actorId, t)});
+        answers[c.id] = a;
       } else {
-        L.updates.push({id: c.id, status: answer, at_ms: absMs(state), ...(a.closeness.final ? {final: true} : {}), ...refusalMark(state, actorId, t)});
-        if (answer === 'declined') rejected(t, actorId);
-        say(a, 'answer_heard', answer === 'declined' ? 'принимает отказ и не настаивает' : 'не торопит с ответом');
+        // Каждое предложение хода решается отдельно; решение NPC предшествует действию: без согласия шаг не происходит.
+        const step = a.closeness.step;
+        if (asked.has(step)) continue;
+        asked.add(step);
+        const d = decide({state, seed, npc, from: actorId, step, pressure, alone});
+        for (const c of openOf(state, t, actorId)) if (c.step === step && OPEN.has(statusOf(c))) settle(c, {status: 'cancelled'});
+        const c = create({from: actorId, to: t, step, status: d.answer, ...(d.answer === 'accepted' ? {} : {...refusalMark(state, t, actorId), ...(d.final ? {final: true} : {})})});
+        drafts.push(c); decided.set(c, {a, d});
+        if (d.why === 'repeated' || d.why === 'final' || d.why === 'pressure') { add(t, actorId, {irritation: 5, safety: -4}); cool(t, actorId, 1); }
+        L.diagnostics.push({npc: t, subject: actorId, step, ...d});
       }
     }
-    // Каждое предложение хода решается отдельно; решение NPC предшествует действию: без согласия шаг не происходит.
-    const asked = new Set();
-    for (const a of own.filter(x => x.kind === 'propose_closeness')) {
-      const step = a.closeness.step;
-      if (asked.has(step)) continue;
-      asked.add(step);
-      const d = decide({state, seed, npc, from: actorId, step, pressure, alone});
-      const now = d.answer === 'accepted' && AT_ONCE.has(step), couple = step === 'relationship' && partnerOf(state, t)?.id === actorId;
-      for (const c of openOf(state, t, actorId)) if (c.step === step && !gone(c.id)) L.updates.push({id: c.id, status: 'cancelled', at_ms: absMs(state)});
-      const c = create({from: actorId, to: t, step, status: now ? 'happened' : d.answer, ...(d.answer === 'accepted' ? {} : {...refusalMark(state, t, actorId), ...(d.final ? {final: true} : {})})});
-      if (now) { happen(actorId, t, step, c.id); if (step === 'relationship' && !couple) L.bonds.push(coupleBond(state, t, actorId)); }
-      if (d.why === 'repeated' || d.why === 'final' || d.why === 'pressure') { add(t, actorId, {irritation: 5, safety: -4}); cool(t, actorId, 1); }
+    // Сообщение дочитано: что осталось в силе, то и происходит.
+    for (const [id, a] of Object.entries(answers)) {
+      const c = state.closeness.find(x => x.id === id), status = held.get(id);
+      if (status === 'accepted') {
+        if (AT_ONCE.has(c.step)) { settle(c, {status: 'happened', scene_seq: state.clock.scene_seq, turn_id: turnId}); happen(c.from, c.to, c.step, c.id); if (c.step === 'relationship') L.bonds.push(coupleBond(state, t, actorId)); }
+        say(a, 'answer_heard', `принимает согласие: ${STEP_TEXT[c.step]}`);
+      } else if (['declined', 'unsure'].includes(status)) {
+        if (status === 'declined') rejected(t, actorId);
+        say(a, 'answer_heard', status === 'declined' ? 'принимает отказ и не настаивает' : 'не торопит с ответом');
+      }
+    }
+    for (const c of drafts) {
+      if (['withdrawn', 'cancelled'].includes(c.status)) continue; // предложение снято самим говорящим: отвечать не на что
+      const {a, d} = decided.get(c), step = c.step, now = d.answer === 'accepted' && AT_ONCE.has(step), couple = step === 'relationship' && partnerOf(state, t)?.id === actorId;
+      if (now) { c.status = 'happened'; happen(actorId, t, step, c.id); if (step === 'relationship' && !couple) L.bonds.push(coupleBond(state, t, actorId)); }
       const label = d.answer === 'accepted' ? `соглашается: ${STEP_TEXT[step]}` : d.answer === 'unsure' ? `не уверен(а) и пока не соглашается: ${STEP_TEXT[step]}`
         : d.final ? `отказывает окончательно: ${STEP_TEXT[step]}` : ['repeated', 'pressure'].includes(d.why) ? `отказывает и просит не настаивать: ${STEP_TEXT[step]}` : `отказывает: ${STEP_TEXT[step]}`;
       say(a, `closeness_${d.answer}`, label, {closeness_id: c.id});
-      L.diagnostics.push({npc: t, subject: actorId, step, ...d});
       if (now && step !== 'relationship') observed.push({npcs: witnessed(a), claim: {subject: t, predicate: 'flirted', value: actorId}}, {npcs: witnessed(a), claim: {subject: actorId, predicate: 'flirted', value: t}});
     }
   }
@@ -214,6 +235,12 @@ export function flirtOf({state, seed, npc, actorId, acts, turnId}) {
 }
 
 // ---------- Подтверждение состоявшегося ----------
+/** Искренняя помощь, результат которой стал известен позже: чувство то же, что возникло бы сразу. */
+export function caredFor({state, seed, id, pairs}) {
+  const {L, feel} = ledger({state, seed, prefix: id, at_ms: absMs(state)});
+  for (const [x, y] of pairs) feel(x, y, 'cared');
+  return {relation_deltas: Object.values(L.deltas), ...(filled(L) ? {closeness: pack(L)} : {})};
+}
 export function confirmCloseness({state, seed, c, outcome}) {
   const {L, happen} = ledger({state, seed, prefix: c.id, at_ms: absMs(state)});
   L.updates.push({id: c.id, status: outcome, at_ms: absMs(state)});
@@ -286,7 +313,7 @@ export function sceneTalk({state, seed, x, y, at_ms}) {
 }
 
 // ---------- Период между ходами ----------
-export function courtshipPeriod({state, seed, period, weight = 1, met = [], talks = []}) {
+export function courtshipPeriod({state, seed, period, weight = 1, met = [], talks = [], meetings = []}) {
   const C = state.characters, endMs = (period + 1) * PERIOD_MS, tick = state.clock.tick_seq;
   const led = ledger({state, seed, prefix: `p${period}`, at_ms: endMs}), {L, add, feel, cool, happen} = led;
   const rngOf = key => seededRandom(`${seed}:court:${period}:${key}`);
@@ -297,14 +324,21 @@ export function courtshipPeriod({state, seed, period, weight = 1, met = [], talk
   const npcOk = id => isNpc(C[id]) && isAlive(C[id]) && !!C[id].personality?.social;
   const W = whereabouts(state, Math.max(period * PERIOD_MS, state.life?.accounted_from ?? 0), endMs);
   const nameOf = id => C[id]?.name ?? id;
-  const circles = id => C[id].personality.social.circles;
-  /** Очевидцы вне сцены: люди тех же кругов; осторожность участников снижает шанс, что заметят. Иного пути узнать у третьих нет. */
-  const glimpsed = (x, y, both) => {
+  /**
+   * Очевидцы вне сцены — только те, кто физически был в том же месте в то же время и не спал (whereabouts.couldSee). Что из
+   * возможного замечено, решают общительность очевидца, занятость и осторожность участников. Где это было, неизвестно —
+   * очевидцев нет; иной путь узнать — рассказ того, кто знает.
+   */
+  const glimpsed = (x, y, both, where = null) => {
+    if (!where?.place_id) return;
     for (const o of Object.keys(C).filter(npcOk).sort()) {
-      if (o === x || o === y || !circles(o).some(k => circles(x).includes(k) || circles(y).includes(k)) || !(W.together(o, x).share > 0)) continue;
+      if (o === x || o === y) continue;
+      const sight = W.couldSee(o, where.place_id, where.from, where.to, [x, y]);
+      if (!sight || meetings.some(m => m.place_id !== where.place_id && m.pair.split('|').includes(o) && m.from < where.to && m.to > where.from)) continue;
       const care = Math.max(C[x].personality.cognition?.discretion ?? 0.5, both ? C[y].personality.cognition?.discretion ?? 0.5 : 0);
-      if (rngOf(`glimpse:${o}:${x}:${y}`)() >= 0.15 * C[o].personality.social.sociability * (1 - care)) continue;
-      for (const [a, b] of both ? [[x, y], [y, x]] : [[x, y]]) mind.remember(o, {kind: 'observation', claim: {subject: a, predicate: 'flirted', value: b}, source: 'self', reliability: 0.55, circumstances: `видел(а) ${nameOf(x)} и ${nameOf(y)} вместе`});
+      if (rngOf(`glimpse:${o}:${x}:${y}`)() >= 0.15 * sight * C[o].personality.social.sociability * (1 - care)) continue;
+      for (const [a, b] of both ? [[x, y], [y, x]] : [[x, y]]) mind.remember(o, {kind: 'observation', claim: {subject: a, predicate: 'flirted', value: b}, source: 'self', reliability: 0.55,
+        circumstances: `видел(а) ${nameOf(x)} и ${nameOf(y)} вместе: ${state.places?.[where.place_id]?.profile.title ?? where.place_id}`});
     }
   };
   const noticed = (o, by) => mind.remember(o, {kind: 'observation', claim: {subject: by, predicate: 'flirted', value: o}, source: 'self', reliability: 0.9, circumstances: `${nameOf(by)} проявил(а) интерес ко мне`});
@@ -328,7 +362,7 @@ export function courtshipPeriod({state, seed, period, weight = 1, met = [], talk
       L.updates.push(upset ? {id: c.id, status: 'withdrawn', by: upset[0], at_ms: endMs, ...refusalMark(state, ...upset)} : {id: c.id, status: 'cancelled', at_ms: endMs});
       push({kind: 'npc_date_cancelled', from: upset?.[0] ?? c.from, to: upset?.[1] ?? c.to});
     } else if (W.together(c.from, c.to).share * weight < DATE_SHARE) { L.updates.push({id: c.id, status: 'accepted', postponed: (c.postponed ?? 0) + 1, at_ms: endMs}); push({kind: 'npc_date_postponed', from: c.from, to: c.to}); }
-    else { L.updates.push({id: c.id, status: 'happened', at_ms: endMs}); happen(c.from, c.to, 'date', c.id); glimpsed(c.from, c.to, true); push({kind: 'npc_date', from: c.from, to: c.to}); }
+    else { L.updates.push({id: c.id, status: 'happened', at_ms: endMs}); happen(c.from, c.to, 'date', c.id); glimpsed(c.from, c.to, true, W.together(c.from, c.to)); push({kind: 'npc_date', from: c.from, to: c.to}); }
   }
 
   // ---------- 3. Инициатива NPC к NPC: предлагает один, решает другой ----------
@@ -341,7 +375,7 @@ export function courtshipPeriod({state, seed, period, weight = 1, met = [], talk
       const w = (ownWish({state, x, y}) ?? []).find(q => rngOf(`wish:${x}:${y}:${q.step}`)() < q.drive * weight);
       if (!w) continue;
       acted.add(x); acted.add(y);
-      approach({state, seed, led, x, y, step: w.step, key: `p${period}`, push, noticed, glimpsed, bond: {since_tick: tick, since_period: period}});
+      approach({state, seed, led, x, y, step: w.step, key: `p${period}`, push, noticed, glimpsed: (p, q, both) => glimpsed(p, q, both, meetings.find(m => m.pair === k)), bond: {since_tick: tick, since_period: period}});
       break;
     }
   }

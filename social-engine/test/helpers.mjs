@@ -57,3 +57,8 @@ export function playTurn(ctx, u, step, {actor = 'player', who = 'narrator', narr
   return {res, out};
 }
 export const reactionOf = (res, npc) => res.consequences.reactions.find(r => r.npc === npc);
+/** Синхронный отказ с точным кодом: другой код или успех — провал проверки. */
+export function throwsCode(f, code, note = '') {
+  try { f(); } catch (e) { if (e.code !== code) e.message = `ожидался ${code}, получен ${e.code ?? 'сбой'}${note ? ` (${note})` : ''}: ${e.message}`; if (e.code === code) return e; throw e; }
+  throw new Error(`ожидался отказ ${code}${note ? ` — ${note}` : ''}, но вызов прошёл`);
+}

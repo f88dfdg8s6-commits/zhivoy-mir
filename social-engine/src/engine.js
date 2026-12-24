@@ -896,7 +896,9 @@ export class SocialEngine {
     validateCloseness(state, actorId, acts);
     const speech = [...extractSpeech(playerText), ...(extraSpeech ?? [])], overrides = [];
     acts.forEach((a, act_index) => {
-      const outcome = outcomeProblem(a, speech), problems = [...(outcome ? [{detected: 'not_an_outcome', message: outcome}] : []), ...commitmentProblems(a), ...closenessProblems(a)];
+      const outcome = outcomeProblem(a, speech, playerText), problems = [...(outcome ? [{detected: 'not_an_outcome', message: outcome}] : []), ...commitmentProblems(a), ...closenessProblems(a, playerText)], firm = problems.filter(p => p.firm);
+      // Согласие рассказчик за игрока не обосновывает: нет явных слов согласия — нет и согласия.
+      if (firm.length) fail('COMMITMENT_MISMATCH', `Акт ${a.kind}: ${firm.map(p => p.message).join('; ')}. Обоснованием это не обходится: спросите игрока.`, {details: {act_index, detected: firm.map(p => p.detected)}});
       if (!a.interpretation_override) {
         if (outcome) fail('DEED_NOT_CONFIRMED', `Акт ${a.kind}: ${outcome}. Если разбор всё же верен — interpretation_override.reason.`, {details: {act_index, quote: a.quote.slice(0, 200)}});
         if (problems.length) fail('COMMITMENT_MISMATCH', `Акт ${a.kind}: ${problems.map(p => p.message).join('; ')}. Если разбор всё же верен — interpretation_override.reason.`, {details: {act_index, detected: problems.map(p => p.detected)}});

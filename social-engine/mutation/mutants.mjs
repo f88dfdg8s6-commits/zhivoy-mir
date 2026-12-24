@@ -388,7 +388,7 @@ export const MUTANTS = [
   ["v3.6 C: согласие прошлой сцены видно действующим", "src/lite/courtship.js", "OPEN.has(c.status) && !stale.has(c.id)", "OPEN.has(c.status)"],
   ["v3.6 C: ветка закрыта молча", "src/lite/courtship.js", "...(unknown.length ? {romance_closed_for: unknown} : {})", ""],
   ["v3.6 C: срок принят за возраст", "src/lite/meaning.js", " || SOURCE.test(clause) || DURATION.test(clause)) continue;", " || SOURCE.test(clause)) continue;"],
-  ["v3.6 C: возраст чужого человека", "src/lite/meaning.js", "if (isName(before) || isName(next) || own) out.add(n);", "out.add(n);"],
+  ["v3.6 C: возраст чужого человека", "src/lite/meaning.js", "if (isName(before) || isName(next) || own) out.add(n);", "if (true) out.add(n);"],
   ["v3.6 C: возраст словами игрока", "src/lite/tools.js", "if (c.kind === 'npc' && normalizeText(t.player_text).includes(q)) fail(", "if (false) fail("],
   ["v3.6 C: возраст переписывается", "src/lite/tools.js", "if (adulthood(c) !== 'unknown') fail(", "if (false) fail("],
   ["v3.6 C: близость без согласия", "src/lite/tools.js", "if (c.status !== 'accepted') fail('CONSENT_REQUIRED'", "if (false) fail('CONSENT_REQUIRED'"],

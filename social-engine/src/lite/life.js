@@ -29,6 +29,7 @@ import {whereabouts} from './whereabouts.js';
 import {TALK, talkCount, talkWeight, tallyTalk} from './talk.js';
 import {WARN, hear, shareCandidates, shareChance, toldKey, toldSet, warnCandidate} from './share.js';
 import {propKey} from '../cognition/props.js';
+import {trace} from './trace.js';
 
 export const PERIOD_HOURS = 8;
 export const PERIOD_MS = PERIOD_HOURS * 3_600_000;
@@ -286,7 +287,9 @@ export function lifePeriod({state, seed, period, weight = 1}) {
     // v3.6: очевидец — только тот, кто физически был там же и тогда же (whereabouts.couldSee) и сам не ушёл в это время в гости.
     const around = (o, x) => (v36 ? W.couldSee(o.id, place, ...when, [a.id, b.id]) > 0 && !meetings.some(m => m.beat === beat && m.place_id !== place && m.pair.split('|').includes(o.id))
       : shared(social(o).circles, social(x).circles).length > 0);
+    if (meet > 0) trace(acquainted ? 'meet:chance' : 'meet:chance_new');
     if (rng() >= meet) continue;
+    trace(acquainted ? 'meet:happened' : 'meet:new');
     if (v34) { busy.add(a.id); busy.add(b.id); }
     met.push(pairKey(a.id, b.id));
     if (v36) meetings.push({pair: pairKey(a.id, b.id), place_id: place, from: when[0], to: when[1], beat});

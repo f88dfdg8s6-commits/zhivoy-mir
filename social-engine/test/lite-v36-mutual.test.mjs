@@ -82,7 +82,7 @@ test('36-64 B-03: обращение к игроку — замысел, поп�
   assert.equal(inc.status, 'planned'); assert.match(inc.regarding, /спасение/);
   rejects(() => mark('answered'), 'NOT_FOUND');
   mark('attempted');
-  assert.equal(seen().incoming_contacts.find(x => x.intention_id === c.id).status, 'attempted', 'недоставленное пропало');
+  assert.equal(seen().incoming_contacts.find(x => x.intention_id === c.id)?.status, 'attempted', 'недоставленное пропало');
   mark('delivered'); mark('answered');
   const x = state(ctx, u).intentions.find(i => i.id === c.id);
   assert.deepEqual(x.contact_log.map(l => l.status), ['planned', 'attempted', 'delivered', 'answered']);

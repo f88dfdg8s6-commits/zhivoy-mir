@@ -27,8 +27,8 @@
 | `create_universe` | владелец | `mode`: `standard` или `strict` |
 | `upsert_character` | владелец | персонаж; NPC — только с полной личностью |
 | `set_character_status` | владелец | `alive` / `unconscious` / `dead` |
-| `record_outcome` | рассказчик | v3.6: исход попытки помочь (`deed_id`) или обязательства (`obligation_id`), а также состоявшийся по согласию шаг (`closeness_id`: happened / cancelled) — цитатой повествования сохранённого хода. Слова персонажа и намерения не подтверждают (`DEED_NOT_CONFIRMED`). Подробности и новые поля актов — [LITE_V36.md](LITE_V36.md) |
-| `record_plan` | рассказчик | v3.6: где NPC будет (`plan`) или обычно бывает (`habit`), по цитате из повествования |
+| `record_outcome` | рассказчик | v3.6: исход попытки помочь (`deed_id`) или обязательства (`obligation_id`), а также состоявшийся по согласию шаг (`closeness_id`: happened / cancelled) — цитатой повествования сохранённого хода. `discovered` — нашли сделанное, не зная автора. Слова персонажа и намерения не подтверждают (`DEED_NOT_CONFIRMED`), фраза о другом — тоже (`EVIDENCE_UNRELATED`; связь поясняет `link`), сообщение считается переданным только адресату (`DELIVERY_REQUIRED`). Подробности и новые поля актов — [LITE_V36.md](LITE_V36.md) |
+| `record_plan` | рассказчик | v3.6: где NPC будет (`plan`) или обычно бывает (`habit`), по цитате из повествования об этом человеке (`ABOUT_SOMEONE_ELSE`) |
 | `record_appearance` | рассказчик | v3.6: изменение видимого в человеке, по цитате сохранённого хода |
 | `get_social_log` | владелец, контролёр | v3.6: журнал жизни NPC с отметкой `observed` / `learnable` / `hidden` |
 | `set_scene` | рассказчик | присутствующие (`near`/`far`, `concealed`, v3.2: `role: staff/guest`), публичность, шум, `place`, `time_slot`, v3.2: `exits` (выходы), `help` (доступная помощь); новая `id` — смена сцены. С местом и временем присутствующие NPC запоминают, кто где был. Ушедшего из этой же сцены вернуть можно только `returns: [{id, reason}]` (иначе `NPC_DEPARTED`) |
@@ -250,3 +250,19 @@ ChatGPT подключается к удалённому MCP-серверу по
   `move`: `status` (`arrived` или `interrupted`), `continuation` — следующий ход, `not_performed`.
 - Места: `parent`, `links: [{to, minutes}]`, у `associated_npcs` — `days`, `rest`, `activity`. Персонажи: `appearance`.
 - Все поля необязательны; в прежних правилах отклоняются.
+
+## v3.6: проверка повествования
+`submit_narration` во вселенных `lite-3.6` возвращает и такие `violations` — ход с ними не сохраняется:
+
+| `invariant` | Что не так |
+|---|---|
+| `player_agency` | за игрока решено, почувствовано, обещано или сделано то, чего нет в его сообщении |
+| `player_silent` | игрок молчал, а в тексте у него реплика |
+| `unspoken_voiced`, `thought_leak` | мысль игрока произнесена или NPC на неё отвечает |
+| `forgiveness_unbacked`, `romance_unbacked`, `closeness_unbacked` | прощение, признание или близость, которых сервер не возвращал |
+
+`advisories` ход не останавливают: `plot_armor` — удобное спасение, `death_unrecorded` — смерть без записи статуса. Проверка словесная: она ловит прямые
+формулировки, а намёк или иносказание пропустит. В строгом режиме остальное судит отдельный контролёр; в обычном ChatGPT — никто.
+
+`verify_integrity` добавляет `history: {contradictions, uncertain}` (содержание — только владельцу и контролёру) и, если пересчёт разошёлся, `replay_difference`:
+`only_later_fields: true` значит, что мир начат сборкой 3.6 до учёта занятости, а не испорчен.

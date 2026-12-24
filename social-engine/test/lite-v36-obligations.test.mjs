@@ -106,6 +106,13 @@ test('36-37 D-03: вернулся ровно в срок — не просро�
     assert.equal(o.status, 'fulfilled', JSON.stringify(o.history));
     assert.ok(!o.history.some(h => h.status === 'overdue'));
   }
+  // Последняя минута — ещё в срок: и у точного срока, и у конца запаса приблизительного; минутой позже — уже нет.
+  for (const [id, quote, minutes, status] of [['x0', 'Вернусь ровно через полчаса', 30, 'fulfilled'], ['x1', 'Вернусь через полчаса', 36, 'fulfilled'], ['x2', 'Вернусь ровно через полчаса', 31, 'fulfilled_late'], ['x3', 'Вернусь через полчаса', 37, 'fulfilled_late']]) {
+    const u = world(ctx, `edge-${id}`, {keep: KEEP});
+    yard(ctx, u, ['nina']); play(ctx, u, [act('promise', 'nina', quote, {promise: {kind: 'return', due_in_minutes: 30}})], {seconds: 0});
+    home(ctx, u); wait(ctx, u, minutes / 60); set2(ctx, u, ['nina']);
+    assert.equal(obl(ctx, u)[0].status, status, `${id}: ${JSON.stringify(obl(ctx, u)[0])}`);
+  }
   const a = world(ctx, 'step-a', {keep: KEEP}), b = world(ctx, 'step-b', {keep: KEEP});
   for (const u of [a, b]) { yard(ctx, u, ['nina']); play(ctx, u, [RETURN('nina')]); home(ctx, u); }
   wait(ctx, a, 24);

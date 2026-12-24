@@ -32,9 +32,13 @@ export const responseOf = label => RESPONSE[label] ?? null;
 const DIMS = new Set([...RELATION_DIMS, ...HEART_DIMS]);
 const DROP = new Set(['relation_deltas', 'diagnostics', 'relations', 'initial_relations', 'stranger_baseline', 'reopen', 'appraisals', 'deed_appraisals', 'gratitude', 'revised', 'ratio', 'tolerance', 'score', 'belief',
   // Группа C: основания решений о близости и чувства — только владельцу.
-  'wish', 'need', 'why', 'mark', 'mark_from', 'hearts', 'observed_hearts', 'basis']);
+  'wish', 'need', 'why', 'mark', 'mark_from', 'hearts', 'observed_hearts', 'basis',
+  // Верно ли то, что думает NPC, знает только владелец.
+  'accurate']);
 const SURE = v => v >= 0.7 ? 'уверен(а)' : v >= 0.4 ? 'считает вероятным' : 'сомневается';
 const WILL = v => v >= 0.35 ? 'расскажет охотно' : v >= 0.15 ? 'может рассказать' : 'расскажет неохотно';
+/** Домысел выглядит для рассказчика одинаково, верен он или нет. */
+const KINDS = {false_belief: 'assumption'};
 const VIVID = v => v >= 0.7 ? 'помнит ярко' : v >= 0.35 ? 'помнит' : 'помнит смутно';
 const WORDS = {weight: VIVID, reliability: SURE, confidence: SURE, base_reliability: SURE, willingness: WILL};
 /** Причины реакций и решений пишутся для диагностики и местами называют числа отношений и пороги. */
@@ -53,7 +57,7 @@ export function narratorSafe(value, key = null) {
   for (const [k, v] of Object.entries(value)) {
     if (DROP.has(k) || (DIMS.has(k) && typeof v === 'number')) continue;
     if (WORDS[k] && typeof v === 'number') { out[k] = WORDS[k](v); continue; }
-    out[k] = narratorSafe(v, k);
+    out[k] = k === 'kind' && KINDS[v] ? KINDS[v] : narratorSafe(v, k);
   }
   return out;
 }

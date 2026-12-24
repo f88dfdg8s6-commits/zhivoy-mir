@@ -82,6 +82,17 @@ const asleepNow = (state, id, now) => { const s = pointOf(state, id, now); retur
 const open = (state, id) => (state.obligations ?? []).find(o => o.id === id);
 const listFor = (state, a, b) => (state.obligations ?? []).filter(o => PENDING.has(o.status) && [o.from, o.to].includes(a) && [o.from, o.to, o.recipient].includes(b)).map(o => ({id: o.id, from: o.from, to: o.to, what: o.what}));
 
+/**
+ * Насколько точен названный срок. «Через полчаса» — примерно: пятой части срока (не меньше пяти минут, не больше суток) никто
+ * опозданием не назовёт. «В течение», «не позже», «ровно» — граница: позже неё уже поздно. window_minutes рассказчика важнее.
+ */
+const ROUGH = Object.freeze({PART: 0.2, MIN: 5, MAX: 1440});
+const STRICT = 'в течение|в течении|не позже|не позднее|максимум|ровно|точно';
+export function windowOf(p, quote) {
+  if (p.window_minutes !== undefined) return p.window_minutes * MIN;
+  if (p.due_in_minutes === undefined || !has(normalizeText(quote ?? ''), 'через') || has(normalizeText(quote), STRICT)) return 0;
+  return Math.min(ROUGH.MAX, Math.max(ROUGH.MIN, ROUGH.PART * p.due_in_minutes)) * MIN;
+}
 /** О чём обещание: предметы, а не глаголы и формулировки. */
 function matter(o) {
   const text = normalizeText(o.what ?? '').split(/[^а-яa-z0-9]+/).filter(w => !/(?:ть|ти|чь|ться|тись|чься)$/.test(w) && !has(w, FUTURE)).join(' ');
@@ -164,7 +175,7 @@ export function turnObligations({state, turnId, actorId, acts, granted, hearers}
       // Повторённое обещание — то же самое обещание.
       if ([...(state.obligations ?? []), ...created].some(o => PENDING.has(settled.get(o.id) ?? o.status) && sameMatter(o, {from, to, kind, what, recipient: p.recipient ?? null}))) return;
       const o = {id: `o${++n}`, from, to, kind, what, quote: a.quote, turn_id: turnId, made_ms: at,
-        due_ms: p.due_in_minutes === undefined ? null : at + p.due_in_minutes * MIN, window_ms: (p.window_minutes ?? 0) * MIN,
+        due_ms: p.due_in_minutes === undefined ? null : at + p.due_in_minutes * MIN, window_ms: windowOf(p, a.quote),
         condition: p.condition ?? null, recipient: p.recipient ?? null, message: p.message ?? null, ...(kind === 'deliver' ? behalf(state, from === actorId ? to : from, actorId, p.recipient) : {}), place_id: state.scene.place_id ?? null,
         known_to: [...new Set([from, to, ...hearers(a)])].sort(), status: p.condition ? 'conditional' : 'open', result: null};
       created.push(o);
@@ -193,7 +204,7 @@ export function turnObligations({state, turnId, actorId, acts, granted, hearers}
     }
     else if (a.kind === 'reschedule_promise') {
       const agreed = o.to === actorId || agreesToWait(state, o);
-      up(o, agreed ? (o.condition ? 'conditional' : 'open') : o.status, {note: agreed ? 'rescheduled' : 'reschedule_refused', ...(agreed ? {due_ms: at + p.due_in_minutes * MIN, window_ms: (p.window_minutes ?? 0) * MIN, stage: null, reschedules: (o.reschedules ?? 0) + 1} : {})});
+      up(o, agreed ? (o.condition ? 'conditional' : 'open') : o.status, {note: agreed ? 'rescheduled' : 'reschedule_refused', ...(agreed ? {due_ms: at + p.due_in_minutes * MIN, window_ms: windowOf(p, a.quote), stage: null, reschedules: (o.reschedules ?? 0) + 1} : {})});
     } else if (a.kind === 'explain_delay') {
       const unable = !!a.circumstances.unable, believed = believes(state, o);
       up(o, o.status, {note: believed ? 'explained' : 'explanation_doubted', excuse: {unable, believed, turn_id: turnId}});

@@ -7,7 +7,7 @@
 // Судится вся фраза, из которой взята цитата: «согласен», вырезанное из «я не говорил, что согласен», согласием не станет.
 // Признаки намеренно узкие: чего они не узнали, то остаётся на совести рассказчика и видно как непроверенное. Там, где цена
 // ошибки — чужое согласие, действует обратное правило: нет явного согласия — согласия нет.
-import {normalizeText} from '../util.js';
+import {fail, normalizeText} from '../util.js';
 
 const B = '(?:^|[^а-яa-z])', E = '(?=$|[^а-яa-z])';
 const re = body => new RegExp(`${B}(?:${body})${E}`);
@@ -97,6 +97,12 @@ export function aboutSomeoneElse(state, quote, id) {
   if (!c || mentions(quote, c.name)) return null;
   const other = Object.values(state.characters).find(x => x.id !== id && mentions(quote, x.name));
   return other ? other.name : null;
+}
+/** Признак (план, внешность, факт, цель) записывается тому, о ком фраза: названы другие люди, а он — нет, значит не о нём. */
+export function requireAbout(state, text, quote, id, what) {
+  if ([quote, ...sentencesAround(text, quote)].some(x => mentions(x, state.characters[id]?.name ?? ''))) return;
+  const other = aboutSomeoneElse(state, quote, id);
+  if (other) fail('ABOUT_SOMEONE_ELSE', `${what}: во фразе назван(а) ${other}, а не ${state.characters[id].name}. Возьмите фразу, где это сказано о нужном человеке.`);
 }
 /** Относится ли подтверждающая цитата к событию: общее значимое слово с его описанием либо имя того, кого оно касалось. */
 export function evidenceFor(quote, about, people = []) {

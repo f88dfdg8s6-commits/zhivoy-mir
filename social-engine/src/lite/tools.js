@@ -14,7 +14,7 @@ import {placeProblems, placeSchema} from './places.js';
 import {Mind} from '../cognition/mind.js';
 import {extractSpeech} from '../turn/speech.js';
 import {TRYING, confirmDeed, deedClaim, foundClaim} from './deeds.js';
-import {aboutSomeoneElse, agesOf, evidenceFor, mentions, outcomeContradiction, sentencesAround, yearsNamed} from './meaning.js';
+import {aboutSomeoneElse, requireAbout, agesOf, evidenceFor, mentions, outcomeContradiction, sentencesAround, yearsNamed} from './meaning.js';
 import {CLOSENESS_ACTS, caredFor, closenessView, confirmCloseness} from './courtship.js';
 import {PENDING, keptDelta, obligationsView, upstream} from './obligations.js';
 import {deliverTo} from './mutual.js';
@@ -235,6 +235,15 @@ export const liteHandlers = {
         if (!npc || npc.kind !== 'npc' || !npc.personality) fail('UNKNOWN_CHARACTER', 'Цель задаётся только NPC с личностью.');
         const problems = aimProblems(input.goal.aim, new Set(Object.keys(state.characters)));
         if (problems.length) fail('INVALID_INPUT', `Цель-проект задана не полностью: ${problems.join('; ')}.`);
+      }
+      if (isV36(state)) {
+        const both = `${t.player_text}\n${t.final.narration}`;
+        if (input.goal) requireAbout(state, both, input.quote, input.goal.npc, 'Цель');
+        if (e.kind === 'fact' && state.characters[e.proposition?.subject]) {
+          requireAbout(state, both, input.quote, e.proposition.subject, 'Факт');
+          // Слова персонажа доказывают, что он так сказал, а не что так и есть: врач Вера или нет, из «— Вера врач» не следует.
+          if ([...extractSpeech(t.player_text), ...extractSpeech(t.final.narration)].some(s => normalizeText(s).includes(normalizeText(input.quote)))) fail('CLAIM_NOT_FACT', 'Это слова персонажа, а не установленный факт: запишите их как assumption с holder либо возьмите фразу повествования.');
+        }
       }
       if (input.adulthood) {
         this.needsV36(state, 'record_canon.adulthood');

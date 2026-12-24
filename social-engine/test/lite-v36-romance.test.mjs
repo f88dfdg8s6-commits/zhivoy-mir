@@ -456,6 +456,17 @@ test('36-C21 тайная связь NPC: ни рассказчик, ни пос
   assert.match(JSON.stringify(ctx.owner('get_history', {universe_id: u, limit: 500})), /npc_closeness/);
 });
 
+test('36-C21 при полной неосторожности посторонний, которого рядом быть не могло, всё равно не очевидец', () => {
+  const ctx = liteSetup(), open = set('personality.cognition.discretion', 0);
+  // Описана одна комната игрока: где Глеб и Алла видятся, миру неизвестно, — значит, и увидеть их вместе никто не мог.
+  const u = world(ctx, 'loud', {patch: {player: age(30), gleb: all(grown(36), open, set('relations.alla', LOVE)), alla: all(grown(33), open, set('relations.gleb', LOVE))}});
+  home(ctx, u); wait(ctx, u, 24 * 40);
+  const st = state(ctx, u), own = st.social_log.filter(e => ['npc_flirt', 'npc_closeness'].includes(e.kind));
+  assert.ok(own.length > 3, 'проявления были');
+  const seen = st.cognition.memories.filter(m => m.kind === 'observation' && ['flirted', 'romance'].includes(m.claim.predicate) && ![m.claim.subject, m.claim.value].includes(m.npc));
+  assert.deepEqual(seen.map(m => `${m.npc}: ${m.claim.subject}→${m.claim.value}`), []);
+});
+
 test('36-C22 ревность и слух — только из полученного сведения: видел сам; кто не видел — не ревнует', () => {
   const ctx = liteSetup();
   const jealous = f => ({player: age(30), alla: all(PAIR().alla, set('personality.cognition.discretion', 0)), zoya: all(grown(38), set('personality.cognition.suspicion', 0.9), set('relations.player', {...LOVE, trust: 40})), ...f});

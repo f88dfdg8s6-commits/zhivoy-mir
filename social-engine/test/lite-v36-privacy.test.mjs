@@ -117,3 +117,13 @@ test('36-85 причины отказов и устойчивых решений
   assert.doesNotMatch(narratorSafe({reason: src}).reason, /\d/);
   assert.equal(narratorSafe({quote: src}).quote, src, 'дословный текст игры изменён');
 });
+
+test('36-P: рассказчик знает, что NPC показалось, но не знает, верно ли это; владелец знает', () => {
+  const ctx = liteSetup(), u = world(ctx, 'guess', {keep: ['nina', 'vera'], patch: {vera: c => { c.relations = {player: {sympathy: 90}, nina: {sympathy: 20}}; }}});
+  yard(ctx, u, ['nina', {id: 'vera', distance: 'far'}], {noise: 0.7}); const {turn_id} = play(ctx, u, [act('insult', 'nina', 'ты ничтожество')]);
+  const owner = JSON.stringify(ctx.owner('get_character', {universe_id: u, character_id: 'vera'}));
+  assert.match(owner, /"kind":"false_belief"/); assert.match(owner, /"accurate":false/);
+  const narrator = ['get_turn_context', 'get_character', 'get_turn', 'get_game_brief'].map(t => JSON.stringify(ctx.narrator(t, {universe_id: u, ...(t === 'get_character' ? {character_id: 'vera'} : t === 'get_turn' ? {turn_id} : {})}))).join('\n');
+  assert.match(narrator, /не расслышал слов; решил/, 'сам домысел для игры нужен'); assert.doesNotMatch(narrator, /false_belief|"accurate"/);
+  assert.doesNotMatch(JSON.stringify(ctx.player('get_character', {universe_id: u, character_id: 'vera'})), /не расслышал|false_belief/);
+});

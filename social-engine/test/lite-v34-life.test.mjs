@@ -83,8 +83,8 @@ test('v3.4 намерения: создаются со временем, пер�
     assert.ok(x.outcome && Number.isInteger(x.closed_ms));
   }
   // Отмена — только при исчезнувшем основании: у отменённого враждебного намерения обида на момент проверки мала.
-  const cancelled = st.social_log.filter(e => e.kind === 'intention_closed' && e.status === 'cancelled');
-  for (const e of cancelled) assert.ok(st.intentions.find(i => i.id === e.intention).outcome);
+  const closed = st.social_log.filter(e => e.kind === 'intention_closed'); assert.ok(closed.length > 0, 'закрытия записаны');
+  for (const e of closed) { const i = st.intentions.find(x => x.id === e.intention); assert.ok(i.outcome); assert.equal(i.status, e.status); }
 });
 
 test('v3.4 намерения к другому NPC исполняются при встрече; исход решает адресат по своей личности', () => {

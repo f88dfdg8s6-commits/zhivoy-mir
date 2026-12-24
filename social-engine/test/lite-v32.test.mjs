@@ -233,7 +233,7 @@ test('v3.2 C: свидетель слышит и может позвать на 
       attachments: [{to: 't', kind: 'друг', strength: 0.6}]}));
     const far = clean(person('f', 'Фёдор Дальний', {...KINDS.calm, values: [{id: 'respect', weight: 0.9, violated_by: ['insult'], upheld_by: []}]}));
     const indiff = clean(person('i', 'Ильдар Равнодушный', {...KINDS.calm, values: [{id: 'fun', weight: 0.5, violated_by: ['spit'], upheld_by: ['joke']}]}));
-    const calls = {with: 0, without: 0};
+    const calls = {with: 0, without: 0}; let farBeliefs = 0;
     for (const k of [1, 2, 3, 4, 5, 6]) {
       for (const help of [true, false]) {
         const id = `v32-c-${help ? 'h' : 'n'}-${k}`;
@@ -259,13 +259,16 @@ test('v3.2 C: свидетель слышит и может позвать на 
         assert.ok(!fk.some(k => k.kind === 'observation' && k.about === 'player' && /придурок|Урод/.test(k.content)), 'дальний свидетель не знает слов');
         assert.ok(fk.filter(k => k.about === 'player' || k.about === 't').every(k => k.confidence <= 0.5 || k.kind !== 'observation' || !k.acts.includes('insult')));
         const gmView = JSON.stringify(await w.gm('get_character', {universe_id: id, character_id: 'f'}));
-        assert.ok(!/false_belief/.test(gmView) || true);
+        const guess = ctx.engine.store.universe(id).state.knowledge.f?.filter(k => /не расслышал слов/.test(k.content)) ?? []; farBeliefs += guess.length;
+        assert.equal(guess.length > 0, gmView.includes('не расслышал слов'), 'рассказчик v3.x играет присутствующего и знает, что тому показалось; верность домысла скрыта с v3.6 (lite-v36-privacy)');
+        assert.ok(!/false_belief|не расслышал слов/.test(JSON.stringify(ctx.player('get_character', {universe_id: id, character_id: 'f'}))));
         // Позванная помощь — только попытка, без результата.
         const log = (await w.owner('get_history', {universe_id: id})).events.filter(e => e.type === 'turn_resolved').flatMap(e => e.payload.consequences.actions ?? []);
         for (const a of log.filter(x => x.kind === 'call_for_help')) assert.equal(a.outcome, 'attempted');
       }
     }
     assert.equal(calls.without, 0);
+    assert.ok(calls.with > 0 && farBeliefs > 0, `на помощь звали ${calls.with}, домыслов дальнего ${farBeliefs}`);
     record('C-summary', calls);
   });
 });
@@ -311,8 +314,9 @@ test('v3.2 D: ушедший NPC исчезает из сцены, не отве
       for (const d of decisionsBefore) assert.ok(after.decisions.some(x => x.id === d), 'возвращение не отменяет решений');
       // Ни одно намерение не помечено выполненным без события исполнения.
       const done = (await w.owner('get_history', {universe_id: id})).events.flatMap(e => e.payload?.consequences?.intentions_done ?? []);
-      for (const i of after.intentions ?? []) if (i.status === 'done') assert.ok(done.some(d => d.id === i.id));
+      assert.deepEqual(ctx.engine.store.universe(id).state.intentions.filter(i => i.status === 'done').map(i => i.id), done.map(d => d.id));
     }
+    assert.ok(departed.length > 0, 'сценарий ухода состоялся');
     record('D-summary', {departed});
     assert.ok(departed.length >= 1, 'в заранее заданной группе зерён должен встретиться хотя бы один уход (иначе сценарий не проверен)');
   });

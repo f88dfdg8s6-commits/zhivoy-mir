@@ -141,7 +141,9 @@ test('приёмка: 10 NPC через MCP по HTTP — тайный пост�
   }
   await assert.rejects(gm.call('get_cognition', {universe_id: u}), e => e.code === 'FORBIDDEN');
   // Допустимо только поведение без содержания (статья 7): Вера держится настороженнее.
-  assert.ok(tc.encounter_briefs.every(b => !/cash|касс/i.test(b.behavior)));
+  // Ни в одном поле контекста (раньше проверялся пустой список encounter_briefs).
+  assert.ok(!/cash-|пропажа|краж/i.test(JSON.stringify(tc)));
+  assert.ok(JSON.stringify(await cognition()).includes('cash-theft'), 'контроль: владельцу тайна видна');
 
   // 7. Долгая поездка игрока: три недели NPC живут своей жизнью.
   await scene('road');

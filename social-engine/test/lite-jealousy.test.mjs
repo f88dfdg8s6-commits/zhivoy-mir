@@ -220,11 +220,16 @@ test('свидетели замечают флирт только по обст�
 
 test('без телепатии во всей жизни: каждая ревность опирается на память ревнующего, рассказчик ничего не узнаёт', () => {
   const ctx = liteSetup();
-  const sc = liteScenario();
+  const sc = liteScenario(), G = sc.characters.find(c => c.id === 'gleb'), A = sc.characters.find(c => c.id === 'alla');
+  // Неосторожный роман при живой привязанности Аллы: без этого за 45 суток ревновать не к чему и проверять нечего.
+  G.relations.lera = {attraction: 90, sympathy: 85}; Object.assign(G.personality.social, {romance_openness: 0.9}); G.personality.cognition.discretion = 0;
+  Object.assign(A.relations.gleb, {attraction: 70, trust: 45});
   const u = importLite(ctx, sc);
   scene(ctx, u, sc.scenes.road);
-  const r = advance(ctx, u, 24 * 45);
-  const st = ctx.engine.store.universe(u).state;
+  let r = advance(ctx, u, 24 * 45);
+  const now = () => ctx.engine.store.universe(u).state;
+  for (let i = 0; i < 7 && !now().social_log.some(e => e.kind === 'npc_jealous_scene'); i++) r = advance(ctx, u, 24 * 45); // в v3.4 встречи реже
+  const st = now();
   for (const e of st.social_log.filter(x => x.kind === 'npc_jealousy')) {
     assert.ok(e.basis.length > 0);
     for (const id of e.basis) {
@@ -237,6 +242,8 @@ test('без телепатии во всей жизни: каждая ревн�
     // Отказ отвечать слов не оставляет; иначе — слова отвечающего (об интересе и/или поступке) в памяти спросившего.
     if (e.answer !== 'refused') assert.ok(st.cognition.memories.some(m => m.npc === e.from && m.source === e.to && ['romance', 'flirted'].includes(m.claim.predicate)));
   }
+  const n = k => st.social_log.filter(x => x.kind === k).length;
+  assert.ok(n('npc_jealousy') > 0 && n('npc_jealous_scene') > 0, `ревность ${n('npc_jealousy')}, выяснения ${n('npc_jealous_scene')}`);
   const views = [r, ctx.narrator('get_turn_context', {universe_id: u}), ctx.narrator('get_turn_context', {universe_id: u, detail: 'full'}), ctx.narrator('get_game_brief', {universe_id: u})];
   for (const v of views) {
     const s = JSON.stringify(v);

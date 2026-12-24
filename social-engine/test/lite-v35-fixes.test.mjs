@@ -72,8 +72,10 @@ test('35-47 describe_place для места текущей сцены сраз�
   assert.equal(a.place.id, 'yard');
   const st = state(ctx, u);
   assert.equal(st.ambience?.place_id, 'yard', 'фон сцены активирован');
-  for (const x of st.ambience.extras) assert.ok(x.arrived_ms >= st.places.yard.registered_ms, 'никто не появился раньше описания');
-  advance(ctx, u, 1);
+  assert.deepEqual(st.ambience.extras, [], 'в миг описания двор ещё пуст');
+  let seen = 0;
+  for (let i = 0; i < 6; i++) { advance(ctx, u, 0.5); for (const x of state(ctx, u).ambience.extras) { seen++; assert.ok(x.arrived_ms >= st.places.yard.registered_ms, 'никто не появился раньше описания'); } }
+  assert.ok(seen > 0, 'статисты потом появились');
   assert.ok(history(ctx, u).some(e => e.type === 'ambience_minutes'), 'фон идёт по минутам');
 });
 

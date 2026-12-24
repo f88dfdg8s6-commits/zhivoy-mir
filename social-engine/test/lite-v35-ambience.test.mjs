@@ -332,20 +332,21 @@ test('35-16 заметное, которое игрок не восприним�
   const quiet = {...YARD().happenings[2], per_hour: 6, cooldown_h: 0, reach: 'part', loud: false};
   const u = world35(ctx, {places: [{...YARD(), happenings: [quiet]}]});
   scene(ctx, u, yardScene({noise: 0.7}));
-  let far = 0, near = 0;
-  for (let i = 0; i < 8; i++) {
-    const {res} = wait(ctx, u, 1800);
+  let far = 0, near = 0, hiddenNow = 0;
+  for (let i = 0; i < 24; i++) {
+    const {res} = wait(ctx, u, 600);
     const started = res.consequences.ambience.started;
     const shown = new Set(background(res).map(r => r.happening));
     for (const h of started) {
       if (h.zone === 'far') { far++; assert.ok(!shown.has(h.id), 'дальнее тихое при шуме 0.7 не слышно'); assert.equal(h.perceived.player, false); }
       else { near++; assert.ok(shown.has(h.id)); assert.equal(h.perceived.player, true); }
     }
+    // Невоспринятое не попадает и в контекст рассказчика.
+    const ongoing = (context(ctx, u).ambience.ongoing ?? []).map(x => x.id);
+    for (const h of state(ctx, u).ambience.happenings.filter(x => x.zone === 'far')) { hiddenNow++; assert.ok(!ongoing.includes(h.id)); }
   }
   assert.ok(far > 0 && near > 0, `${far} / ${near}`);
-  // Невоспринятое не попадает и в контекст рассказчика.
-  const ongoing = (context(ctx, u).ambience.ongoing ?? []).map(x => x.id);
-  for (const h of state(ctx, u).ambience.happenings.filter(x => x.zone === 'far')) assert.ok(!ongoing.includes(h.id));
+  assert.ok(hiddenNow > 0, 'дальнее шло и в момент запроса контекста');
 });
 
 test('35-17 критическое: изображение обязательно; последствия сохраняются после смены сцены и перезапуска', () => {
@@ -519,15 +520,17 @@ test('35-27 текущая сцена не обрабатывается как �
   assert.ok(minutes.flatMap(m => m.started ?? []).some(h => h.type === 'fight'), 'в присутствии событие идёт по минутам сцены');
 });
 
-test('35-28 слух: связанный NPC в свои часы — очевидец, вне часов — «от соседей», несвязанный не узнаёт', () => {
-  const {st, events} = nightAway({steps: [24 * 6]});
+const vera28 = {own: 0, told: 0};
+for (const hours of ['18:00-08:00', '10:00-11:00']) test(`35-28 слух: связанный NPC в свои часы (${hours}) — очевидец, вне часов — «от соседей», несвязанный не узнаёт`, () => {
+  const yard = YARD(); yard.associated_npcs = yard.associated_npcs.map(a => a.id === 'vera' ? {...a, when: [hours]} : a);
+  const {st, events} = nightAway({steps: [24 * 6], places: [yard]});
   const off = ambienceRecords(events).offscreen.flatMap(p => p.happenings).filter(h => h.effects.some(e => e.kind === 'rumor'));
   assert.ok(off.length > 0);
   const mem = npc => st.cognition.memories.filter(m => m.npc === npc && m.claim.predicate === 'happened');
   for (const h of off) {
     const vera = mem('vera').filter(m => m.claim.value === h.label && m.happening === h.id);
     assert.equal(vera.length, 1, 'Вера живёт во дворе — узнаёт');
-    const own = ['18:00-08:00'].some(w => inWindow(h.started_ms, w));
+    const own = inWindow(h.started_ms, hours); vera28[own ? 'own' : 'told']++;
     if (own && !h.witnesses_blocked?.includes('vera')) { assert.equal(vera[0].kind, 'observation'); assert.equal(vera[0].source, 'self'); }
     else { assert.equal(vera[0].kind, 'statement'); assert.equal(vera[0].source, 'place:yard'); assert.ok(vera[0].reliability <= 0.6); }
   }
@@ -542,6 +545,8 @@ test('35-28 слух: связанный NPC в свои часы — очеви
     assert.ok(teller, `${npc} узнал(а) от ${m.source}, который(ая) знал(а) раньше`);
   }
 });
+
+test('35-28 контроль: были и увиденные самой Верой, и пересказанные соседями события', () => assert.ok(vera28.own > 0 && vera28.told > 0, JSON.stringify(vera28)));
 
 test('35-29 занятость v3.4: NPC, бывший в сцене с игроком в этот период, не становится очевидцем во дворе', () => {
   const ctx = liteSetup();
@@ -684,8 +689,9 @@ test('35-35 перевода на lite-3.5 нет: upgrade_rules его не п�
 test('35-36 права: рассказчик описывает места без read.hidden; игрок — только чтение', () => {
   const ctx = liteSetup();
   const u = world35(ctx, {places: []});
-  const tools = ctx.engine.toolsFor ? ctx.engine.toolsFor({role: 'narrator'}).map(t => t.name) : null;
-  if (tools) { assert.ok(tools.includes('describe_place') && tools.includes('record_place_change') && tools.includes('list_places')); assert.ok(!tools.includes('amend_place')); }
+  ctx.narrator('describe_place', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), place: YARD()});
+  assert.deepEqual(ctx.narrator('list_places', {universe_id: u}).places.map(p => p.id), ['yard']);
+  assert.throws(() => ctx.narrator('amend_place', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), place_id: 'yard', place: YARD(), reason: 'проверка'}), e => ['FORBIDDEN', 'INVALID_INPUT'].includes(e.code));
   assert.throws(() => ctx.narrator('get_history', {universe_id: u}), e => e.code === 'FORBIDDEN');
   assert.throws(() => ctx.player('describe_place', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), place: YARD()}), e => e.code === 'FORBIDDEN');
   assert.ok(Array.isArray(ctx.player('list_places', {universe_id: u}).places));
@@ -705,16 +711,16 @@ test('35-37 объём блока ambience в компактном контек�
   assert.ok(JSON.stringify(full.ambience).length >= len);
 });
 
-test('35-38 производительность: перемотка суток и месяца с 50 местами укладывается в разумное время', () => {
+test('35-38 сутки и месяц с 50 местами: фон идёт везде, но состояние не разрастается (время измеряет tools/bench.mjs)', () => {
   const ctx = liteSetup();
   const places = Array.from({length: 50}, (_, i) => ({...YARD(), id: `p${i}`, title: `Место номер ${i}`}));
   const u = world35(ctx, {places});
   scene(ctx, u, elsewhere());
-  const times = {};
-  for (const [name, hours] of [['сутки', 24], ['месяц', 24 * 30]]) { const t0 = performance.now(); advance(ctx, u, hours); times[name] = Math.round(performance.now() - t0); }
-  // Граница — не подгонка: на тестовой машине v3.4 перематывает месяц за ~1–2 с; фон не должен делать это на порядок медленнее.
-  assert.ok(times['месяц'] < 30_000, JSON.stringify(times));
-  console.log('# v3.5 перемотка с 50 местами, мс:', JSON.stringify(times));
+  const size = () => JSON.stringify(state(ctx, u).ambience ?? {}).length, seen = () => new Set(ambienceRecords(history(ctx, u)).offscreen.flatMap(p => p.happenings).map(h => h.place));
+  advance(ctx, u, 24); const day = size(), some = seen().size;
+  advance(ctx, u, 24 * 30);
+  assert.ok(some > 0 && seen().size > 25, `мест с событиями: за сутки ${some}, за месяц ${seen().size}`);
+  assert.ok(size() < day * 4 + 20_000, `состояние фона: сутки ${day}, месяц ${size()}`);
 });
 
 test('35-39 from_extra: статист становится NPC, не дублируется и не возвращается в фон', () => {

@@ -112,7 +112,7 @@ test('36-37 D-03: вернулся ровно в срок — не просро�
   for (let i = 0; i < 24; i++) wait(ctx, b, 1);
   const pick = u => obl(ctx, u)[0].history.filter(h => h.status === 'overdue' && !h.note);
   assert.equal(pick(a).length, 1); assert.deepEqual(pick(a), pick(b));
-  assert.equal(pick(a)[0].at_ms, obl(ctx, a)[0].due_ms);
+  assert.equal(pick(a)[0].at_ms, obl(ctx, a)[0].due_ms + obl(ctx, a)[0].window_ms); // «через полчаса» — примерный срок: просрочка с конца его окна
   assert.equal(rel(ctx, a, 'nina').trust, rel(ctx, b, 'nina').trust, 'итог зависит от нарезки времени');
 });
 

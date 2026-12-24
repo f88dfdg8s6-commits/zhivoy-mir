@@ -7,6 +7,7 @@ import {fail, normalizeText} from '../util.js';
 import {WINDOW_PATTERN, parseWindow} from './ambience.js';
 import {changeProblem, visibleOf} from './appearance.js';
 import {absMs} from './rules.js';
+import {requireAbout} from './meaning.js';
 import {cannotBeHere, peopleAt} from './whereabouts.js';
 import {accessOf} from './visibility.js';
 
@@ -44,6 +45,7 @@ export const worldHandlers = {
       const npc = state.characters[input.npc];
       if (!isNpc(npc)) fail('UNKNOWN_CHARACTER', 'Планы ведутся только у NPC.');
       const t = this.confirmedTurn(state, input, true), source = {turn_id: t.turn_id, quote: input.quote, by: principal.id}, p = input.plan ?? input.habit;
+      requireAbout(state, t.final.narration, input.quote, input.npc, 'План');
       if (p.place_id && !state.places?.[p.place_id]) fail('UNKNOWN_PLACE', `Место ${p.place_id} не описано.`);
       if (input.plan) {
         if (!!p.place_id === !!p.away) fail('INVALID_INPUT', 'plan: либо place_id, либо away=true.');
@@ -65,6 +67,7 @@ export const worldHandlers = {
       const c = state.characters[input.character_id] ?? fail('UNKNOWN_CHARACTER', 'Персонаж не найден.');
       const t = this.confirmedTurn(state, input, isNpc(c)), problem = changeProblem(c, input.change);
       if (problem) fail('INVALID_INPUT', `Внешность: ${problem}.`);
+      requireAbout(state, isNpc(c) ? t.final.narration : `${t.player_text}\n${t.final.narration}`, input.quote, c.id, 'Внешность');
       const healed = ['remove', 'update'].includes(input.change.kind) ? visibleOf(c).find(f => f.id === (input.change.feature_id ?? input.change.feature?.id) && f.kind === 'injury' && input.change.feature?.kind !== 'injury') : null;
       emit('appearance_changed', {character_id: c.id, change: input.change, source: {turn_id: t.turn_id, quote: input.quote, by: principal.id}});
       if (healed) { // кто рядом и знал о ране, видит, что её больше нет

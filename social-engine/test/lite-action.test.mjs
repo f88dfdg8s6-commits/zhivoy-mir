@@ -116,14 +116,14 @@ test('v3.2 уход: ушедший не в сцене, не отвечает и
   ctx.owner('commit_turn', {operation_id: op(), universe_id: 'va-4', expected_revision: rev(ctx, 'va-4'), turn_id: 'x2', fallback: true});
   assert.throws(() => scene(ctx, 'va-4', S), e => e.code === 'NPC_DEPARTED');
   // Следующая сцена: персонаж появляется — это новое событие; уход и его причина помнятся, решения в силе.
-  const decisions = ctx.owner('get_character', {universe_id: 'va-4', character_id: 'g'}).decisions.filter(d => d.scope === 'durable').map(d => d.id);
   const r = scene(ctx, 'va-4', {...S, id: 's-park-2'});
   assert.deepEqual(r.returned, [{npc: 'g', reason: 'появляется в новой сцене', via: 'scene_change'}]);
   const dep = ctx.narrator('get_turn_context', {universe_id: 'va-4'}).departures.find(d => d.npc === 'g');
   assert.equal(dep.because_of, 'player');
   assert.equal(dep.status, 'returned');
-  const after = ctx.owner('get_character', {universe_id: 'va-4', character_id: 'g'}).decisions.map(d => d.id);
-  for (const d of decisions) assert.ok(after.includes(d));
+  const after = ctx.owner('get_character', {universe_id: 'va-4', character_id: 'g'});
+  for (const i of intentionsBefore) assert.ok(after.intentions.some(x => x.kind === i.kind && x.about === i.about), 'новая сцена намерений не отменяет');
+  assert.ok(after.relations.player.resentment > 0, 'и обиды тоже');
 });
 
 test('v3.2 помощь и свидетели: позвать на помощь — только попытка и только при заданной помощи; не расслышавший не знает слов', () => {

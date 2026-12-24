@@ -6,8 +6,6 @@ import {op, rev, throwsCode} from './helpers.mjs';
 import {liteSetup} from './lite-helpers.mjs';
 import {act, deedMemories, diff, play, rel, state, wait, world, yard, home} from './lite-v36-helpers.mjs';
 import {town} from './lite-v36-town.mjs';
-import {courtshipPeriod} from '../src/lite/courtship.js';
-import {emptyUniverse} from '../src/social/state.js';
 
 const call = (ctx, tool, u, input) => ctx.narrator(tool, {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), ...input});
 const scene = (ctx, u, id, present, {concealed = false, ...extra} = {}) => call(ctx, 'set_scene', u, {scene: {id, title: 'Двор', publicness: 'public', noise: 0.2, location: 'Двор', place_id: 'yard',
@@ -414,4 +412,3 @@ test('R2: неудача, намерение, мысль и условие не 
   throwsCode(() => say('Я представил, как несу сумки Нины', 'несу сумки Нины'), 'DEED_NOT_CONFIRMED');
   for (const q of ['доношу сумки, ни одна не упала', 'чиню кран, вода больше не течёт', 'помогаю Нине с сумками']) say(q);
 });
-void courtshipPeriod; void emptyUniverse;

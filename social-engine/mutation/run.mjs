@@ -1,109 +1,99 @@
-// Мутационные испытания: в изолированной копии вносится одна намеренная ошибка,
-// и набор тестов обязан упасть. Выживший мутант означает слабый тест.
-// Запуск: npm run mutation   (код возврата 1, если хотя бы один мутант выжил)
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync} from 'node:fs';
+// Мутационные испытания: в изолированной копии вносится одна намеренная ошибка, и проверка поведения обязана её заметить.
+// Технически сломанный мутант (не разбирается, падает на несуществующем имени) доказательством не считается — см. lib.mjs.
+//
+//   npm run mutation                     все мутанты
+//   MUTATION_ONLY=«v3.6 C1:»             только с этим началом названия; MUTATION_IDS=16,245 — только эти номера
+//   MUTATION_JOBS=N                      сколько испытывать одновременно (по умолчанию половина ядер)
+//   MUTATION_REPORT=mutation/report.json куда записать протокол каждого мутанта (по умолчанию не пишется)
+//   MUTATION_HINTS=<прошлый протокол>    сначала файл, поймавший мутанта в прошлый раз (итог тот же, только быстрее)
+//
+// Порядок: сначала файлы, которые обязаны поймать (target), затем остальные — до первого содержательного падения. Если ничего
+// не упало, пройден весь набор: SURVIVED. Файлы тестов — содержимое test/, отдельного списка нет.
+// Код возврата 0 — только если каждый мутант пойман содержательно либо объявлен равнозначным.
+import {spawn} from 'node:child_process';
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {availableParallelism, tmpdir} from 'node:os';
-import {join, dirname} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {spawn, spawnSync} from 'node:child_process';
+import {CLASSES, KILLED, classify, failuresOf, isTarget, prepareAll, targetOf, testFiles} from './lib.mjs';
+import {MUTANTS} from './mutants.mjs';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-import {MUTANTS as ALL} from './mutants.mjs';
-export {ALL as MUTANTS};
-// MUTATION_ONLY=«v3.3:» — прогнать только мутанты с этим префиксом имени (для быстрой проверки новой части).
-const MUTANTS = process.env.MUTATION_ONLY ? ALL.filter(m => m[0].startsWith(process.env.MUTATION_ONLY)) : ALL;
+const root = join(dirname(fileURLToPath(import.meta.url)), '..'), env = process.env;
+const FILES = testFiles(root), sources = new Map(FILES.map(f => [f, readFileSync(join(root, f), 'utf8')]));
+const NODE = ['--disable-warning=ExperimentalWarning', '--test', '--test-concurrency=1', '--test-reporter=tap'];
+const TIMEOUT_MS = 300_000, stops = new Set();
+// Прогон оборвали — дочерние процессы останавливаются вместе с ним.
+for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { for (const stop of stops) stop(); process.exit(130); });
 
-const TEST_FILES = ['fighter', 'rules', 'security', 'social', 'mcp', 'gateway', 'cognition', 'cognition-integrity', 'cognition-stance', 'artistic', 'constitution', 'lite-presentation', 'lite-life', 'lite-jealousy', 'lite-canon', 'lite-acceptance', 'lite-time', 'lite-emotion', 'lite-honesty', 'lite-action', 'lite-v32', 'lite-memory', 'lite-v34-privacy', 'lite-v34-life', 'lite-v34-scene', 'lite-v34-mcp', 'lite-universes', 'lite-v35-ambience', 'lite-v35-mcp', 'lite-v35-fixes', 'lite-v35-fixes-mcp', 'lite-v35-escalation', 'lite-v35-witness', 'lite-v35-hints',
-  'lite-v36-deeds', 'lite-v36-mutual', 'lite-v36-obligations', 'lite-v36-privacy', 'lite-v36-compat', 'lite-v36-romance', 'lite-v36-places', 'lite-v36-social']
-  // MUTATION_TESTS=«lite-v36» — только файлы тестов с этим префиксом: пойманный частью набора пойман и всем набором; выживших проверяйте полным набором.
-  .filter(f => f.startsWith(process.env.MUTATION_TESTS ?? '')).map(f => `test/${f}.test.mjs`);
-const ARGS = ['--disable-warning=ExperimentalWarning', '--test', ...TEST_FILES];
-// Временные базы тестов каждого прогона живут внутри его копии и удаляются вместе с ней
-// (иначе сотни тысяч каталогов social-engine-* остаются в общем /tmp и переполняют диск).
-// Регрессионный набор v3.3 идёт на правилах v3.3 (как npm test); тесты v3.4 задают правила явно.
-const envFor = dir => { const tmp = join(dir, '.tmp'); mkdirSync(tmp, {recursive: true}); return {...process.env, SOCIAL_LITE_RULES: 'lite-3.3', TMPDIR: tmp, TMP: tmp, TEMP: tmp}; };
-function runTests(dir) {
-  const r = spawnSync(process.execPath, ARGS, {cwd: dir, encoding: 'utf8', timeout: 300000, env: envFor(dir)});
-  const pass = Number(r.stdout.match(/# pass (\d+)/)?.[1] ?? 0), fail = Number(r.stdout.match(/# fail (\d+)/)?.[1] ?? 0);
-  return {ok: r.status === 0, pass, fail};
-}
+// Временные базы тестов живут внутри копии и удаляются вместе с ней. Правила набора — как в npm test.
+const envFor = dir => { const tmp = join(dir, '.tmp'); mkdirSync(tmp, {recursive: true}); return {...env, SOCIAL_LITE_RULES: 'lite-3.3', TMPDIR: tmp, TMP: tmp, TEMP: tmp}; };
+const PARTS = ['src', 'test', 'scenarios', 'bin', 'demo', 'constitution', 'mutation', 'examples', 'docs', 'deploy', 'tools', 'package.json'];
 function copy() {
   const dir = mkdtempSync(join(tmpdir(), 'social-mutant-'));
-  for (const d of ['src', 'test', 'scenarios', 'bin', 'demo', 'constitution', 'mutation', 'examples', 'docs', 'deploy', 'package.json']) cpSync(join(root, d), join(dir, d), {recursive: true});
+  for (const d of PARTS) cpSync(join(root, d), join(dir, d), {recursive: true, filter: f => !/report[^/]*\.json$/.test(f)});
   return dir;
 }
-
-const base = copy();
-const baseline = runTests(base);
-rmSync(base, {recursive: true, force: true});
-console.log(`Базовый прогон: ${baseline.pass} пройдено, ${baseline.fail} упало`);
-if (!baseline.ok) { console.error('Базовый прогон должен быть зелёным.'); process.exit(2); }
-// MUTATION_JOBS=N — сколько мутантов испытывать одновременно (каждый в своей копии; процедура та же).
-// Тайм-аут (300 с) — не обнаружение: такой мутант помечается отдельно и считается выжившим.
-// Мутант пойман, как только упал хотя бы один тест: дальше прогон не нужен (критерий тот же — «упал хотя бы один»).
-// Падение узнаётся по строке TAP «not ok» в начале строки (вывод самих тестов идёт комментариями «#»).
-// MUTATION_FULL=1 — прежний режим: весь набор до конца и точное число упавших тестов.
-const FAIL_FAST = process.env.MUTATION_FULL !== '1';
-const NOT_OK = /^\s*not ok \d+ - (.*)$/m;
-// MUTATION_HINTS=<журнал прошлого прогона> — сначала файл с тестом, который поймал мутанта в прошлый раз. Поймал — мутант
-// пойман и всем набором (файл в него входит); не поймал или подсказки нет — обычный прогон всего набора.
-const HINTS = new Map();
-if (process.env.MUTATION_HINTS) {
-  const sources = TEST_FILES.map(f => [f, readFileSync(join(root, f), 'utf8')]);
-  for (const m of readFileSync(process.env.MUTATION_HINTS, 'utf8').matchAll(/^✓ (.+): обнаружен \(первым упал: «(.+)»\)$/gm)) {
-    const hit = sources.filter(([, src]) => src.includes(m[2].slice(0, 60)));
-    if (hit.length === 1) HINTS.set(m[1], hit[0][0]);
-  }
-}
-// Прогон оборвали — дочерние прогоны останавливаются вместе с ним, а не продолжают занимать ядра.
-const running = new Set();
-for (const s of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(s, () => { for (const stop of running) stop(); process.exit(130); });
-function runTestsAsync(dir, args = ARGS) {
-  return new Promise(resolve => {
-    // Своя группа процессов: остановка убивает и дочерние процессы файлов тестов, иначе они продолжают писать в копию.
-    const child = spawn(process.execPath, args, {cwd: dir, env: envFor(dir), detached: true});
+function node(dir, args, onOut = () => false) {
+  return new Promise(done => {
+    const child = spawn(process.execPath, args, {cwd: dir, env: envFor(dir), detached: true}); // своя группа: останавливаются и файлы тестов
     const stop = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
-    running.add(stop);
-    let out = '', timedOut = false, first = null;
-    const timer = setTimeout(() => { timedOut = true; stop(); }, 300000);
-    child.stdout.on('data', d => {
-      out += d;
-      if (FAIL_FAST && first === null) {
-        const m = out.match(NOT_OK);
-        if (m) { first = m[1].trim(); stop(); }
-      }
-    });
-    child.on('close', code => {
-      clearTimeout(timer); running.delete(stop);
-      if (first !== null) return resolve({ok: false, timedOut: false, early: true, first, pass: 0, fail: 1});
-      resolve({ok: code === 0, timedOut, pass: Number(out.match(/# pass (\d+)/)?.[1] ?? 0), fail: Number(out.match(/# fail (\d+)/)?.[1] ?? 0)});
-    });
+    stops.add(stop);
+    let out = '', timedOut = false, early = false;
+    const timer = setTimeout(() => { timedOut = true; stop(); }, TIMEOUT_MS);
+    child.stdout.on('data', d => { out += d; if (!early && onOut(out)) { early = true; stop(); } });
+    child.stderr.on('data', d => { out += d; });
+    child.on('close', code => { clearTimeout(timer); stops.delete(stop); done({out, code, timedOut, early}); });
   });
 }
-let survived = 0;
-const rows = new Array(MUTANTS.length);
-async function trial(i) {
-  const [name, file, find, replace] = MUTANTS[i];
-  const dir = copy();
-  const path = join(dir, file);
-  const src = readFileSync(path, 'utf8');
-  if (!src.includes(find)) { rows[i] = [name, 'НЕ ПРИМЕНЁН (шаблон не найден)']; survived++; console.log(`✗ ${name}: ${rows[i][1]}`); rmSync(dir, {recursive: true, force: true}); return; }
-  writeFileSync(path, src.replace(find, replace));
-  let r;
-  try {
-    const hint = HINTS.get(name);
-    if (hint) r = await runTestsAsync(dir, [...ARGS.slice(0, 2), hint]);
-    if (!r || r.ok || r.timedOut) r = await runTestsAsync(dir);
-  } finally { rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200}); } // копия удаляется и при сбое
-  const caught = !r.ok && !r.timedOut && r.fail > 0;
-  if (!caught) survived++;
-  rows[i] = [name, r.timedOut ? 'ТАЙМ-АУТ (не считается обнаружением)' : caught ? (r.early ? `обнаружен (первым упал: «${r.first.slice(0, 80)}»)` : `обнаружен (упало тестов: ${r.fail})`) : 'ВЫЖИЛ'];
-  console.log(`${caught ? '✓' : '✗'} ${name}: ${rows[i][1]}`);
+/** Файлы по одному: известно, где упало, и дальше первого содержательного падения идти незачем. */
+async function hunt(dir, p, files) {
+  const failures = [], started = Date.now();
+  for (const file of files) {
+    const good = fs => fs.some(f => ['assertion', 'domain'].includes(f.kind) && isTarget(p, f));
+    const r = await node(dir, [...NODE, file], out => /^\s*not ok /m.test(out) && good(failuresOf(out, file)));
+    failures.push(...failuresOf(r.out, file));
+    if (r.timedOut || Date.now() - started > TIMEOUT_MS * 2) return {failures, timedOut: true, complete: false};
+    if (r.code !== 0 && !r.early && !failures.length) failures.push({test: file, file, code: null, kind: /is not defined|Error/.test(r.out) ? 'technical' : 'infrastructure', error: r.out.slice(-300)});
+    if (failures.some(f => ['assertion', 'domain'].includes(f.kind))) return {failures, complete: false};
+    if (failures.length >= 12) return {failures, complete: false}; // ломается всё подряд, и ни одна проверка поведения не высказалась
+  }
+  return {failures, complete: true};
 }
-// По умолчанию — по числу ядер (каждый мутант в своей копии; процедура и критерий те же).
-const jobs = Math.max(1, Number(process.env.MUTATION_JOBS ?? Math.max(1, Math.floor(availableParallelism() / 2))));
-const started = Date.now();
-let next = 0;
-await Promise.all(Array.from({length: jobs}, async () => { while (next < MUTANTS.length) await trial(next++); }));
-console.log(`\nОбнаружено мутантов: ${MUTANTS.length - survived}/${MUTANTS.length} (режим: ${FAIL_FAST ? 'до первого падения' : 'полный'}, параллельно: ${jobs}, время: ${Math.round((Date.now() - started) / 1000)} с)`);
-process.exit(survived ? 1 : 0);
+
+const hints = new Map(env.MUTATION_HINTS ? JSON.parse(readFileSync(env.MUTATION_HINTS, 'utf8')).mutants.filter(m => KILLED.has(m.status)).map(m => [m.description, m.failed_file]) : []);
+const ids = env.MUTATION_IDS ? new Set(env.MUTATION_IDS.split(',').map(Number)) : null;
+const cache = new Map(), read = f => { if (!cache.has(f)) cache.set(f, readFileSync(join(root, f), 'utf8')); return cache.get(f); };
+const ALL = prepareAll(MUTANTS, read), picked = ALL.filter(p => (!env.MUTATION_ONLY || p.description.startsWith(env.MUTATION_ONLY)) && (!ids || ids.has(p.id)));
+
+const jobs = Math.max(1, Number(env.MUTATION_JOBS ?? Math.floor(availableParallelism() / 2))), t0 = Date.now();
+if (env.MUTATION_BASELINE !== '0') {
+  const dir = copy(), r = await node(dir, [...NODE.filter(x => !x.startsWith('--test-conc')), ...FILES]);
+  rmSync(dir, {recursive: true, force: true});
+  console.log(`Базовый прогон: ${FILES.length} файлов, ${r.out.match(/# pass (\d+)/)?.[1]} пройдено, ${r.out.match(/# fail (\d+)/)?.[1]} упало`);
+  if (r.code !== 0) { console.error('Базовый прогон должен быть зелёным.', failuresOf(r.out).slice(0, 5)); process.exit(2); }
+}
+async function trial(p) {
+  if (p.status) return p;
+  const dir = copy(), started = Date.now();
+  try {
+    writeFileSync(join(dir, p.file), p.text);
+    const syntax = await node(dir, ['--check', p.file]);
+    if (syntax.code !== 0) return {...p, status: 'INVALID_SYNTAX', reason: syntax.out.match(/SyntaxError: .*/)?.[0] ?? syntax.out.slice(0, 200)};
+    const t = targetOf(p), near = FILES.filter(f => (t.test ? f.includes(t.test) || sources.get(f).includes(t.test) : t.files.test(f))), hint = hints.get(p.description);
+    // Дорогие по времени файлы — в конце своей группы, порядок на итог не влияет.
+    const order = [...new Set([...(hint && near.includes(hint) ? [hint] : []), ...near, ...(hint ? [hint] : []), ...FILES])].filter(f => sources.has(f));
+    return {...p, ...classify(p, await hunt(dir, p, order)), ms: Date.now() - started};
+  } catch (e) { return {...p, status: 'INFRASTRUCTURE_ERROR', reason: String(e?.message ?? e)}; } finally { rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200}); }
+}
+const rows = [], queue = [...picked];
+await Promise.all(Array.from({length: jobs}, async () => {
+  for (let p; (p = queue.shift());) {
+    const {text, ...r} = await trial(p); rows.push(r);
+    console.log(`${KILLED.has(r.status) ? '✓' : r.status === 'EQUIVALENT' ? '=' : '✗'} №${r.id} ${r.description}: ${r.status}${r.failed ? ` — «${r.failed.slice(0, 90)}»` : r.reason ? ` — ${r.reason.slice(0, 160)}` : ''}`);
+  }
+}));
+const n = Object.fromEntries(CLASSES.map(c => [c, rows.filter(r => r.status === c).length]).filter(([, x]) => x)), killed = rows.filter(r => KILLED.has(r.status)).length;
+const summary = {total: rows.length, unique: new Set(rows.map(r => r.hash).filter(Boolean)).size, killed, ...n, seconds: Math.round((Date.now() - t0) / 1000), jobs, files: FILES.length};
+if (env.MUTATION_REPORT) writeFileSync(resolve(env.MUTATION_REPORT), JSON.stringify({summary, mutants: rows.sort((a, b) => a.id - b.id)}, null, 1) + '\n');
+console.log('\n' + JSON.stringify(summary));
+process.exit(rows.every(r => KILLED.has(r.status) || r.status === 'EQUIVALENT') ? 0 : 1);

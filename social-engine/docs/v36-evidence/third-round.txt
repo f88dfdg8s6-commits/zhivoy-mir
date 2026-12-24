@@ -1,0 +1,179 @@
+Сценарии аудитора: его журнал на a980b2b и тот же сценарий на исправленной сборке. Строки обрезаны до 260 знаков.
+
+=== denial.mjs
+-- a980b2b
+["armed1",null,"alive",["ult\":\"dead\",\"must\":\"погибает в этом ходе; это"]]
+["armed1",[{"id":"x1","turn_id":"t1","attacker":"player","target":"nina","kind":"strike","force":"firearm","basis":"own_words","dealt":128.7,"harm":100,"result":"dead","at_ms":70800000,"place_id":"yard","observers":["player"]}],true,[],"dead","# Мир armed1\n\n
+-- после исправлений
+["armed1","ERROR","{\"error\":{\"code\":\"ACTION_NOT_STATED\",\"message\":\"Акт strike: из слов «Я не стреляю в Нину» не следует, что Максим Орлов это делает — сказано, что этого не было. Ничего не рассчитано. Уберите акт или спросите игрока, что именно он дел
+
+=== weapon.mjs
+-- a980b2b
+["armed1",null,"alive",["ult\":\"dead\",\"must\":\"погибает в этом ходе; это"]]
+["armed1",[{"id":"x1","turn_id":"t1","attacker":"player","target":"nina","kind":"strike","force":"firearm","basis":"own_words","dealt":128.7,"harm":100,"result":"dead","at_ms":70800000,"place_id":"yard","observers":["player"]}],true,[],"dead","# Мир armed1\n\n
+-- после исправлений
+["armed1",null,"alive",null]
+["armed1",[{"id":"x1","turn_id":"t1","attacker":"player","target":"nina","kind":"strike","force":"strike","basis":"own_words","dealt":21.77,"harm":21.77,"result":"hurt","at_ms":70800000,"place_id":"yard","observers":["player"]}],true,[],"alive","# Мир armed1\n
+
+=== palm.mjs
+-- a980b2b
+["armed1",null,"alive",null]
+["armed1",[{"id":"x1","turn_id":"t1","attacker":"player","target":"nina","kind":"strike","force":"strike","basis":"own_words","dealt":21.77,"harm":21.77,"result":"hurt","at_ms":70800000,"place_id":"yard","observers":["player"]}],true,[],"alive","# Мир armed1\n
+-- после исправлений
+["armed1",null,"alive",null]
+["armed1",[{"id":"x1","turn_id":"t1","attacker":"player","target":"nina","kind":"strike","force":"strike","basis":"own_words","dealt":21.77,"harm":21.77,"result":"hurt","at_ms":70800000,"place_id":"yard","observers":["player"]}],true,[],"alive","# Мир armed1\n
+
+=== control.mjs
+-- a980b2b
+["dup10",null,"alive",["ult\":\"dead\",\"must\":\"погибает в этом ходе; это"]]
+["dup10",9,true,[],"dead","# Мир dup10\n\n*28 ноября 2026 года. 19:40. Двор.*\n\n*Нина Ершова уходит и отходит в сторону.*\n\n*За окном кипела жизнь. Вдали шумел город.*"]
+-- после исправлений
+["dup10","ERROR","{\"error\":{\"code\":\"ACTION_REPEATED\",\"message\":\"Акт strike → Нина Ершова: в тексте это действие совершено один раз. Повтор в разборе не создаёт второго удара.\",\"technical\":false,\"retryable\":false,\"counts_against_player\":false,\"
+
+=== no.mjs
+-- a980b2b
+["dup10",null,"alive",["ult\":\"dead\",\"must\":\"погибает в этом ходе; это"]]
+["dup10",null,false,[{"invariant":"outcome_hidden","fragment":"# Мир dup10\n\n*28 ноября 2026 года. 19:40. Двор.*\n\n*Нина Ершова уходит и отходит","reason":"Нина Ершова: погибает — это установил сервер, а в тексте этого нет.","checked_by":"code"}],"alive",nul
+-- после исправлений
+["dup10","ERROR","{\"error\":{\"code\":\"ACTION_REPEATED\",\"message\":\"Акт strike → Нина Ершова: в тексте это действие совершено один раз. Повтор в разборе не создаёт второго удара.\",\"technical\":false,\"retryable\":false,\"counts_against_player\":false,\"
+
+=== single.mjs
+-- a980b2b
+["dup10",null,"alive",null]
+["dup10",1,true,[],"alive","# Мир dup10\n\n*28 ноября 2026 года. 19:40. Двор.*\n\n*Нина Ершова уходит и отходит в сторону.*\n\n*За окном кипела жизнь. Вдали шумел город.*"]
+-- после исправлений
+["dup10",null,"alive",null]
+["dup10",1,true,[],"alive","# Мир dup10\n\n*28 ноября 2026 года. 19:40. Двор.*\n\n*Нина Ершова уходит и отходит в сторону.*\n\n*За окном кипела жизнь. Вдали шумел город.*"]
+
+=== omit.mjs
+-- a980b2b
+["dup10",null,"alive",null]
+["dup10",null,true,[],"alive","# Мир dup10\n\n*28 ноября 2026 года. 19:40. Двор.*\n\n*За окном кипела жизнь. Вдали шумел город.*"]
+-- после исправлений
+["dup10","ERROR","{\"error\":{\"code\":\"ACTION_MISSING\",\"message\":\"В словах игрока есть удар («бью нину по щеке»), а в разборе strike → Нина Ершова нет или меньше. Добавьте акт: последствие нельзя пропустить.\",\"technical\":false,\"retryable\":false,\"co
+
+=== refusal.mjs
+-- a980b2b
+["armed10",null,"alive",["ult\":\"dead\",\"must\":\"погибает в этом ходе; это"]]
+["armed10",[{"id":"x1","turn_id":"t1","attacker":"player","target":"nina","kind":"strike","force":"strike","basis":"own_words","dealt":15.61,"harm":15.61,"result":"hurt","at_ms":70800000,"place_id":"yard","observers":["player"]},{"id":"x2","turn_id":"t1","atta
+["armed10","ERROR","{\"error\":{\"code\":\"ACTOR_NOT_ALIVE\",\"message\":\"Максим Орлов не может действовать: статус dead.\",\"technical\":false,\"retryable\":false,\"counts_against_player\":false}}"]
+-- после исправлений
+["armed10","ERROR","{\"error\":{\"code\":\"ACTION_NOT_STATED\",\"message\":\"Акт strike: из слов «Я не бью Нину по щеке» не следует, что Максим Орлов это делает — сказано, что этого не было. Ничего не рассчитано. Уберите акт или спросите игрока, что именно он 
+
+=== hero.mjs
+-- a980b2b
+["armed10",null,"alive",["ult\":\"dead\",\"must\":\"погибает в этом ходе; это"]]
+["armed10",[{"id":"x1","turn_id":"t1","attacker":"player","target":"nina","kind":"strike","force":"strike","basis":"own_words","dealt":15.61,"harm":15.61,"result":"hurt","at_ms":70800000,"place_id":"yard","observers":["player"]},{"id":"x2","turn_id":"t1","atta
+["armed10","ERROR","{\"error\":{\"code\":\"ACTOR_NOT_ALIVE\",\"message\":\"Максим Орлов не может действовать: статус dead.\",\"technical\":false,\"retryable\":false,\"counts_against_player\":false}}"]
+-- после исправлений
+["armed10",null,"alive",["ult\":\"dead\",\"must\":\"погибает в этом ходе; это","line\":\"Максим Орлов погибает.\"}],\"note\":\"Исхо"]]
+["armed10",null,false,[{"invariant":"outcome_hidden","fragment":"# Мир armed10\n\n*28 ноября 2026 года. 19:40. Двор.*\n\n*Нина Ершова оказывает физич","reason":"Максим Орлов: погибает — это установил сервер, а в тексте о персонаже этого не сказано. Добавьте ст
+["armed10","ERROR","{\"error\":{\"code\":\"TURN_PENDING\",\"message\":\"Сначала завершите ход t1.\",\"technical\":true,\"retryable\":false,\"counts_against_player\":false,\"details\":{\"pending_turn\":\"t1\"}}}"]
+
+=== ef.mjs
+-- a980b2b
+["record_plan0",{"npc":"nina","recorded":"plan","revision":24},null,[{"npc":"nina","place_id":null,"from_ms":70805000,"until_ms":157205000,"source":{"turn_id":"t1","quote":"Нина смотрит в окно.","by":"narrator"}}]]
+["record_plan0","ERROR","{\"error\":{\"code\":\"NPC_ELSEWHERE\",\"message\":\"Нина Ершова сейчас не может быть здесь: занят(а) в другом месте. Не ставьте персонажа в сцену: придёт сам — сервер сообщит.\",\"technical\":false,\"retryable\":false,\"counts_against
+["record_appearance0",{"character_id":"nina","visible":["перевязанная рука"],"revision":24},{"visible":[{"id":"arm","kind":"injury","label":"перевязанная рука","salience":1,"version":1}],"hidden":[]},null]
+["record_plan1",{"npc":"nina","recorded":"plan","revision":24},null,[{"npc":"nina","place_id":null,"from_ms":70805000,"until_ms":157205000,"source":{"turn_id":"t11","quote":"Во дворе дует ветер.","by":"narrator"}}]]
+["record_plan1","ERROR","{\"error\":{\"code\":\"NPC_ELSEWHERE\",\"message\":\"Нина Ершова сейчас не может быть здесь: занят(а) в другом месте. Не ставьте персонажа в сцену: придёт сам — сервер сообщит.\",\"technical\":false,\"retryable\":false,\"counts_against
+["record_appearance1",{"character_id":"nina","visible":["перевязанная рука"],"revision":24},{"visible":[{"id":"arm","kind":"injury","label":"перевязанная рука","salience":1,"version":1}],"hidden":[]},null]
+["record_plan2",{"npc":"nina","recorded":"plan","revision":24},null,[{"npc":"nina","place_id":null,"from_ms":70805000,"until_ms":157205000,"source":{"turn_id":"t21","quote":"Нина сказала, что Вера надела пальто.","by":"narrator"}}]]
+["record_plan2","ERROR","{\"error\":{\"code\":\"NPC_ELSEWHERE\",\"message\":\"Нина Ершова сейчас не может быть здесь: занят(а) в другом месте. Не ставьте персонажа в сцену: придёт сам — сервер сообщит.\",\"technical\":false,\"retryable\":false,\"counts_against
+["record_appearance2",{"character_id":"nina","visible":["перевязанная рука"],"revision":24},{"visible":[{"id":"arm","kind":"injury","label":"перевязанная рука","salience":1,"version":1}],"hidden":[]},null]
+["move0","room",{"social_hours":0.11805555555555555,"scene_seq":3,"tick_seq":0,"social_ms":425000}]
+["move1","room",{"social_hours":0.11805555555555555,"scene_seq":3,"tick_seq":0,"social_ms":425000}]
+["move2","room",{"social_hours":0.11805555555555555,"scene_seq":3,"tick_seq":0,"social_ms":425000}]
+-- после исправлений
+["record_plan0","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"План не подтверждён словами «Нина смотрит в окно.»: во фразе не сказано, что человек уходит, занят или где-то будет. Неизвестное остаётся неизвестным.\",\"technical\":false,\"re
+["record_appearance0","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"Внешность не подтверждена словами «Нина смотрит в окно.»: во фразе нет признака «перевязанная рука».\",\"technical\":false,\"retryable\":false,\"counts_against_player\":fa
+["record_plan1","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"План не подтверждён словами «Во дворе дует ветер.»: во фразе нет ни имени, ни прямого указания на то, что речь о персонаже Нина Ершова. Неизвестное остаётся неизвестным.\",\"tec
+["record_appearance1","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"Внешность не подтверждена словами «Во дворе дует ветер.»: во фразе нет ни имени, ни прямого указания на то, что речь о персонаже Нина Ершова.\",\"technical\":false,\"retry
+["record_plan2","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"План не подтверждён словами «Нина сказала, что Вера надела пальто.»: во фразе не сказано, что человек уходит, занят или где-то будет. Неизвестное остаётся неизвестным.\",\"techn
+["record_appearance2","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"Внешность не подтверждена словами «Нина сказала, что Вера надела пальто.»: во фразе нет признака «перевязанная рука».\",\"technical\":false,\"retryable\":false,\"counts_ag
+["move0","ERROR","{\"error\":{\"code\":\"MOVE_NOT_STATED\",\"message\":\"Переход не подтверждён словами «Остаюсь во дворе и никуда не ухожу.»: персонаж остаётся на месте. Место и время не изменились. Уберите move или спросите игрока.\",\"technical\":false,\"re
+["move1","room",{"social_hours":0.11805555555555555,"scene_seq":3,"tick_seq":0,"social_ms":425000}]
+["move2","ERROR","{\"error\":{\"code\":\"MOVE_NOT_STATED\",\"message\":\"Переход не подтверждён словами «Смотрю на часы.»: в этой фразе персонаж никуда не уходит. Место и время не изменились. Уберите move или спросите игрока.\",\"technical\":false,\"retryable\
+
+=== clock.mjs
+-- a980b2b
+["clock",[{"npc":"nina","place_id":null,"from_ms":70805000,"until_ms":74405000,"source":{"turn_id":"t1","quote":"Нина уходит на час.","by":"narrator"}}]]
+["clock",[{"npc":"nina","place_id":null,"from_ms":70805000,"until_ms":74405000,"source":{"turn_id":"t1","quote":"Нина уходит на час.","by":"narrator"}},{"npc":"nina","place_id":null,"from_ms":157205000,"until_ms":160805000,"source":{"turn_id":"t1","quote":"Нин
+["clock","ERROR","{\"error\":{\"code\":\"NPC_ELSEWHERE\",\"message\":\"Нина Ершова сейчас не может быть здесь: занят(а) в другом месте. Не ставьте персонажа в сцену: придёт сам — сервер сообщит.\",\"technical\":false,\"retryable\":false,\"counts_against_player
+-- после исправлений
+["clock",[{"npc":"nina","place_id":null,"from_ms":70805000,"until_ms":74405000,"source":{"turn_id":"t1","quote":"Нина уходит на час.","by":"narrator"}}]]
+["clock","ERROR","{\"error\":{\"code\":\"ALREADY_RECORDED\",\"message\":\"Этот уход уже записан: одно событие записывается один раз.\",\"technical\":false,\"retryable\":false,\"counts_against_player\":false}}"]
+
+=== coat.mjs
+-- a980b2b
+["coat",{"trust":35,"respect":45,"sympathy":48,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":51,"cooperation":45,"resentment":0},2]
+["coat",{"trust":35,"respect":45,"sympathy":54,"cooperation":45,"resentment":0},3]
+["coat",{"trust":35,"respect":45,"sympathy":57,"cooperation":45,"resentment":0},4]
+["coat",{"trust":35,"respect":45,"sympathy":60,"cooperation":45,"resentment":0},5]
+["coat",{"trust":35,"respect":45,"sympathy":63,"cooperation":45,"resentment":0},6]
+["coat",{"trust":35,"respect":45,"sympathy":66,"cooperation":45,"resentment":0},7]
+["coat",{"ok":true,"chain":{"ok":true,"events":72,"problems":[]},"rules":{"ok":true,"problems":[]},"replay_matches_snapshot":true,"snapshot_hash_valid":true,"revision":72,"history":{"contradictions":0,"uncertain":0}}]
+-- после исправлений
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"ok":true,"chain":{"ok":true,"events":66,"problems":[]},"rules":{"ok":true,"problems":[]},"replay_matches_snapshot":true,"snapshot_hash_valid":true,"revision":66,"history":{"contradictions":0,"uncertain":0}}]
+
+=== more2.mjs
+-- a980b2b
+["heal0",[[{"subject":"nina","predicate":"unwell","value":"перевязанная рука","concerns":["nina"]},"observation","видел(а) в сцене «Двор»"]]]
+["heal0",[{"id":"player","distance":"near","concealed":false},{"id":"vera","distance":"near"}],[[{"subject":"nina","predicate":"unwell","value":"перевязанная рука","concerns":["nina"]},"observation","видел(а) в сцене «Двор»"],[{"subject":"nina","predicate":"un
+["heal1",[[{"subject":"nina","predicate":"unwell","value":"перевязанная рука","concerns":["nina"]},"observation","видел(а) в сцене «Двор»"]]]
+["heal1",[{"id":"player","distance":"near","concealed":false},{"id":"nina","distance":"near"},{"id":"vera","distance":"near"}],[[{"subject":"nina","predicate":"unwell","value":"перевязанная рука","concerns":["nina"]},"observation","видел(а) в сцене «Двор»"],[{
+["cause0",{"trust":35.7,"respect":45,"sympathy":46.58,"cooperation":46.58,"resentment":0}]
+["cause0",{"deed_id":"t17:d1","outcome":"succeeded","revision":30},{"trust":36.74,"respect":45,"sympathy":48.94,"cooperation":48.94,"resentment":0}]
+["cause1",{"trust":35.7,"respect":45,"sympathy":46.58,"cooperation":46.58,"resentment":0}]
+["cause1",{"deed_id":"t23:d1","outcome":"succeeded","revision":30},{"trust":36.74,"respect":45,"sympathy":48.94,"cooperation":48.94,"resentment":0}]
+["cause2",{"trust":35.7,"respect":45,"sympathy":46.58,"cooperation":46.58,"resentment":0}]
+["cause2","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"Цитата не относится к этому делу: в ней нет ни того, о чём шла речь, ни имени того, кого это касалось. Возьмите фразу, где виден сам результат, — или объясните связь в link (для посту
+-- после исправлений
+["heal0",[[{"subject":"nina","predicate":"unwell","value":"перевязанная рука","concerns":["nina"]},"observation","видел(а) в сцене «Двор»"]]]
+["heal0",[{"id":"player","distance":"near","concealed":false},{"id":"vera","distance":"near"}],[[{"subject":"nina","predicate":"unwell","value":"перевязанная рука","concerns":["nina"]},"observation","видел(а) в сцене «Двор»"]]]
+["heal1",[[{"subject":"nina","predicate":"unwell","value":"перевязанная рука","concerns":["nina"]},"observation","видел(а) в сцене «Двор»"]]]
+["heal1",[{"id":"player","distance":"near","concealed":false},{"id":"nina","distance":"near"},{"id":"vera","distance":"near"}],[[{"subject":"nina","predicate":"unwell","value":"перевязанная рука","concerns":["nina"]},"observation","видел(а) в сцене «Двор»"]]]
+["cause0",{"trust":35.7,"respect":45,"sympathy":46.58,"cooperation":46.58,"resentment":0}]
+["cause0","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"Цитата не относится к этому делу: в ней нет самого дела; одного имени мало. Возьмите фразу, где виден сам результат, — или свяжите её с делом в link (для поступка).\",\"technical\":fa
+["cause1",{"trust":35.7,"respect":45,"sympathy":46.58,"cooperation":46.58,"resentment":0}]
+["cause1","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"Цитата не относится к этому делу: фраза говорит, что дело ещё не сделано. Возьмите фразу, где виден сам результат, — или свяжите её с делом в link (для поступка).\",\"technical\":fals
+["cause2",{"trust":35.7,"respect":45,"sympathy":46.58,"cooperation":46.58,"resentment":0}]
+["cause2","ERROR","{\"error\":{\"code\":\"EVIDENCE_UNRELATED\",\"message\":\"Цитата не относится к этому делу: в ней нет самого дела; одного имени мало. Возьмите фразу, где виден сам результат, — или свяжите её с делом в link (для поступка).\",\"technical\":fa
+
+=== rumor.mjs
+-- a980b2b
+["source",{"access":"hidden"}]
+["source",{"access":"learnable","from":["vera"]}]
+-- после исправлений
+["source",{"access":"hidden"}]
+["source",{"access":"hidden"}]
+
+=== reopen.mjs
+-- a980b2b
+["coat",{"trust":35,"respect":45,"sympathy":48,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":51,"cooperation":45,"resentment":0},2]
+["coat",{"trust":35,"respect":45,"sympathy":54,"cooperation":45,"resentment":0},3]
+["coat",{"trust":35,"respect":45,"sympathy":57,"cooperation":45,"resentment":0},4]
+["coat",{"trust":35,"respect":45,"sympathy":60,"cooperation":45,"resentment":0},5]
+["coat",{"trust":35,"respect":45,"sympathy":63,"cooperation":45,"resentment":0},6]
+["coat",{"trust":35,"respect":45,"sympathy":66,"cooperation":45,"resentment":0},7]
+["coat",{"ok":true,"chain":{"ok":true,"events":72,"problems":[]},"rules":{"ok":true,"problems":[]},"replay_matches_snapshot":true,"snapshot_hash_valid":true,"revision":72,"history":{"contradictions":0,"uncertain":0}}]
+["coat","restart",{"trust":35,"respect":45,"sympathy":66,"cooperation":45,"resentment":0},{"ok":true,"chain":{"ok":true,"events":72,"problems":[]},"rules":{"ok":true,"problems":[]},"replay_matches_snapshot":true,"snapshot_hash_valid":true,"revision":72,"histor
+-- после исправлений
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},1]
+["coat",{"ok":true,"chain":{"ok":true,"events":66,"problems":[]},"rules":{"ok":true,"problems":[]},"replay_matches_snapshot":true,"snapshot_hash_valid":true,"revision":66,"history":{"contradictions":0,"uncertain":0}}]
+["coat","restart",{"trust":35,"respect":45,"sympathy":45,"cooperation":45,"resentment":0},{"ok":true,"chain":{"ok":true,"events":66,"problems":[]},"rules":{"ok":true,"problems":[]},"replay_matches_snapshot":true,"snapshot_hash_valid":true,"revision":66,"histor

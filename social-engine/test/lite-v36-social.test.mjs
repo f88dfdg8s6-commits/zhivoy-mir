@@ -115,9 +115,9 @@ test('36-S02 повод — только видимый: расстроенны�
   const w = structuredClone(st), add = (kind, from, to, at_ms, x = {}) => w.social_log.push({kind, from, to, at_ms, ...x}), need = (x, at) => occasion({state: w, x, y: 'lera', at_ms: at, roll: 0});
   w.social_log = []; add('npc_quarrel', 'timur', 'lera', t); const first = need('zoya', t + H); assert.equal(first.need, 'upset'); assert.notEqual(need('timur', t + H)?.need, 'upset');
   add('npc_helped', 'zoya', 'lera', t + H, {cause: first.cause}); add('npc_quarrel', 'lera', 'timur', t + 3 * H);
-  assert.notEqual(need('zoya', t + 4 * H)?.need, 'upset'); assert.equal(need('alla', t + 4 * H).need, 'upset');
-  add('npc_quarrel', 'gleb', 'lera', t + 5 * H); assert.equal(need('zoya', t + 6 * H).need, 'upset', 'ссора с другим — новая беда');
-  add('npc_apologized', 'timur', 'lera', t + 7 * H); add('npc_quarrel', 'timur', 'lera', t + 8 * H); assert.equal(need('zoya', t + 9 * H).need, 'upset', 'помирились и снова поссорились');
+  assert.notEqual(need('zoya', t + 4 * H)?.need, 'upset'); assert.equal(need('alla', t + 4 * H)?.need, 'upset');
+  add('npc_quarrel', 'gleb', 'lera', t + 5 * H); assert.equal(need('zoya', t + 6 * H)?.need, 'upset', 'ссора с другим — новая беда');
+  add('npc_apologized', 'timur', 'lera', t + 7 * H); add('npc_quarrel', 'timur', 'lera', t + 8 * H); assert.equal(need('zoya', t + 9 * H)?.need, 'upset', 'помирились и снова поссорились');
   const p = structuredClone(st); p.goals.pavel = [{id: 'boat', status: 'active', priority: 5, aim: {stages: [{id: 'fix', requires: [{kind: 'effort', hours: 30, label: 'починка'}]}]}, progress: {stage: 0, done: {}, effort_h: {}}}];
   assert.equal(occasion({state: p, x: 'zoya', y: 'pavel', at_ms: t, roll: 0}), null, 'посторонняя о чужом деле не знает'); (p.relations.zoya ??= {}).pavel = {...relation(p, 'zoya', 'pavel'), sympathy: 75}; assert.equal(occasion({state: p, x: 'zoya', y: 'pavel', at_ms: t, roll: 0}).need, 'project');
   assert.equal(occasion({state: st, x: 'zoya', y: 'pavel', at_ms: t, roll: 0}), null);

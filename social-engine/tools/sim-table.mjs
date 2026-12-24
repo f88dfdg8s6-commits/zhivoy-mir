@@ -22,7 +22,9 @@ export const ROWS = [
   ['Дела: достигнуты / заброшены или сорваны', x => x.goals.achieved, x => x.goals.abandoned + x.goals.failed],
   ['Провели время вместе / отказ / занят', x => x.events.npc_outing ?? 0, x => x.events['outing_declined:own_wish'] ?? 0, x => x.events['outing_declined:busy'] ?? 0],
   ['Сближения', x => x.events.npc_bonding ?? 0],
-  ['Ссоры / извинения', x => x.events.npc_quarrel ?? 0, x => x.events.npc_apologized ?? 0],
+  ['Ссоры: старая вражда / из-за нового повода', x => x.of.feud, x => x.of.ground],
+  ['— разных ссорившихся пар / помирились', x => x.of.pairs, x => x.of.made_up],
+  ['Навестили больного', x => x.events.npc_visited ?? 0],
   ['Пар друзей (взаимная симпатия от 60) из 45', x => x.ties.friends],
   ['Неприязнь или обида от 40 (направлений)', x => x.ties.foes],
   ['Романтический интерес от 15 / от 45 (направлений)', x => x.romance.ge15, x => x.romance.ge45],
@@ -39,12 +41,17 @@ export const ROWS = [
 ];
 const sumOf = (o, re) => Object.entries(o).filter(([k]) => re.test(k)).reduce((n, [, v]) => n + v, 0), sum = (o, re) => (Object.keys(o).length ? sumOf(o, re) : undefined);
 const cell = v => { const a = v.filter(x => x !== undefined && x !== null).sort((x, y) => x - y); if (!a.length) return '—'; const m = a[Math.floor((a.length - 1) / 2)]; return a[0] === a.at(-1) ? `${m}` : `${m} (${a[0]}–${a.at(-1)})`; };
+/** Из журнала: то, чего нет в срезах (до дня day включительно). */
+function fromLog(log, day) {
+  const L = (log ?? []).filter(e => (e.period ?? Math.floor(e.at_ms / 28_800_000)) < day * 3), q = L.filter(e => e.kind === 'npc_quarrel');
+  return {feud: q.filter(e => !e.over).length, ground: q.filter(e => e.over).length, pairs: new Set(q.map(e => [e.from, e.to].sort().join())).size, made_up: L.filter(e => e.kind === 'npc_apologized' && e.accepted).length};
+}
 export function load(dir, only) {
   const g = {};
   for (const f of readdirSync(dir).filter(x => x.endsWith('.jsonl')).sort()) {
     const [, build, profile] = f.match(/^(\w+)-(\w+)-\d+\.jsonl$/) ?? [], k = `${build}-${profile}`;
     if (!build || (only && !only.includes(k))) continue;
-    const {log, ...r} = JSON.parse(readFileSync(join(dir, f), 'utf8').split('\n')[0]); (g[k] ??= []).push(r);
+    const {log, ...r} = JSON.parse(readFileSync(join(dir, f), 'utf8').split('\n')[0]); for (const s of r.snapshots) s.of = fromLog(log, s.day); (g[k] ??= []).push(r);
   }
   return g;
 }

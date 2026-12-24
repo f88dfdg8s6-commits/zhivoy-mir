@@ -5,21 +5,21 @@
 //   MUTATION_ONLY=«v3.6 C1:»             только с этим началом названия; MUTATION_IDS=16,245 — только эти номера
 //   MUTATION_JOBS=N                      сколько испытывать одновременно (по умолчанию половина ядер)
 //   MUTATION_REPORT=mutation/report.json куда записать протокол каждого мутанта (по умолчанию не пишется)
-//   MUTATION_HINTS=<прошлый протокол>    сначала файл, поймавший мутанта в прошлый раз (итог тот же, только быстрее)
+//   MUTATION_HINTS=<прошлый протокол>    сначала проверка, поймавшая мутанта в прошлый раз (итог тот же, только быстрее)
 //
 // Порядок: сначала файлы, которые обязаны поймать (target), затем остальные — до первого содержательного падения. Если ничего
-// не упало, пройден весь набор: SURVIVED. Файлы тестов — содержимое test/, отдельного списка нет.
+// не упало, пройден весь набор: SURVIVED. Файлы тестов — содержимое test/, отдельного списка нет (кроме META — см. lib.mjs).
 // Код возврата 0 — только если каждый мутант пойман содержательно либо объявлен равнозначным.
 import {spawn} from 'node:child_process';
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {availableParallelism, tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {CLASSES, KILLED, classify, failuresOf, isTarget, prepareAll, targetOf, testFiles} from './lib.mjs';
+import {CLASSES, KILLED, META, classify, failuresOf, isTarget, prepareAll, targetOf, testFiles} from './lib.mjs';
 import {MUTANTS} from './mutants.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..'), env = process.env;
-const FILES = testFiles(root), sources = new Map(FILES.map(f => [f, readFileSync(join(root, f), 'utf8')]));
+const FILES = testFiles(root).filter(f => !META.has(f)), sources = new Map(FILES.map(f => [f, readFileSync(join(root, f), 'utf8')]));
 const NODE = ['--disable-warning=ExperimentalWarning', '--test', '--test-concurrency=1', '--test-reporter=tap'];
 const TIMEOUT_MS = 300_000, stops = new Set();
 // Прогон оборвали — дочерние процессы останавливаются вместе с ним.
@@ -46,8 +46,13 @@ function node(dir, args, onOut = () => false) {
   });
 }
 /** Файлы по одному: известно, где упало, и дальше первого содержательного падения идти незачем. */
-async function hunt(dir, p, files) {
+async function hunt(dir, p, files, first = []) {
   const failures = [], started = Date.now();
+  // Сначала только сама проверка, которая обязана поймать (или поймала в прошлый раз): поймала — значит, поймает и весь набор.
+  for (const {file, test} of first) {
+    const r = await node(dir, [...NODE, `--test-name-pattern=${escape(test)}`, file]), found = failuresOf(r.out, file);
+    if (found.some(f => ['assertion', 'domain'].includes(f.kind))) return {failures: found, complete: false};
+  }
   for (const file of files) {
     const good = fs => fs.some(f => ['assertion', 'domain'].includes(f.kind) && isTarget(p, f));
     const r = await node(dir, [...NODE, file], out => /^\s*not ok /m.test(out) && good(failuresOf(out, file)));
@@ -60,7 +65,8 @@ async function hunt(dir, p, files) {
   return {failures, complete: true};
 }
 
-const hints = new Map(env.MUTATION_HINTS ? JSON.parse(readFileSync(env.MUTATION_HINTS, 'utf8')).mutants.filter(m => KILLED.has(m.status)).map(m => [m.description, m.failed_file]) : []);
+const hints = new Map(env.MUTATION_HINTS ? JSON.parse(readFileSync(env.MUTATION_HINTS, 'utf8')).mutants.filter(m => KILLED.has(m.status)).map(m => [m.description, m]) : []);
+const escape = s => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 const ids = env.MUTATION_IDS ? new Set(env.MUTATION_IDS.split(',').map(Number)) : null;
 const cache = new Map(), read = f => { if (!cache.has(f)) cache.set(f, readFileSync(join(root, f), 'utf8')); return cache.get(f); };
 const ALL = prepareAll(MUTANTS, read), picked = ALL.filter(p => (!env.MUTATION_ONLY || p.description.startsWith(env.MUTATION_ONLY)) && (!ids || ids.has(p.id)));
@@ -79,10 +85,10 @@ async function trial(p) {
     writeFileSync(join(dir, p.file), p.text);
     const syntax = await node(dir, ['--check', p.file]);
     if (syntax.code !== 0) return {...p, status: 'INVALID_SYNTAX', reason: syntax.out.match(/SyntaxError: .*/)?.[0] ?? syntax.out.slice(0, 200)};
-    const t = targetOf(p), near = FILES.filter(f => (t.test ? f.includes(t.test) || sources.get(f).includes(t.test) : t.files.test(f))), hint = hints.get(p.description);
-    // Дорогие по времени файлы — в конце своей группы, порядок на итог не влияет.
-    const order = [...new Set([...(hint && near.includes(hint) ? [hint] : []), ...near, ...(hint ? [hint] : []), ...FILES])].filter(f => sources.has(f));
-    return {...p, ...classify(p, await hunt(dir, p, order)), ms: Date.now() - started};
+    const t = targetOf(p), near = FILES.filter(f => (t.test ? f.includes(t.test) || sources.get(f).includes(t.test) : t.files.test(f))), hint = hints.get(p.description), known = hint && sources.has(hint.failed_file) ? hint.failed_file : null;
+    const order = [...new Set([...(known && near.includes(known) ? [known] : []), ...near, ...(known ? [known] : []), ...FILES])];
+    const first = [...(known && isTarget(p, {file: known, test: hint.failed}) ? [{file: known, test: hint.failed}] : []), ...(t.test && !FILES.some(f => f.includes(t.test)) ? near.map(file => ({file, test: t.test})) : [])];
+    return {...p, ...classify(p, await hunt(dir, p, order, first)), ms: Date.now() - started};
   } catch (e) { return {...p, status: 'INFRASTRUCTURE_ERROR', reason: String(e?.message ?? e)}; } finally { rmSync(dir, {recursive: true, force: true, maxRetries: 10, retryDelay: 200}); }
 }
 const rows = [], queue = [...picked];

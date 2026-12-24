@@ -161,3 +161,19 @@ test('docs/CONSTITUTION.md собран из текста и реестра и �
   const {renderConstitutionDoc} = await import('../constitution/render-doc.mjs');
   assert.equal(readFileSync(join(ROOT, 'docs', 'CONSTITUTION.md'), 'utf8'), renderConstitutionDoc());
 });
+
+test('реестр 3.6: все 30 статей, существующие тесты и мутанты; ни одна не объявлена обеспеченной целиком', async () => {
+  const {V36, CATS, renderRegistry} = await import('../constitution/registry-v36.mjs'), {readdirSync, readFileSync} = await import('node:fs'), {join} = await import('node:path'), {ROOT} = await import('./helpers.mjs');
+  const text = readdirSync(join(ROOT, 'test')).filter(f => f.endsWith('.test.mjs')).map(f => readFileSync(join(ROOT, 'test', f), 'utf8')).join('\n'), names = new Set(MUTANTS.map(m => m[0])); let file = '';
+  assert.equal(Object.keys(V36).length, 30);
+  for (const [k, v] of Object.entries(V36)) {
+    assert.ok(v.cat.length && v.cat.every(c => CATS[c]) && !v.cat.includes('server') && v.holes, k);
+    for (const t of [...v.tests, ...v.chains]) assert.ok(text.includes(`test('${t}`) || text.includes(`test(\`${t}`), `${k}: теста «${t}» нет`);
+    for (const f of v.fn.split(/[;,]\s*/).filter(x => x !== '—')) { // «файл.функция» или файл целиком; после запятой — функция того же файла
+      const [mod, name] = f.includes('.') ? f.split('.') : /\//.test(f) ? [f, null] : [null, f], src = mod ? (file = readFileSync(join(ROOT, 'src', `${mod}.js`), 'utf8')) : file;
+      if (name) assert.ok(new RegExp(`(function|const) ${name}\\b|^  ${name}\\(`, 'm').test(src), `${k}: функции ${f} нет`);
+    }
+    for (const m of v.mutants) assert.ok(names.has(m), `${k}: мутанта «${m}» нет`);
+  }
+  assert.equal(readFileSync(join(ROOT, 'docs', 'REGISTRY_V36.md'), 'utf8'), renderRegistry(), 'docs/REGISTRY_V36.md собран заново');
+});

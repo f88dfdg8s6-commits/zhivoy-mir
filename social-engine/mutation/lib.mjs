@@ -14,6 +14,9 @@ export const KILLED = new Set(['KILLED_BY_TARGET_ASSERTION', 'KILLED_BY_OTHER_AS
 /** Единственный список тестов — каталог test/: тот же, что запускает npm test. Новый файл не выпадет незаметно. */
 export const testFiles = root => readdirSync(join(root, 'test')).filter(f => f.endsWith('.test.mjs')).sort().map(f => `test/${f}`);
 
+/** Проверка самого списка мутантов: в копии с мутантом фрагмент уже изменён, она падает всегда и ничего о поведении не говорит. */
+export const META = new Set(['test/mutation-tool.test.mjs']);
+
 /** Функция (или константа верхнего уровня), внутри которой лежит позиция. */
 export function functionAt(src, pos) {
   const lines = src.slice(0, pos).split('\n');
@@ -49,7 +52,8 @@ export function prepareAll(list, read) {
 
 // ---------- какие тесты обязаны поймать ----------
 const GROUPS = [
-  [/^v3\.6 /, /lite-v36/], [/^v3\.5/, /lite-v35/], [/^v3\.4/, /lite-v34|lite-universes/], [/^v3\.3/, /lite-memory|lite-v32|lite-action/], [/^v3\.2/, /lite-v32|lite-action/],
+  [/^v3\.6 (A|B2)/, /lite-v36-(deeds|audit|cases|chains|mutual)/], [/^v3\.6 (B|S)/, /lite-v36-(mutual|social|audit|cases|chains)/], [/^v3\.6 (C|R2)/, /lite-v36-(romance|audit|cases|chains|social)/],
+  [/^v3\.6 D/, /lite-v36-(obligations|audit|cases|chains)/], [/^v3\.6 R1/, /lite-v36-narrator/], [/^v3\.6 E/, /lite-v36-(places|cases)/], [/^v3\.6 F/, /lite-v36-(places|compat|cases)/], [/^v3\.6 X/, /lite-v36-(privacy|compat|deeds)/], [/^v3\.6 /, /lite-v36/], [/^v3\.5/, /lite-v35/], [/^v3\.4/, /lite-v34|lite-universes/], [/^v3\.3/, /lite-memory|lite-v32|lite-action/], [/^v3\.2/, /lite-v32|lite-action/],
   [/^(V3|v3)[: ]/, /lite-(time|emotion|honesty)/], [/^(Lite|lite)/, /lite-/], [/.*/, /./]
 ];
 export function targetOf(p) {

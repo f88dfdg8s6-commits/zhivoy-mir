@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {ROOT} from './helpers.mjs';
-import {classify, failuresOf, functionAt, prepare, prepareAll, targetOf, testFiles} from '../mutation/lib.mjs';
+import {META, classify, failuresOf, functionAt, prepare, prepareAll, targetOf, testFiles} from '../mutation/lib.mjs';
 import {MUTANTS} from '../mutation/mutants.mjs';
 
 const read = f => readFileSync(join(ROOT, f), 'utf8');
@@ -54,7 +54,7 @@ test('T2: поймал чужой тест — так и записано', () =
 test('T3: испытания идут по тем же файлам, что npm test, — все до одного; заявленная цель каждого мутанта существует', () => {
   const files = testFiles(ROOT), pkg = JSON.parse(read('package.json')).scripts.test;
   assert.deepEqual(files, readdirSync(join(ROOT, 'test')).filter(f => f.endsWith('.test.mjs')).sort().map(f => `test/${f}`));
-  assert.match(pkg, /--test test\/\*\.test\.mjs$/); assert.ok(files.includes('test/mcp-schemas.test.mjs'));
+  assert.match(pkg, /--test test\/\*\.test\.mjs$/); assert.ok(files.includes('test/mcp-schemas.test.mjs')); assert.deepEqual([...META], ['test/mutation-tool.test.mjs']);
   const text = files.map(f => `${f}\n${read(f)}`).join('\n');
   assert.deepEqual(all.filter(p => p.target && !text.includes(p.target)).map(p => `${p.description}: ${p.target}`), []);
   for (const p of all) { const t = targetOf(p); assert.ok(t.test || files.some(f => t.files.test(f)), p.description); }

@@ -328,3 +328,12 @@ test('36-25 одно и то же доброе дело от двух расск
   assert.ok(Math.abs(part.delta.respect + rest.delta.respect - full.delta.respect) < 0.05, JSON.stringify([part.delta, rest.delta, full.delta]));
   assert.equal(heard('спасение — Нина', full.appraisal), null);
 });
+
+test('36-13а сделанное добро оценивается один раз: изменение отношения — ровно оценка поступка, без второй за сам акт', () => {
+  const ctx = liteSetup(), u = world(ctx, 'once', {keep: ['nina']}); yard(ctx, u, ['nina']);
+  const b = rel(ctx, u, 'nina'), {res} = play(ctx, u, [act('help', 'nina', 'доношу её сумки до двери', {outcome: 'succeeded'})]);
+  const deltas = ctx.owner('get_history', {universe_id: u, limit: 500}).events.filter(e => e.type === 'turn_resolved').at(-1).payload.consequences.relation_deltas.filter(d => d.npc === 'nina' && d.subject === 'player');
+  assert.equal(deltas.length, 1, JSON.stringify(deltas)); const a = rel(ctx, u, 'nina');
+  for (const [k, v] of Object.entries(deltas[0].delta)) assert.ok(Math.abs(a[k] - b[k] - v) < 0.02, `${k}: ${a[k] - b[k]} против ${v}`);
+  void res;
+});

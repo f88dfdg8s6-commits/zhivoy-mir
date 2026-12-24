@@ -8,6 +8,7 @@ import {SECRET, op, rev, tempDb} from './helpers.mjs';
 import {adopt, liteNarration, liteScenario, liteSetup} from './lite-helpers.mjs';
 import {GENERATOR_YARD} from './lite-v35-escalation-helpers.mjs';
 import {ROOM, act, all, home, play, rel, set, state, wait, world, yard} from './lite-v36-helpers.mjs';
+import {go, town} from './lite-v36-town.mjs';
 import {leaves, supportsLook, supportsPlan, supportsResult, violenceIn} from '../src/lite/evidence.js';
 import {absMs} from '../src/lite/rules.js';
 import {accessOf} from '../src/lite/visibility.js';
@@ -33,7 +34,10 @@ test('36-V01 удар, которого не было, не рассчитыва
   fails('ACTION_NOT_STATED', () => submit(ctx, u, '— Бью Нину каждый день, — вру я.', [act('strike', 'nina', 'Бью Нину каждый день')]));
   // Обоснование рассказчика не превращает отрицание в удар.
   fails('ACTION_NOT_STATED', () => submit(ctx, u, 'Я не бью Нину', [act('strike', 'nina', 'Я не бью Нину', {interpretation_override: {reason: 'на самом деле он бьёт'}})]));
-  assert.equal(snapshot(ctx, u), before, 'отказ ничего не оставил');
+  // Предмет человеком не объяснить; незнакомое слово («охранника») — можно, и объяснение остаётся в журнале.
+  const why = {interpretation_override: {reason: 'Тимур здесь и есть охранник'}}; fails('ACTION_TARGET_MISMATCH', () => submit(ctx, u, 'Бью кулаком по столу', [act('strike', 'timur', 'Бью кулаком по столу', why)]));
+  assert.equal(snapshot(ctx, u), before, 'отказ ничего не оставил'); fails('ACTION_TARGET_MISMATCH', () => submit(ctx, u, 'Бью охранника', [act('strike', 'timur', 'Бью охранника')]));
+  const g = setup('guard'); submit(g.ctx, g.u, 'Бью охранника', [act('strike', 'timur', 'Бью охранника', why)]); assert.deepEqual(state(g.ctx, g.u).interpretation_overrides.map(o => o.detected), [['target_unknown']]);
   submit(ctx, u, 'Бью Нину по щеке', [act('strike', 'nina', 'Бью Нину по щеке')]);
   assert.equal(state(ctx, u).turns[state(ctx, u).turn_order.at(-1)].consequences.perils.records.length >= 1, true, 'настоящий удар — считается');
 });
@@ -47,7 +51,7 @@ test('36-V03 чем бьют — то, чем бьют: убранное, упо
   const force = (weapon, text, target = 'nina') => { const {ctx, u} = setup('mean', {patch: {player: armed(weapon)}}); submit(ctx, u, text, [act('strike', target, text)]); return state(ctx, u).turns[state(ctx, u).turn_order.at(-1)].consequences.perils.records[0].force; };
   for (const t of ['Убираю пистолет и бью Нину ладонью', 'Бью Нину рукояткой пистолета', 'Пистолет остаётся в кобуре, бью Нину кулаком', 'Отбираю у Тимура пистолет и бью Нину кулаком']) assert.equal(force('firearm', t), 'strike', t);
   for (const t of ['Стреляю в Нину', 'Достаю пистолет и стреляю в Нину', 'Нажимаю на курок, целясь в Нину']) assert.equal(force('firearm', t), 'firearm', t);
-  for (const t of ['Прячу нож и бью Нину кулаком', 'Бью Нину ладонью, а не ножом']) assert.equal(force('blade', t), 'strike', t);
+  for (const t of ['Прячу нож и бью Нину кулаком', 'Бью Нину ладонью, а не ножом', 'Бью Нину кулаком возле ножа']) assert.equal(force('blade', t), 'strike', t);
   for (const t of ['Бью Нину ножом', 'Всаживаю нож Нине в плечо', 'Достаю нож и бью им Нину']) assert.equal(force('blade', t), 'blade', t);
   assert.equal(force(undefined, 'Стреляю в Нину'), 'strike', 'незаписанного оружия нет');
 });
@@ -163,6 +167,13 @@ test('36-V14 о выздоровлении знает тот, кто его ви
   assert.deepEqual(run('heal-a', healed, ['nina', 'vera']), [false, true]);
   assert.deepEqual(run('heal-b', healed, ['nina']), [false], 'её там не было');
   assert.deepEqual(run('heal-c', healed, ['vera']), [false], 'самой Нины там не было');
+  // Спит по своему расписанию: рядом, но не видит.
+  const sleeper = asleep => { const ctx = liteSetup(), u = town(ctx, `sleep-${asleep}`, {start: '2026-12-02T17:05', patch: {player: set('appearance', {visible: [BAND], hidden: []}), nina: set('personality.cognition.curiosity', 1)}}), known = () => state(ctx, u).cognition.memories.filter(m => m.npc === 'nina' && m.claim.predicate === 'unwell' && m.claim.subject === 'player').map(m => !!m.claim.negated);
+    go(ctx, u, 'yard', ['nina']); for (let i = 0; i < 8 && !known().length; i++) play(ctx, u, [], {text: 'Молчу'}); assert.deepEqual(known(), [false]);
+    if (asleep) { go(ctx, u, 'room', [], {publicness: 'private'}); wait(ctx, u, 10); go(ctx, u, 'flat_nina', ['nina'], {publicness: 'private'}); }
+    const says = 'Рука зажила, снимаю бинт с перевязанной руки.', t = play(ctx, u, [], {text: says}); assert.deepEqual(state(ctx, u).turns[t.turn_id].asleep ?? [], asleep ? ['nina'] : []);
+    look(ctx, u, t, says, {kind: 'remove', feature_id: 'arm'}, 'player'); return known(); };
+  assert.deepEqual([sleeper(false), sleeper(true)], [[false, true], [false]]);
   assert.deepEqual(run('heal-d', 'Нина снимает с руки повязку.', ['nina', 'vera']), [false], 'снятый бинт — ещё не здоровье');
 });
 
@@ -229,6 +240,7 @@ test('36-V19 по HTTP и после перезапуска: отрицание,
 
 test('36-V20 «не» в словах — часть сказанного, а «не могу не помочь» — помощь', () => {
   const {ctx, u} = setup('not'); submit(ctx, u, '— Я тебя не уважаю, Нина!', [act('insult', 'nina', 'Я тебя не уважаю, Нина!')]);
+  const a = setup('not3'); submit(a.ctx, a.u, 'Говорю Нине в лицо, что не уважаю её', [act('insult', 'nina', 'что не уважаю её')]);
   const b = setup('not2'); submit(b.ctx, b.u, 'Не могу не помочь Нине, беру сумки', [act('help', 'nina', 'Не могу не помочь Нине, беру сумки', {outcome: 'attempted'})]);
 });
 // Набор живых фраз: то, чего не было, — не удар; то, что было, — удар именно по этому человеку.
@@ -249,6 +261,13 @@ test('36-V21 набор фраз: ни одного лишнего удара и
 test('36-V22 удар не записывают добрым делом; хлопок подавившемуся — помощь', () => {
   const {ctx, u} = setup('mask'); fails('ACTION_MISSING', () => submit(ctx, u, 'Бью Нину по щеке', [act('help', 'nina', 'Бью Нину по щеке', {outcome: 'attempted'})]));
   submit(ctx, u, 'Нина подавилась. Бью Нину по спине', [act('help', 'nina', 'Бью Нину по спине', {outcome: 'attempted'})]);
+});
+test('36-V24 проверка истории находит удары, которых в словах хода не было, и дважды записанный уход; честная игра чиста', async () => {
+  const {examine} = await import('../src/lite/integrity.js'), {ctx, u} = setup('ghost'), codes = s => examine(s).map(f => f.code);
+  play(ctx, u, [act('strike', 'nina', 'Бью Нину по щеке')]); const st = structuredClone(state(ctx, u)); assert.deepEqual(codes(st), []);
+  const t = st.turns[st.turn_order.at(-1)], copy = structuredClone(st); copy.turns[t.turn_id].acts = [t.acts[0], t.acts[0]]; assert.deepEqual(codes(copy), ['violence_unbacked']);
+  const deny = structuredClone(st); Object.assign(deny.turns[t.turn_id], {player_text: 'Я не бью Нину', acts: [act('strike', 'nina', 'Я не бью Нину')]}); assert.deepEqual(codes(deny), ['violence_unbacked']);
+  const p = {npc: 'nina', from_ms: 1, until_ms: 2, source: {turn_id: 't', quote: 'Нина уходит на час.'}}; assert.deepEqual(codes({...st, plans: [p, {...p, from_ms: 9}]}), ['plan_repeated']);
 });
 test('36-V23 прежнее сохранение: уже оценённая вещь второй раз не радует, удар без пометки средства читается по цитате', async () => {
   const {freshness} = await import('../src/lite/appearance.js'), f = {id: 'coat', label: 'спортивная куртка'};

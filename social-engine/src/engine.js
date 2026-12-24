@@ -763,7 +763,8 @@ export class SocialEngine {
       const acts = !lite || verified ? input.acts : this.verifyActs(state, input.actor_id, ic, input.acts, [...extractSpeech(ic), ...(input.extra_speech ?? []), ...privateText], state.scene.present.map(p => p.id), overrides);
       const speech = [...new Set([...extractSpeech(ic).filter(x => !isPrivate(privateText, x)), ...(input.extra_speech ?? [])])];
       const {ruleset, rules} = this.rules.active(input.universe_id); // загружается из базы для каждого хода
-      emit('turn_action_recorded', {turn_id: input.turn_id, actor: input.actor_id, player_text: input.player_text, speech,
+      const asleep = isV36(state) ? state.scene.present.filter(x => x.resting).map(x => x.id) : [];
+      emit('turn_action_recorded', {turn_id: input.turn_id, ...(asleep.length ? {asleep} : {}), actor: input.actor_id, player_text: input.player_text, speech,
         submitted_by: {id: principal.id, role: principal.role}, ruleset, rules, ...(input.unspoken?.length ? {unspoken: input.unspoken} : {}),
         ...(move ? {move} : {}), ...(lite ? {ooc, constitution: this.constitution.ref(), duration_ms: input.duration_seconds * 1000} : {})});
       const strict = state.mode === 'strict';

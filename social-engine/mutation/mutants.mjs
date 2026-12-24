@@ -482,7 +482,7 @@ export const MUTANTS = [
   ["v3.6 C4: отказа не бывает", "src/lite/company.js", "  return roll < clamp(", "  return true || roll < clamp(", {"target": "C4: на приглашение"}],
   ["v3.6 C4: зовут и после двух отказов", "src/lite/company.js", "tail.every(e => e.kind === 'npc_outing_declined' && e.from === x && e.why !== 'busy')) return 0;", "false) return 0;", {"target": "C4: после двух отказов"}],
   ["v3.6 C4: сотая встреча впечатляет как первая", "src/lite/company.js", "k = 1 / (1 + n);", "k = 1;", {"target": "C4: сотая встреча"}],
-  ["v3.6 B2: помогают врагам", "src/lite/kindness.js", "  if (Math.max(r.resentment, r.dislike) >= 60 || r.fear >= 40) return 0;\n", ""],
+  ["v3.6 B2: помогают врагам", "src/lite/kindness.js", "  if (Math.max(r.resentment, r.dislike) >= 60 || r.fear >= 40) return 0;\n", "", {"target": "36-S01"}],
   ["v3.6 B2: корысть без выгоды", "src/lite/kindness.js", "hasUse(state, x, y) ? 0.5 * (1 - T.warmth) + 0.2 : 0]", "0.5 * (1 - T.warmth) + 0.2]", {"target": "B2: корысть"}],
   ["v3.6 B2: помощь навязывают неприятному", "src/lite/kindness.js", "return Math.max(r.resentment, r.dislike) < 45 && r.fear < 30 && r.trust >= 30 * sus;", "return true;", {"target": "B2: помощь от того"}],
   ["v3.6 B2: большое дело всегда удаётся", "src/lite/kindness.js", "if (need !== 'project') return 'succeeded';", "return 'succeeded';", {"target": "B2: мелочь удаётся"}],
@@ -500,7 +500,7 @@ export const MUTANTS = [
   ['v3.6 X: правка пишется поверх сохранения', 'tools/repair-save.mjs', 'resolve(out) === resolve(db) || existsSync(out)', 'false', {target: 'испорченная история: правка только на копии'}],
   ["Аудит, симуляция: однажды заболевшего навещают вечно", "src/lite/mutual.js", "NEWS_FRESH_MS: 14 * 24 * H", "NEWS_FRESH_MS: 1400 * 24 * H"],
   ["Аудит, симуляция: старая весть о болезни гасит новую", "src/lite/mutual.js", "sick.set(m.claim.subject, !m.claim.negated && endMs - epoch - (m.at?.social_hours ?? 0) * H < MUTUAL.NEWS_FRESH_MS);", "if (!sick.has(m.claim.subject)) sick.set(m.claim.subject, !m.claim.negated && endMs - epoch - (m.at?.social_hours ?? 0) * H < MUTUAL.NEWS_FRESH_MS);"],
-  ["Аудит: очнувшийся позже «видел» исход, случившийся без него", "src/lite/tools.js", "(t.present ?? []).filter(x => !(t.senseless ?? []).includes(x))", "(t.present ?? []).filter(x => true)"],
+  ["Аудит: очнувшийся позже «видел» исход, случившийся без него", "src/lite/tools.js", "filter(x => !(t.senseless ?? []).includes(x) && ", "filter(x => "],
   ["Аудит, ссора: старый повод не остывает", "src/lite/friction.js", "/** Повод свежий три дня: потом остыл(а). */ FRESH_MS: 3 * DAY", "FRESH_MS: 300 * DAY"],
   ["Аудит, ссора: один повод — сколько угодно ссор", "src/lite/friction.js", "if (!used.has(cause)) list.push({over, cause});", "list.push({over, cause});"],
   ["Аудит, ссора: занятость — тоже обида", "src/lite/friction.js", " && e.why === 'own_wish')", ")"],
@@ -517,7 +517,7 @@ export const MUTANTS = [
   ["Опасность: игрок неуязвим", "src/lite/peril.js", "    if (statuses[a.target] !== 'dead') hit(", "    if (statuses[a.target] !== 'dead' && isNpc(C[a.target])) hit("],
   ["Опасность: удар игрока вдвое сильнее", "src/lite/peril.js", "const was = bodies[target] ?? bodyOf(state, target, now), dealt = round(lo +", "const was = bodies[target] ?? bodyOf(state, target, now), dealt = round((isNpc(C[attacker]) ? 1 : 2) * lo +"],
   ["Опасность: исход перебрасывается новым id хода", "src/lite/peril.js", "seededRandom(`${seed}:peril:${n}:", "seededRandom(`${seed}:peril:${turnId}:${n}:"],
-  ["Опасность: названный нож — уже нож", "src/lite/peril.js", "if (kind !== 'strike' || !c.armed) return kind;", "if (kind !== 'strike') return kind; if (!c.armed) return NAMES_WEAPON.blade.test(quote ?? '') ? 'blade' : kind;"],
+  ["Опасность: названный нож — уже нож", "src/lite/peril.js", "if (kind !== 'strike' || !c.armed) return kind;", "if (kind !== 'strike') return kind; if (!c.armed) return (act?.means ?? meansIn(act?.quote ?? '', c, C)) === 'blade' ? 'blade' : kind;"],
   ["Опасность: отпор NPC безвреден", "src/lite/peril.js", "    if (!out(actorId)) hit(r.npc,", "    if (false) hit(r.npc,"],
   ["Опасность: критическое само проходит", "src/lite/peril.js", "body.harm >= LIMIT.CRITICAL && !body.aided ?", "false ?"],
   ["Опасность: рассказчик спасает словами", "src/lite/peril.js", "(!isNpc(C[actorId]) || comesToAid(state, seed, actorId, a.target, b.peril))", "true"],
@@ -551,7 +551,7 @@ export const MUTANTS = [
   // ---------- v3.6, третий цикл аудита: событие состоялось или о нём только упомянули ----------
   ["v3.6 V: отрицание удара не замечено", "src/lite/evidence.js", "const no = /^(?:не|ни)$/.test(prev ?? '')", "const no = false && /^(?:не|ни)$/.test(prev ?? '')", {"target": "36-V01"}],
   ["v3.6 V: воображаемый и условный удар — удар", "src/lite/evidence.js", "  if (c.question) return 'это вопрос';\n", "  return null;\n", {"target": "36-V01"}],
-  ["v3.6 V: чужой удар приписан герою", "src/lite/evidence.js", "const p = people.find(x => x.forms.nom.has(w)); if (p) return p.id === actor.id;", "", {"target": "36-V01"}],
+  ["v3.6 V: чужой удар приписан герою", "src/lite/evidence.js", "const p = people.find(x => x.forms.nom.has(w)); if (p) return p.id === actor.id;", "", {"target": "36-V06"}],
   ["v3.6 V: промах и остановленная рука — удар", "src/lite/evidence.js", "tok.slice(k + 1).some(y => y.w === 'мимо') || after ?", "false ?", {"target": "36-V01"}],
   ["v3.6 V: обороты речи — выстрелы", "src/lite/evidence.js", "      if (cls && FIGURE.test(c.s)) return;\n", "", {"target": "36-V01"}],
   ["v3.6 V: удар по столу — удар по Нине", "src/lite/evidence.js", "  if (thing) return {thing: thing.w, sure: true};\n", "", {"target": "36-V01"}],
@@ -589,7 +589,7 @@ export const MUTANTS = [
   ["v3.6 V: десятая куртка радует как первая", "src/lite/appearance.js", "  return 1 / (new Set(had).size + 1) ** 2;", "  return 1;", {"target": "36-V13"}],
   ["v3.6 V: вкус подсказан со стороны", "src/lite/world-tools.js", "themes: groundedThemes(ch.feature.themes, ch.feature.label, input.quote)", "themes: ch.feature.themes", {"target": "36-V13"}],
   ["v3.6 V: снятый бинт — уже здоровье", "src/lite/world-tools.js", "if (healed && healedIn(text, input.quote)) {", "if (healed) {", {"target": "36-V14"}],
-  ["v3.6 V: о выздоровлении знают все нынешние", "src/lite/world-tools.js", "saw = there.has(c.id) ? (t.present ?? []).filter(x => !(t.senseless ?? []).includes(x)) : [];", "saw = state.scene.present.map(p => p.id);", {"target": "36-V14"}],
+  ["v3.6 V: о выздоровлении знают все нынешние", "src/lite/world-tools.js", "saw = there.has(c.id) ? (t.present ?? []).filter(x => !(t.senseless ?? []).includes(x) && !(t.asleep ?? []).includes(x)) : [];", "saw = state.scene.present.map(p => p.id);", {"target": "36-V14"}],
   ["v3.6 V: результат — по одному имени", "src/lite/evidence.js", "  if (overlap(own, here).length) return null;\n", "  return null;\n", {"target": "36-V15"}],
   ["v3.6 V: link вместо доказательства", "src/lite/evidence.js", "if (overlap(L_, own).length && overlap(L_, here).length) return null;", "return null;", {"target": "36-V15"}],
   ["v3.6 V: «ждёт» — уже сделано", "src/lite/evidence.js", "  if (WAITING.test(x)) return", "  if (false) return", {"target": "36-V15"}],
@@ -597,5 +597,7 @@ export const MUTANTS = [
   ["v3.6 V: пересказ выдаёт тайную встречу", "src/lite/visibility.js", "m.kind === 'statement' && (eyes.has(m.source)", "m.kind === 'statement' && (true || eyes.has(m.source)", {"target": "36-V16"}],
   ["v3.6 V: видела другую встречу — знает и об этой", "src/lite/visibility.js", "m.kind === 'observation' && then(m)", "m.kind === 'observation'", {"target": "36-V16"}],
   ["v3.6 V: ссора вражды — без причины", "src/lite/life.js", "...(v36 && kind === 'npc_quarrel' ? hostility(", "...(false ? hostility(", {"target": "36-V17"}],
-  ["v3.6 V: старая вражда — новый повод столкнуться", "src/social/tick.js", "&& s.over && s.over !== 'hostility' &&", "&&", {"target": "36-S12"}]
+  ["v3.6 V: старая вражда — новый повод столкнуться", "src/social/tick.js", "&& s.over && s.over !== 'hostility' &&", "&&", {"target": "36-S12"}],
+  ["v3.6 V: спящий видит выздоровление", "src/lite/world-tools.js", " && !(t.asleep ?? []).includes(x)) : [];", ") : [];", {"target": "36-V14"}],
+  ["v3.6 V: старые призрачные удары не находятся", "src/lite/integrity.js", "if (real < n) add(", "if (false) add(", {"target": "36-V24"}]
 ];

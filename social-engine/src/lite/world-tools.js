@@ -86,7 +86,7 @@ export const worldHandlers = {
       emit('appearance_changed', {character_id: c.id, change, source: {turn_id: t.turn_id, quote: input.quote, by: principal.id}});
       // Выздоровление видит тот, кто был при этом вместе с самим человеком; снятая повязка о здоровье ещё не говорит.
       if (healed && healedIn(text, input.quote)) {
-        const there = new Set([t.actor, ...(t.present ?? [])]), saw = there.has(c.id) ? (t.present ?? []).filter(x => !(t.senseless ?? []).includes(x)) : [];
+        const there = new Set([t.actor, ...(t.present ?? [])]), saw = there.has(c.id) ? (t.present ?? []).filter(x => !(t.senseless ?? []).includes(x) && !(t.asleep ?? []).includes(x)) : [];
         const mind = new Mind(state), claim = {subject: c.id, predicate: 'unwell', value: healed.label.slice(0, 120)};
         for (const id of saw) if (id !== c.id && isNpc(state.characters[id]) && isAlive(state.characters[id]) && mind.memoriesOf(id).some(m => m.claim.predicate === 'unwell' && m.claim.subject === c.id))
           mind.remember(id, {kind: 'observation', claim: {...claim, negated: true}, source: 'self', reliability: 0.9, circumstances: 'видно, что прошло'});

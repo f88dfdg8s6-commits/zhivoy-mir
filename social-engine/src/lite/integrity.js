@@ -7,6 +7,9 @@
 import {adulthood} from '../model/character.js';
 import {evidenceFor, sentencesAround} from './meaning.js';
 import {isV36} from './rules.js';
+import {extractSpeech} from '../turn/speech.js';
+import {violenceIn} from './evidence.js';
+import {stripOoc} from './ooc.js';
 
 const STEPS_ADULT = new Set(['date', 'embrace', 'kiss', 'intimacy', 'relationship']);
 
@@ -41,6 +44,18 @@ export function examine(state) {
     const real = [...deeds.values()].some(d => d.beneficiary === npc && d.good && d.outcome === 'succeeded') || (state.obligations ?? []).some(o => o.to === npc && o.status.startsWith('fulfilled'));
     if (!real) add('contradiction', 2, 'goal_without_deed', `${npc}:${g.id}`, `этап «${st.label ?? st.id}» закрыт помощью, которой никто не оказал`);
   });
+  // 13. За последствием — настоящее событие: ударов рассчитано не больше, чем совершено в словах хода. Так находятся записи,
+  // сделанные до сверки разбора с текстом («я не бью», копии одного удара). Разбор словесный, поэтому — «под вопросом».
+  for (const t of Object.values(state.turns ?? {})) {
+    const acts = (t.acts ?? []).filter(a => ['strike', 'shove'].includes(a.kind)); if (!acts.length || !C[t.actor]) continue;
+    const text = stripOoc(t.player_text ?? '').ic, {units} = violenceIn(text, {actor: C[t.actor], characters: C, present: t.present ?? [], hidden: [...(t.speech ?? []), ...extractSpeech(text), ...(t.unspoken ?? [])]});
+    for (const who of new Set(acts.map(a => a.target))) {
+      const n = acts.filter(a => a.target === who).length, real = units.filter(u => u.who?.has(who) || u.unknown).reduce((s, u) => s + u.max, 0);
+      if (real < n) add('uncertain', 13, 'violence_unbacked', t.turn_id, `ход ${t.turn_id}: записано ударов и толчков — ${n} (${who}), в словах хода — ${real}`);
+    }
+  }
+  const plans = new Set();
+  for (const p of state.plans ?? []) if (p.source?.turn_id) { const k = `${p.npc}|${p.source.turn_id}|${p.source.quote}`; if (plans.has(k)) add('uncertain', 1, 'plan_repeated', p.source.turn_id, `${p.npc}: один уход записан дважды`); plans.add(k); }
   const seen = new Map();
   for (const e of state.social_log ?? []) if (e.deed_id && ['npc_helped', 'npc_goal_help'].includes(e.kind)) { if (seen.has(e.deed_id)) add('contradiction', 1, 'deed_logged_twice', e.deed_id, `поступок ${e.deed_id} записан событием дважды`); seen.set(e.deed_id, e); }
   return out;

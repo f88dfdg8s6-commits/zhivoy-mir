@@ -21,7 +21,7 @@ import {PENDING, keptDelta, obligationsView, upstream} from './obligations.js';
 import {deliverTo} from './mutual.js';
 import {elapsedMs, epochMs, nowMs} from './time.js';
 /** Кто мог воспринять ход: был рядом, не скрыт и в сознании именно тогда, а не сейчас. */
-const aware = t => (t.present ?? []).filter(x => !(t.senseless ?? []).includes(x));
+const aware = t => (t.present ?? []).filter(x => !(t.senseless ?? []).includes(x) && !(t.asleep ?? []).includes(x));
 
 const op = {operation_id: id};
 const uni = {universe_id: id};

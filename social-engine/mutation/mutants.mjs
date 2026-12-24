@@ -566,7 +566,7 @@ export const MUTANTS = [
   ["v3.6 V: удар спрятан под добрым делом", "src/lite/evidence.js", "(u.kind === 'shove' || /подави", "(true || /подави", {"target": "36-V22"}],
   ["v3.6 V: удар и толчок неразличимы", "src/lite/evidence.js", "const same = here.filter(u => u.kind === act.kind);", "const same = here;", {"target": "36-V05"}],
   ["v3.6 V: цель удара не сверяется", "src/lite/evidence.js", "const fit = same.filter(u => u.who?.has(act.target) && !u.unclear);", "const fit = same.filter(u => !u.unclear);", {"target": "36-V05"}],
-  ["v3.6 V: местоимение — о ком угодно", "src/lite/evidence.js", "if (last) P.who = new Set([last]);", "", {"target": "36-V06"}],
+  ["v3.6 V: местоимение — о ком угодно", "src/lite/evidence.js", "if (last) P.who = new Set([last]); else", "if (false) P.who = new Set([last]); else", {"target": "36-V06"}],
   ["v3.6 V: отрицание прочих поступков не замечено", "src/lite/evidence.js", "  if (['strike', 'shove'].includes(act.kind) || ABSENCE.has(act.kind)) return null;", "  return null;", {"target": "36-V07"}],
   ["v3.6 V: любое «не» отменяет слова", "src/lite/evidence.js", "  if (!DOING.has(act.kind)) return null; ", "  ", {"target": "36-V20"}],
   ["v3.6 V: гибель показана о ком угодно", "src/lite/guard.js", "tellsFate(t, me, status, rest) && !TAKEN", "HAPPENED[status].test(t) && !TAKEN", {"target": "36-V08"}],
@@ -602,7 +602,7 @@ export const MUTANTS = [
   ["v3.6 V: старые призрачные удары не находятся", "src/lite/integrity.js", "if (real < n) add(", "if (false) add(", {"target": "36-V24"}],
   ["v3.6 W: слово без роли не замечено", "src/lite/frame.js", "    out.push(w);\n  });\n  return out;", "  });\n  return out;", {"target": "36-V25"}],
   ["v3.6 W: чужое имя без роли не замечено", "src/lite/frame.js", "|| by === 'глазах') return; out.push(w); return; }", "|| by === 'глазах') return; return; }", {"target": "36-V25"}],
-  ["v3.6 W: «из пальца» — рукой", "src/lite/frame.js", "if (known(w) && !(by === 'из' && PART.test(w))", "if (known(w)", {"target": "36-V25"}],
+  ["v3.6 W: «из пальца» — рукой", "src/lite/frame.js", "if (known(w) && !(['из', 'у', 'над', 'между'].includes(by) && PART.test(w))", "if (known(w)", {"target": "36-V25"}],
   ["v3.6 W: продолжение фразы без сказуемого не читается", "src/lite/evidence.js", "...rest.flatMap(z => unresolved(", "...[].flatMap(z => unresolved(", {"target": "36-V25"}],
   ["v3.6 W: другие упоминания оружия не читаются", "src/lite/evidence.js", "...strangeWeapon(means, cl, before, ctx, tokensOf, c)]", "]", {"target": "36-V25"}],
   ["v3.6 W: оружие прошлого хода забыто", "src/lite/frame.js", "return earlier.map(odd).filter(Boolean).at(-1) ?? [];", "return [];", {"target": "36-V27"}],
@@ -627,5 +627,6 @@ export const MUTANTS = [
   ["v3.6 W: починено в кино — починено", "src/lite/evidence.js", "  if (tale(normalizeText(x), normalizeText(matter))) return", "  if (false) return", {"target": "36-V31"}],
   ["v3.6 W: переход по сценарию — переход", "src/lite/evidence.js", "  if (tale(go.sentence)) return", "  if (false) return", {"target": "36-V31"}],
   ["v3.6 W: подвиг в игре — подвиг", "src/lite/evidence.js", "open.length && open.every(c => tale(c.sentence))) return", "false) return", {"target": "36-V31"}],
-  ["v3.6 W: поход в кино — не уход", "src/lite/frame.js", " && !TOCINEMA.test(s);", ";", {"target": "36-V31"}]
+  ["v3.6 W: поход в кино — не уход", "src/lite/frame.js", " && !TOCINEMA.test(s);", ";", {"target": "36-V31"}],
+  ["v3.6 W: «точнее, хочу» и осечка не настораживают", "src/lite/evidence.js", "...(back ? [back] : []),", "", {"target": "36-V25"}]
 ];

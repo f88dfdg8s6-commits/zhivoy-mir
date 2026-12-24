@@ -9,7 +9,7 @@
 // Это разбор структуры русской фразы, а не понимание смысла. Чего он не узнал, того не было: ход возвращается до расчёта, ничего
 // ещё не случилось, а ошибка в эту сторону стоит уточнения, а не чужой жизни.
 import {fail, normalizeText} from '../util.js';
-import {ASIDE, ELSEWHERE, SURE, armsWord, predicated, startsAside, strangeWeapon, tale, unresolved} from './frame.js';
+import {ASIDE, ELSEWHERE, RETRACTED, SURE, armsWord, predicated, startsAside, strangeWeapon, tale, unresolved} from './frame.js';
 import {mentions, matterOf, overlap, stance, stems} from './meaning.js';
 
 const W = /[а-яa-z0-9-]+/g;
@@ -80,7 +80,7 @@ function patient(tok, k, people, actorId, dative) {
   for (const p of people) {
     const F = p.forms;
     tok.forEach((x, j) => {
-      if (j === k || no(j) || p.id === actorId || ASIDE.has(tok[j - 1]?.w) || tok[j - 1]?.w === 'с' && tok[j - 2]?.w === 'рядом' || THING.test(tok[j - 1]?.w ?? '')) return; // «возле Тимура», «стол Тимура»
+      if (j === k || no(j) || p.id === actorId || ASIDE.has(tok[j - 1]?.w) || tok[j - 1]?.w === 'за' || tok[j - 1]?.w === 'с' && tok[j - 2]?.w === 'рядом' || THING.test(tok[j - 1]?.w ?? '')) return; // «возле Тимура», «стол Тимура»
       const acc = F.acc.has(x.w) || F.stem.some(s => x.w.startsWith(s) && x.w !== s && !F.nom.has(x.w) && !F.dat.has(x.w) && /[ую]$/.test(x.w) && x.w.length - s.length <= 5);
       if (acc && !(F.nom.has(x.w) && j < k) || F.dat.has(x.w) && (body || dative || tok[j - 1]?.w === 'по')) who.add(p.id);
     });
@@ -113,7 +113,7 @@ const PUSH = V(`сталкива${L}`, 'столкнул[аи]?', `толка${L
 const GRAB = V(`хвата${L}`, 'схватил[аи]?', 'дергаю', 'дергает', 'дернул[аи]?', 'тащу', 'тащит', 'швыряю', 'швырнул[аи]?', 'выкручиваю', 'выкрутил[аи]?', 'трясу', 'тряхнул[аи]?', 'прижимаю', 'прижал[аи]?');
 /** Нападение без описания удара: «набрасываюсь с кулаками», «атакую». */
 const ATTACK = V('набрасываюсь', 'набрасывается', 'набросился', 'набросилась', 'нападаю', 'нападает', 'напал[аи]?', 'атакую', 'атакует', 'атаковал[аи]?');
-const THROW = V('кидаю', 'кидает', 'кинул[аи]?', 'бросаю', 'бросает', 'бросил[аи]?', 'швыряю', 'швырнул[аи]?', 'метаю', 'метнул[аи]?', 'запускаю', 'запустил[аи]?'), HARD = /^(?:кам[ен]|кирпич|бутыл|стул|табурет|нож|топор|молот|гаечн|гирю|палк|кружк|пепельниц|банк|полен|лом$)/;
+const THROW = V('кидаю', 'кидает', 'кинул[аи]?', 'бросаю', 'бросает', 'бросил[аи]?', 'швыряю', 'швырнул[аи]?', 'метаю', 'метнул[аи]?', 'запускаю', 'запустил[аи]?'), HARD = /^(?:камен|камн|кирпич|бутыл|стул|табурет|нож|топор|молот|гаечн|гирю|палк|кружк|пепельниц|банк|полен|лом$)/;
 /** Обороты, где глагол удара или выстрела значит другое. */
 const FIGURE = /(?:^|[^а-я])(?:глазами|глазками|взглядом|словом|словами|сигарет[а-я]*|закурить|рекорд[а-я]*|дрожь|озноб|лихорадка|ток[а-я]*|пари|чеч[её]тку|челом)(?=$|[^а-я])/;
 /** Сказанное следом отменяет удар: промах, остановленная рука, «но только мысленно». */
@@ -220,7 +220,8 @@ export function violenceIn(text, {actor, characters, present, hidden = [], place
       const ctx = {people, who: P.who, actorId: actor.id, places, verb: isVerb, bound}, i = cl.indexOf(c), rest = cl.filter((z, j) => z !== c && (z.from === c.from || j > i && startsAside(tokensOf(z.s)) && cl.slice(i + 1, j).every(q => q.from === c.from || q.from === z.from))).filter(z => !predicated(tokensOf(z.s), z.s, ctx));
       const odd = P.thing ? [] : [...unresolved(tok, ctx), ...rest.flatMap(z => unresolved(tokensOf(z.s), {...ctx, who: new Set(people.map(p => p.id))})), ...strangeWeapon(means, cl, before, ctx, tokensOf, c)];
       const plain = !SURE.test(c.s) && !tok.some((y, j) => j !== k && (BODY.test(y.w) || instr(y.w))) && before.filter(z => !tokensOf(z.s).some(y => armsWord(y.w))).map(z => z.s).join(' ').match(ELSEWHERE)?.[0].trim();
-      const unclear = P.thing ? [] : [...odd, ...(aside ? [aside] : plain ? [plain] : []), ...(P.unknown ? [P.unknown] : []),
+      const back = t.slice(c.b).match(RETRACTED)?.[0].replace(/^[^а-я]+/, '');
+      const unclear = P.thing ? [] : [...odd, ...(back ? [back] : []), ...(aside ? [aside] : plain ? [plain] : []), ...(P.unknown ? [P.unknown] : []),
         ...(P.who?.size > 1 && (!P.named || !cl.slice(i).some(z => z.from === c.from && z !== c) && !/(?:^|[^а-я])(?:обоих|всех)(?=$|[^а-я])/.test(c.s)) ? ['кого именно'] : []), ...(means !== 'bare' && times.min !== times.max ? ['сколько раз'] : [])];
       units.push({a: c.a, b: c.b, kind, cls, ...(unclear.length ? {unclear: [...new Set(unclear)]} : {}), ...times, means, ...P, needed: cls !== 'grab' && !/не (?:просто|только) /.test(c.s), word: c.s.trim().slice(0, 80)});
     });

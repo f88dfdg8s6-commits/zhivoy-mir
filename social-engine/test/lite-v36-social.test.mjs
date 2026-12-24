@@ -7,7 +7,7 @@ import {liteSetup} from './lite-helpers.mjs';
 import {act, all, home, play, rel, set, state, wait, world, yard} from './lite-v36-helpers.mjs';
 import {go, town} from './lite-v36-town.mjs';
 import {advanceLite, socialLife} from '../src/lite/time.js';
-import {notice} from '../src/lite/appearance.js';
+import {applyNotice, notice} from '../src/lite/appearance.js';
 import {occasion, visiblyUpset, willingness} from '../src/lite/kindness.js';
 import {accessOf, wouldTell} from '../src/lite/visibility.js';
 import {sceneStep} from '../src/lite/scene.js';
@@ -49,6 +49,9 @@ test('36-F02 замечают по условиям: далеко, темно и
   const st = state(ctx, u), rate = extra => seeds(400).filter(s => look(st, s, ['stas'], extra).noticed.length).length / 400;
   const near = rate({}), far = rate({far: true}), dark = rate({light: 'dark'}), busy = rate({busy: true});
   assert.ok(near > 0.6, `${near}`); assert.ok(far < near * 0.6 && dark < near * 0.4 && busy < near * 0.7, `${near} ${far} ${dark} ${busy}`);
+  // Не разглядел(а) — в тех же условиях второй попытки нет, сколько ходов ни пройди; подошли ближе — есть.
+  const seed = seeds(400).find(s => !look(st, s, ['stas']).noticed.length), miss = look(st, seed, ['stas']); assert.equal(miss.tried.length, 1);
+  const tried = structuredClone(st); applyNotice(tried, {...miss, where: 's1'}); assert.equal(look(tried, seed, ['stas']).tried.length, 0); assert.equal(look(tried, seed, ['stas'], {far: true}).tried.length, 1);
   const count = light => { let n = 0; for (let i = 0; i < 12; i++) { const v = world(ctx, `l${light}${i}`, {patch: {player: dressed}, keep: ['gleb', 'timur', 'stas', 'alla']});
     ctx.narrator('set_scene', {operation_id: op(), universe_id: v, expected_revision: 0 + rev(ctx, v), scene: {id: 's', title: 'Двор', publicness: 'public', noise: 0.2, location: 'Двор', place_id: 'yard', light, present: ['player', 'gleb', 'timur', 'stas', 'alla'].map(id => ({id, distance: 'near'}))}});
     play(ctx, v, [], {text: 'Стою.'}); n += Object.keys(state(ctx, v).noticed ?? {}).length; } return n; };
@@ -99,6 +102,9 @@ test('36-S01 добрые дела — без долга и без прежне�
   assert.ok(less < good.length * 0.35, `холодный мир: ${less}, обычный: ${good.length}`);
   const r = relation(st, 'nina', 'vera'); assert.ok(willingness(st, 'nina', 'vera') > 0);
   const hurt = structuredClone(st); hurt.relations.nina = {...hurt.relations.nina, vera: {...r, resentment: 70}}; assert.equal(willingness(hurt, 'nina', 'vera'), 0);
+  // Доброта и симпатия неприязни не перевешивают.
+  hurt.characters.nina.personality.temperament.warmth = 1; hurt.relations.nina.vera = {...r, sympathy: 100, cooperation: 100, dislike: 60}; assert.equal(willingness(hurt, 'nina', 'vera'), 0);
+  hurt.relations.nina.vera.dislike = 0; assert.ok(willingness(hurt, 'nina', 'vera') > 0.5);
 });
 test('36-S02 повод — только видимый: расстроенный, но сдержанный лица не покажет; чужие дела посторонний не знает', () => {
   const ctx = liteSetup(), u = world(ctx, 'need'), st = structuredClone(state(ctx, u)), t = 5 * D;
@@ -112,6 +118,8 @@ test('36-S02 повод — только видимый: расстроенны�
   assert.notEqual(need('zoya', t + 4 * H)?.need, 'upset'); assert.equal(need('alla', t + 4 * H).need, 'upset');
   add('npc_quarrel', 'gleb', 'lera', t + 5 * H); assert.equal(need('zoya', t + 6 * H).need, 'upset', 'ссора с другим — новая беда');
   add('npc_apologized', 'timur', 'lera', t + 7 * H); add('npc_quarrel', 'timur', 'lera', t + 8 * H); assert.equal(need('zoya', t + 9 * H).need, 'upset', 'помирились и снова поссорились');
+  const p = structuredClone(st); p.goals.pavel = [{id: 'boat', status: 'active', priority: 5, aim: {stages: [{id: 'fix', requires: [{kind: 'effort', hours: 30, label: 'починка'}]}]}, progress: {stage: 0, done: {}, effort_h: {}}}];
+  assert.equal(occasion({state: p, x: 'zoya', y: 'pavel', at_ms: t, roll: 0}), null, 'посторонняя о чужом деле не знает'); (p.relations.zoya ??= {}).pavel = {...relation(p, 'zoya', 'pavel'), sympathy: 75}; assert.equal(occasion({state: p, x: 'zoya', y: 'pavel', at_ms: t, roll: 0}).need, 'project');
   assert.equal(occasion({state: st, x: 'zoya', y: 'pavel', at_ms: t, roll: 0}), null);
   assert.equal(occasion({state: st, x: 'zoya', y: 'pavel', at_ms: t, roll: 0.99}).need, 'everyday');
 });
@@ -123,6 +131,8 @@ test('36-S03 игрок молчит — NPC разговаривают межд
   const before = at(); wait(ctx, u, 3); const s = state(ctx, u), chats = s.social_log.filter(e => e.kind === 'npc_chat');
   assert.ok(chats.length >= 2, `${chats.length}`); assert.ok(chats.every(e => e.from !== 'player' && e.to !== 'player' && accessOf(s, e).access === 'observed'));
   const key = e => [e.from, e.to].sort().join('|') + Math.floor(e.at_ms / (8 * H)), effects = new Set(chats.map(key)).size;
+  const periods = new Set(chats.map(e => Math.floor(e.at_ms / (8 * H)))).size;
+  assert.ok(chats.length > effects, 'повторы в одном периоде были'); for (const [k, [g, b]] of Object.entries(s.life.talked)) assert.ok(g + b <= periods, `${k}: ${g + b} значимых разговоров за ${periods} период(а)`);
   const moved = at().reduce((n, x, i) => n + Math.abs(x - before[i]), 0);
   assert.ok(moved <= effects * 2 * 3.0001 + 6, `сдвиг ${moved} при ${effects} значимых разговорах из ${chats.length}`);
 });
@@ -204,7 +214,7 @@ test('36-S08 каждое событие — наблюдалось, узнав�
   st.bonds = [{kind: 'couple', a: 'alla', b: 'gleb', status: 'active', secret: true}]; assert.equal(at(e('npc_date', 'gleb', 'alla')), 'hidden'); st.bonds = [];
   trust('gleb', 30); trust('alla', 10); assert.deepEqual([at(e('npc_date', 'gleb', 'alla')), at(e('npc_quarrel', 'gleb', 'alla'))], ['hidden', 'learnable']); assert.ok(!wouldTell(st, 'alla', 'player', e('npc_quarrel', 'gleb', 'alla')));
   trust('gleb', 5); assert.equal(at(e('npc_quarrel', 'gleb', 'alla')), 'hidden');
-  st.characters.gleb.status = 'dead'; trust('gleb', 90); assert.equal(at(e('npc_quarrel', 'gleb', 'alla')), 'hidden');
+  st.characters.gleb.status = 'dead'; trust('gleb', 90); assert.ok(!wouldTell(st, 'gleb', 'player', e('npc_quarrel', 'gleb', 'alla'))); assert.equal(at(e('npc_quarrel', 'gleb', 'alla')), 'hidden');
 });
 test('36-S09 инструмент журнала — только владельцу; ответ рассказчику о прошедшем времени скрытого не содержит', () => {
   const ctx = liteSetup(), u = town(ctx, 'journal'); go(ctx, u, 'room', [], {publicness: 'private'}); const r = ctx.narrator('advance_time', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), hours: 24 * 10});

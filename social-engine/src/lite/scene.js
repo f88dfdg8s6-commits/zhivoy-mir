@@ -102,7 +102,9 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
     if (s.away || s.role === 'works') return Infinity;
     // Его дела здесь кончились, пока он был тут (вышло время, пора спать): не минута в минуту, но уходит. Пришёл позже — в гостях.
     if (!s.moving) return pointOf(state, id, t).from > (entered[id] ?? L.cursor * MIN) ? SCENE.HOME_PER_H : 0;
-    const next = W.segments(id).find(q => q.from >= s.to) ?? pointOf(state, id, s.to);
+    // Отрезок целиком, а не до конца рассчитываемых минут: выход не зависит от того, как время нарезано на вызовы.
+    const next = pointOf(state, id, pointOf(state, id, t).to);
+    if (next?.place_id === place) return 0; // дорога ведёт сюда же
     return next?.timed ? Infinity : SCENE.HOME_PER_H;
   };
   const wishes = new Map();
@@ -303,7 +305,9 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
     }
     // v3.6: пришёл по своим делам — туда, где ему и положено быть в это время, со своей дорогой позади.
     for (const id of locals) {
-      if (present.has(id) || departed.has(id) || out.initiatives.length >= cap || !belongs(id, t)) continue;
+      // Ушёл в этот раз — не вернётся (belongs); завтра в свой час — придёт снова, даже если сцена та же.
+      if (present.has(id) || out.initiatives.length >= cap || !belongs(id, t)) continue;
+      departed.delete(id);
       const distance = state.scene.publicness === 'private' ? 'near' : 'far';
       present.set(id, {id, distance}); entered[id] = t; cool[id] = t + coolMs(C[id]);
       out.actions.push({kind: 'arrive_scene', npc: id, distance, label: 'приходит', at_ms: t});

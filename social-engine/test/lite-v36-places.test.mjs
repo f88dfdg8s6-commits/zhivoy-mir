@@ -9,6 +9,8 @@ import {segmentsOf, travelMinutes, whereabouts} from '../src/lite/whereabouts.js
 import {lifePeriod} from '../src/lite/life.js';
 import {socialLife} from '../src/lite/time.js';
 import {absMs} from '../src/lite/rules.js';
+import {sceneStep} from '../src/lite/scene.js';
+import {createHttpServer} from '../src/mcp/server.js';
 
 const H = 3_600_000, MIN = 60_000, D = 24 * H;
 const fails = (code, f) => assert.throws(f, e => e.code === code || assert.fail(`${e.code}: ${e.message}`));
@@ -123,6 +125,7 @@ test('36-E07 E-01: рассказчик не ставит в сцену того
 
 test('36-E08 расписание в сцене: приходят и уходят сами, в свой час и один раз; хозяин квартиры из дома не «уходит по делам»', () => {
   const ctx = liteSetup(), u = town(ctx, 'flow', {start: '2026-12-02T16:20'}); // среда
+  const w0 = () => { const x = town(ctx, 'trip', {start: '2026-12-02T18:00'}); go(ctx, x, 'flat_nina', [], {publicness: 'private'}); return x; };
   assert.equal(go(ctx, u, 'yard', []).also_present.map(x => x.id).join(), 'lera');
   const r = ctx.narrator('advance_time', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), hours: 0.5});
   const came = r.scene_recap.filter(x => x.npc === 'nina');
@@ -141,6 +144,29 @@ test('36-E08 расписание в сцене: приходят и уходя�
   const v = town(ctx, 'home', {start: '2026-12-03T06:50'}); go(ctx, v, 'flat_nina', [], {publicness: 'private'}); wait(ctx, v, 1.5);
   const left = state(ctx, v).departures.find(d => d.npc === 'nina');
   assert.ok(left && left.at_ms <= 8 * H && left.at_ms >= 7 * H + 30 * MIN, `${left?.at_ms / H}`);
+  // К назначенному часу выходят, когда пора идти, а не «как получится»: дорога 14 минут.
+  const road = segmentsOf(state(ctx, v), 'nina', 0, D).find(x => x.moving); assert.ok(left.at_ms - road.from <= 2 * MIN, `${(left.at_ms - road.from) / MIN} мин после времени выхода`);
+  // Нарезка времени на вызовы ничего не меняет: одним куском, по 5 минут и по 7.
+  const morning = () => { const x = town(ctx, `cut-${op()}`, {start: '2026-12-03T06:50'}); go(ctx, x, 'flat_nina', [], {publicness: 'private', id: 'cut'}); return structuredClone(state(ctx, x)); }, m0 = morning();
+  const outcome = step => { const s = structuredClone(m0); for (let k = 0; k < 105; k += step) advanceLite({state: s, ms: Math.min(step, 105 - k) * MIN, seed: 'cut', wait: true, emit: (type, payload) => reduce(s, {type, payload})}); return [s.departures, s.scene.present, s.life.last_seen?.nina]; };
+  const whole = outcome(105); assert.ok(whole[0].some(d => d.npc === 'nina')); assert.deepEqual(outcome(5), whole); assert.deepEqual(outcome(7), whole);
+  // Разовый отъезд без известной дороги тоже начинается в свой час.
+  const st = structuredClone(state(ctx, w0())), from = absMs(st); st.plans = [{npc: 'nina', place_id: null, from_ms: from + 20 * MIN, until_ms: from + 10 * H}];
+  const trip = sceneStep({state: st, seed: 's', toMs: from + H, mode: 'wait'}).effects.actions.filter(a => a.kind === 'leave_scene' && a.npc === 'nina');
+  assert.equal(trip.length, 1); assert.ok(trip[0].at_ms - from >= 20 * MIN && trip[0].at_ms - from <= 22 * MIN);
+  // Ушёл сам раньше срока — в тот же час не «приходит» снова.
+  for (let i = 0; i < 6; i++) {
+    const y = town(ctx, `once-${i}`, {start: '2026-12-02T14:00', places: list => list.map(p => (p.id === 'yard' ? {...p, associated_npcs: [{id: 'pavel', role: 'frequents', when: ['14:30-20:00']}]} : p))}); go(ctx, y, 'yard', []); wait(ctx, y, 5.5);
+    const life = state(ctx, y).scene_life.recap.filter(x => x.npc === 'pavel').map(x => x.kind); assert.equal(life.filter(k => k === 'arrive').length, 1, life.join()); if (i === 0) assert.ok(life.includes('leave'), life.join());
+  }
+  // Та же сцена несколько дней: кто бывает здесь каждый день, приходит каждый день — и не уходит, едва придя, «по делам» сюда же.
+  const z = town(ctx, 'days', {start: '2026-12-02T14:00'}); go(ctx, z, 'yard', []); for (let i = 0; i < 9; i++) wait(ctx, z, 8);
+  const trail = state(ctx, z).scene_life.recap, days = id => new Set(state(ctx, z).departures.filter(d => d.npc === id).map(d => Math.floor(d.at_ms / D))).size;
+  for (const id of ['nina', 'lera', 'zoya']) assert.equal(days(id), 3, `${id}: ${trail.filter(x => x.npc === id).map(x => `${x.kind}@${(x.at_ms / H).toFixed(1)}`)}`);
+  for (const [i, x] of trail.entries()) if (['arrive', 'return'].includes(x.kind)) { const out = trail.slice(i + 1).find(q => q.npc === x.npc && q.kind === 'leave'); assert.ok(!out || out.at_ms - x.at_ms >= 10 * MIN, `${x.npc}: пришёл и сразу ушёл`); }
+  const early = town(ctx, 'early', {start: '2026-12-02T18:20'}); go(ctx, early, 'yard', ['zoya']); const e0 = structuredClone(state(ctx, early));
+  assert.ok(segmentsOf(e0, 'zoya', 0, D).some(x => x.moving && x.to === 18.5 * H));
+  assert.deepEqual(sceneStep({state: e0, seed: 'e', toMs: absMs(e0) + 20 * MIN, mode: 'wait'}).effects.actions.filter(a => a.npc === 'zoya'), [], 'уже здесь — идти некуда');
   const w = town(ctx, 'stay', {start: '2026-12-02T17:40'}); go(ctx, w, 'flat_nina', [], {publicness: 'private'}); wait(ctx, w, 5);
   assert.ok(state(ctx, w).scene.present.some(p => p.id === 'nina'), 'она дома и дома остаётся');
 });
@@ -233,7 +259,7 @@ test('36-E13 планы: разовое изменение и новая при�
   fails('INVALID_INPUT', () => rec({plan: {lasts_minutes: 60}})); fails('INVALID_INPUT', () => rec({})); fails('UNKNOWN_PLACE', () => rec({plan: {place_id: 'moon', lasts_minutes: 5}}));
   rec({plan: {away: true, in_minutes: 13 * 60, lasts_minutes: 600}});
   const W = whereabouts(state(ctx, u), 0, 3 * D);
-  assert.ok(W.at('nina', D + 10 * H).away); assert.equal(W.at('nina', 2 * D + 10 * H).place_id, 'school'); assert.equal(W.together('nina', 'vera', D + 9 * H, D + 15 * H).share, 0);
+  assert.ok(W.at('nina', D + 10 * H).away); assert.ok(W.at('nina', D + 16.75 * H).away && !W.at('nina', D + 17.25 * H).away, 'план кончается в свой час, а не с концом привычного дела'); assert.equal(W.at('nina', 2 * D + 10 * H).place_id, 'school'); assert.equal(W.together('nina', 'vera', D + 9 * H, D + 15 * H).share, 0);
   rec({habit: {place_id: 'market', role: 'works', when: ['08:00-15:00'], days: [6]}});
   assert.equal(whereabouts(state(ctx, u), 3 * D, 4 * D).at('nina', 3 * D + 9 * H).place_id, 'market');
   assert.equal(state(ctx, u).places.market.history.at(-1).cause.quote, says);
@@ -252,4 +278,25 @@ test('36-E15 рассказчик не видит карты: ни распис�
     ...NPCS.map(id => ctx.narrator('get_character', {universe_id: u, character_id: id}))];
   for (const v of seen) assert.doesNotMatch(JSON.stringify(v), /associated_npcs|"whereabouts"|"rest"|08:00-15:00|last_seen|"spans"/);
   assert.throws(() => ctx.narrator('get_social_log', {universe_id: u}), e => e.code === 'FORBIDDEN' || /прав/.test(e.message));
+});
+
+test('36-E16 через настоящий HTTP MCP: ход с переходом в неописанную комнату, план и внешность; ни в одном ответе нет карты, скрытых вещей и чисел', async () => {
+  const ctx = liteSetup(), hidden = set('appearance', {visible: [{id: 'coat', kind: 'clothes', label: 'мокрое пальто', salience: 1}], hidden: [{id: 'key', label: 'чужой ключ в кармане'}]});
+  const u = town(ctx, 'http', {start: '2026-12-02T18:40', patch: {player: hidden, nina: hidden}}), server = createHttpServer(ctx.engine), seen = [];
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  try {
+    const call = async (name, args) => { const r = (await (await fetch(`http://127.0.0.1:${server.address().port}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + ctx.tokens.narrator},
+      body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name, arguments: args}})})).json()).result; seen.push(JSON.stringify(r)); return r.structuredContent; };
+    const base = () => ({operation_id: op(), universe_id: u, expected_revision: rev(ctx, u)}), at = (id, distance = 'near') => ({id, distance});
+    const wrong = await call('set_scene', {...base(), scene: {id: 'x', title: 'Двор', publicness: 'public', noise: 0.2, location: 'Двор', place_id: 'yard', present: [at('player'), at('gleb')]}}); assert.equal(wrong.error.code, 'NPC_ELSEWHERE');
+    await call('set_scene', {...base(), scene: {id: 'yard', title: 'Двор', publicness: 'public', noise: 0.2, location: 'Двор', place_id: 'yard', present: [at('player'), at('zoya')]}});
+    const res = await call('submit_action', {...base(), turn_id: 'h1', actor_id: 'player', duration_seconds: 60, player_text: TEXT, acts: [act('small_talk', 'zoya', 'Бывай, Зоя.')], move: MOVE});
+    const out = await call('submit_narration', narrate(ctx, u, res)); assert.equal(out.move.status, 'arrived');
+    const says = 'Нина говорит, что завтра уедет к сестре', next = out.move.continuation, n = narrate(ctx, u, next); n.narration += `\n\n*${says}. Она снимает пальто.*`;
+    assert.ok((await call('submit_narration', n)).committed);
+    assert.equal((await call('record_plan', {...base(), npc: 'nina', turn_id: next.turn_id, quote: says, plan: {away: true, in_minutes: 700, lasts_minutes: 600}})).recorded, 'plan');
+    assert.deepEqual((await call('record_appearance', {...base(), character_id: 'nina', turn_id: next.turn_id, quote: 'Она снимает пальто', change: {kind: 'remove', feature_id: 'coat'}})).visible, []);
+    await call('get_turn_context', {universe_id: u, detail: 'full'}); await call('get_character', {universe_id: u, character_id: 'nina'}); await call('get_character', {universe_id: u, character_id: 'gleb'}); await call('list_places', {universe_id: u});
+    for (const s of seen) assert.doesNotMatch(s.replaceAll('\\"', '"'), /чужой ключ|associated_npcs|"(whereabouts|plans|noticed|spans|last_seen|talked|relations|relation_deltas|salience)":|16:00-01:00/);
+  } finally { server.close(); server.closeAllConnections(); }
 });

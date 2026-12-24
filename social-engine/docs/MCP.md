@@ -28,6 +28,9 @@
 | `upsert_character` | владелец | персонаж; NPC — только с полной личностью |
 | `set_character_status` | владелец | `alive` / `unconscious` / `dead` |
 | `record_outcome` | рассказчик | v3.6: исход попытки помочь (`deed_id`) или обязательства (`obligation_id`), а также состоявшийся по согласию шаг (`closeness_id`: happened / cancelled) — цитатой повествования сохранённого хода. Слова персонажа и намерения не подтверждают (`DEED_NOT_CONFIRMED`). Подробности и новые поля актов — [LITE_V36.md](LITE_V36.md) |
+| `record_plan` | рассказчик | v3.6: где NPC будет (`plan`) или обычно бывает (`habit`), по цитате из повествования |
+| `record_appearance` | рассказчик | v3.6: изменение видимого в человеке, по цитате сохранённого хода |
+| `get_social_log` | владелец, контролёр | v3.6: журнал жизни NPC с отметкой `observed` / `learnable` / `hidden` |
 | `set_scene` | рассказчик | присутствующие (`near`/`far`, `concealed`, v3.2: `role: staff/guest`), публичность, шум, `place`, `time_slot`, v3.2: `exits` (выходы), `help` (доступная помощь); новая `id` — смена сцены. С местом и временем присутствующие NPC запоминают, кто где был. Ушедшего из этой же сцены вернуть можно только `returns: [{id, reason}]` (иначе `NPC_DEPARTED`) |
 | `get_turn_context` | чтение | сцена, ревизия, **действующие правила по категориям**, состояние присутствующих NPC (по роли) |
 | `submit_action` | рассказчик/игрок | дословный текст + акты с цитатами + `facts` (утверждения `said`/`visible`/`covert` с цитатами, см. COGNITION.md); в обычном режиме — сразу запечатанные реакции. Lite (v3.2): обязательный `duration_seconds` — длительность хода (0 — мгновенно) |
@@ -239,3 +242,11 @@ ChatGPT подключается к удалённому MCP-серверу по
 - `advance_time` (рассказчику) возвращает `scene_recap`: что видно в сцене за время ожидания.
 - В компактном контексте: `present[].may_tell`, `present[].since_last_seen`, `present[].goals` (кратко).
 
+
+## v3.6: место и переход внутри хода
+- `set_scene`: `scene.place_parent` — помещение внутри описанного места, `scene.light` — `bright|normal|dim|dark`. В ответе `also_present` —
+  люди, которые здесь по своим делам. Отказы: `NPC_ELSEWHERE`, `PLACE_NOT_DESCRIBED`, `UNKNOWN_PLACE`.
+- `submit_action.move`: `quote`, `scene`, `travel_minutes`, `acts`, `facts`, `duration_seconds`. Ответ на сохранение первой части содержит
+  `move`: `status` (`arrived` или `interrupted`), `continuation` — следующий ход, `not_performed`.
+- Места: `parent`, `links: [{to, minutes}]`, у `associated_npcs` — `days`, `rest`, `activity`. Персонажи: `appearance`.
+- Все поля необязательны; в прежних правилах отклоняются.

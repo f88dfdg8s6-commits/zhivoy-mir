@@ -446,4 +446,7 @@ export const MUTANTS = [
   ["v3.6 S: разговоры сцены не считаются", "src/lite/scene.js", "applyTalks(state, s.effects.talked);", ""],
   ["v3.6 S: столкновение без нового повода", "src/social/tick.js", "if (last && !cause) continue;", ""],
   ["v3.6 S: ссора не повод для столкновения", "src/social/tick.js", "if (last && !cause) continue;", "if (last) continue;"],
+  ["v3.6 E: выход зависит от нарезки времени", "src/lite/scene.js", "const next = pointOf(state, id, pointOf(state, id, t).to);", "const next = pointOf(state, id, s.to);"],
+  ["v3.6 E: вчерашний посетитель сегодня не приходит", "src/lite/scene.js", "if (present.has(id) || out.initiatives.length", "if (present.has(id) || departed.has(id) || out.initiatives.length"],
+  ["v3.6 E: уходит по делам туда, где уже стоит", "src/lite/scene.js", "if (next?.place_id === place) return 0;", ""],
 ];

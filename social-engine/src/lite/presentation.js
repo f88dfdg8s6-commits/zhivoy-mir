@@ -1,6 +1,7 @@
 // Проверяемая кодом часть статей конституции о подаче игрового ответа (профиль «Живой мир Lite»).
 // Код проверяет форму и сверяет дату, время и место с сохранённым состоянием; смысл — дело контролёра.
 // Списки примеров («Что ты будешь делать?», «Он тяжело вздохнул» и т. п.) берутся из текста самих статей.
+import {fateLine} from './peril.js';
 import {normalizeText, words} from '../util.js';
 import {quotedTerms} from '../constitution/text.js';
 import {gameTime, timeOfDayMatches} from './calendar.js';
@@ -172,5 +173,6 @@ export function liteFallback({turn, state}) {
     parts.push(`*${line}*`);
     spans[r.id] = line;
   }
+  for (const [id, status] of Object.entries(turn.consequences.perils?.statuses ?? {})) parts.push(`*${fateLine(state.characters[id].name, status)}*`);
   return {narration: parts.join('\n\n'), reaction_spans: spans};
 }

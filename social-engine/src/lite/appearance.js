@@ -8,6 +8,7 @@
 // и так нравится или не нравится. Влечения и романтического интереса внешность здесь не создаёт.
 import {addDelta, isAlive, isNpc, relation} from '../social/state.js';
 import {clamp, normalizeText, round, seededRandom} from '../util.js';
+import {stems} from './meaning.js';
 
 export const visibleOf = c => c?.appearance?.visible ?? [];
 
@@ -18,6 +19,20 @@ const key = (a, b) => `${a}>${b}`;
 export const noticedVersion = (state, a, b, fid) => state.noticed?.[key(a, b)]?.[fid]?.version ?? 0;
 /** Что observer сейчас знает о внешности subject: только замеченное им самим и не изменившееся с тех пор. */
 export const knownFeatures = (state, a, b) => visibleOf(state.characters[b]).filter(f => noticedVersion(state, a, b, f.id) === (f.version ?? 1));
+
+/** Одно и то же ли это на вид. */
+export const sameLook = (a, b) => !!a && !!b && ['kind', 'label'].every(k => normalizeText(a[k] ?? '') === normalizeText(b[k] ?? '')) && a.salience === b.salience && JSON.stringify([...(a.themes ?? [])].sort()) === JSON.stringify([...(b.themes ?? [])].sort());
+/** Вещь для впечатления: сама она, а не номер записи и не версия. */
+const itemOf = f => [...stems(f.label)].sort().join('+') || normalizeText(f.label);
+/**
+ * Доля новизны: за одну вещь впечатление одно, сколько её ни снимай и ни записывай заново; каждая следующая вещь того же толка — слабее (1/n²).
+ * Записи до появления этого учёта считаются уже оценёнными.
+ */
+export function freshness(state, a, b, f) {
+  const had = Object.values(state.impressed?.[`${a}>${b}`] ?? {}), item = itemOf(f);
+  if (had.includes(item) || !state.impressed?.[`${a}>${b}`]?.[f.id] && state.noticed?.[`${a}>${b}`]?.[f.id]) return 0;
+  return 1 / (new Set(had).size + 1) ** 2;
+}
 
 /** Личное отношение к признаку: −1..1 по собственным вкусам наблюдателя. Нет совпадения — нет и оценки. */
 function taste(npc, f) {
@@ -45,8 +60,9 @@ export function notice({state, seed, pairs, where, at_ms}) {
       // Рана человека, который небезразличен или которому сочувствуют, — повод спросить; незнакомая куртка — чаще всего ничего.
       const care = f.kind === 'injury' ? npc.personality.temperament.warmth : 0, weight = f.salience * Math.max(Math.abs(like), care);
       const impression = weight >= NOTICE.SIGNIFICANT ? 'significant' : weight >= 0.15 ? 'mundane' : 'none';
-      noticed.push({npc: a, about: b, feature: f.id, version, at_ms, impression});
-      if (like) addDelta(deltas, a, b, 'sympathy', round(3 * like * f.salience * (1 - relation(state, a, b).resentment / 100)));
+      const fresh = like ? freshness(state, a, b, f) : 0;
+      noticed.push({npc: a, about: b, feature: f.id, version, at_ms, impression, ...(like ? {item: itemOf(f)} : {})});
+      if (fresh) addDelta(deltas, a, b, 'sympathy', round(3 * like * f.salience * fresh * (1 - relation(state, a, b).resentment / 100)));
       if (f.kind === 'injury') knowledge.push({npc: a, subject: b, label: f.label});
       const masked = (npc.personality.cognition?.discretion ?? 0.5) >= 0.65;
       if (impression === 'significant' && !masked) shown.push({npc: a, npc_name: npc.name, about: b, about_name: who.name, feature: f.label,
@@ -60,6 +76,8 @@ export const injuryClaim = k => ({subject: k.subject, predicate: 'unwell', value
 /** Применение: замеченное — навсегда на эту версию; попытки помнятся только для текущих условий. */
 export function applyNotice(state, {noticed = [], tried = [], where = null}) {
   for (const n of noticed) ((state.noticed ??= {})[key(n.npc, n.about)] ??= {})[n.feature] = {version: n.version, at_ms: n.at_ms, impression: n.impression};
+  // Ключ — запись о вещи; старое впечатление под своим именем остаётся, когда та же запись описывает уже другую вещь.
+  for (const n of noticed) if (n.item) { const I = ((state.impressed ??= {})[key(n.npc, n.about)] ??= {}); if (I[n.feature] && I[n.feature] !== n.item) I[`${n.feature}#${Object.keys(I).length}`] = I[n.feature]; I[n.feature] = n.item; }
   const keep = [where, `s${state.clock.scene_seq}`];
   if (tried.length) state.notice_tries = [...(state.notice_tries ?? []).filter(x => keep.some(w => x.includes(`:${w}:`))), ...tried];
 }

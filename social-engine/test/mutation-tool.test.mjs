@@ -49,6 +49,7 @@ test('T2: поймал чужой тест — так и записано', () =
   const f = failuresOf(fail.assertion, 'test/lite-v36-obligations.test.mjs');
   assert.equal(classify({description: 'помощь', target: 'lite-v36-deeds'}, {failures: f, complete: false}).status, 'KILLED_BY_OTHER_ASSERTION');
   const r = classify({description: 'обещание', target: '36-35'}, {failures: f, complete: false});
+  assert.deepEqual([r.proof, r.by], ['named', 'assertion']); assert.equal(classify({description: 'v3.6 D: что-то', target: null}, {failures: [{test: 'x', file: 'test/lite-v36-obligations.test.mjs', kind: 'domain', error: ''}], complete: false}).proof, 'file', 'подошёл файл — это не названная проверка');
   assert.deepEqual([r.status, r.failed, r.reason], ['KILLED_BY_TARGET_ASSERTION', '36-35 обещание', 'не то число']);
 });
 test('T3: испытания идут по тем же файлам, что npm test, — все до одного; заявленная цель каждого мутанта существует', () => {

@@ -109,7 +109,7 @@ export function advanceTime({state, hours, seed}) {
       // v3.6: открытое столкновение — из-за чего-то: после прошлого должна случиться новая ссора или проступок.
       if (W) {
         const n = state.social_log.findLastIndex(s => s.kind === 'npc_conflict' && s.from === a.id && s.to === b.id), last = state.social_log[n];
-        const cause = state.social_log.slice(n + 1).some(s => s.kind === 'npc_quarrel' && [s.from, s.to].includes(a.id) && [s.from, s.to].includes(b.id))
+        const cause = state.social_log.slice(n + 1).some(s => s.kind === 'npc_quarrel' && s.over && s.over !== 'hostility' && [s.from, s.to].includes(a.id) && [s.from, s.to].includes(b.id))
           || (state.deeds ?? []).some(d => !d.good && d.actor === b.id && d.beneficiary === a.id && d.at_ms > (last?.at_ms ?? -Infinity));
         if (last && !cause) continue;
       }

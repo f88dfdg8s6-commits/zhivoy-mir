@@ -8,9 +8,10 @@
 // Честная граница. Движок не знает анатомии, обстановки и оружия, о котором не записано заранее (armed в карточке). Числа FORCE и LIMIT —
 // грубая модель, а не медицина. Падения, огонь, яд, болезни и казни сюда не входят: независимо рассудить их нечем.
 import {addDelta, attachment, isAlive, isNpc, relation} from '../social/state.js';
-import {clamp, normalizeText, round, seededRandom} from '../util.js';
+import {clamp, round, seededRandom} from '../util.js';
 import {gameTime} from './calendar.js';
 import {absMs} from './rules.js';
+import {meansIn} from './evidence.js';
 import {willingness} from './kindness.js';
 import {whereabouts} from './whereabouts.js';
 
@@ -22,7 +23,6 @@ export const LIMIT = Object.freeze({WAKE: 50, OUT: 60, CRITICAL: 80, DEAD: 100})
 /** За час: заживает сам или при помощи; ухудшается, если критическое состояние оставлено без помощи. */
 export const HOURLY = Object.freeze({HEAL: 1, WORSE: 1.5});
 const VIOLENT = new Set(['shove', 'strike']), AID = new Set(['help', 'care', 'rescue']);
-const NAMES_WEAPON = {blade: /нож|лезв|клин|кинжал|топор|саб|меч/, firearm: /стрел|выстрел|пистолет|ружь|револьвер|винтов|обрез/};
 
 export const FATE = Object.freeze({unconscious: 'лежит без сознания', dead: 'погиб(ла)'});
 export const fateClaim = (id, status, slot) => ({subject: id, predicate: 'status', value: FATE[status], ...(slot ? {slot} : {}), concerns: [id]});
@@ -44,10 +44,10 @@ export function grounds(state, x, y) {
   if ((state.perils ?? []).some(p => p.attacker === y && p.target === x && absMs(state) - p.at_ms <= 7 * 24 * HOUR) && relation(state, x, y).resentment >= 50) return 'struck_before';
   return null;
 }
-/** Чем бьют: оружие считается, только если оно записано за человеком заранее; игрок пускает его в ход своими словами, NPC — по своей несдержанности. */
-function forceOf(c, kind, quote) {
+/** Чем бьют: оружие считается, только если оно записано за человеком заранее и пущено в ход: игроком — его словами (evidence.js), NPC — по его несдержанности. */
+function forceOf(C, c, kind, act) {
   if (kind !== 'strike' || !c.armed) return kind;
-  return (isNpc(c) ? c.personality.restraint.physical < 0.4 : NAMES_WEAPON[c.armed].test(normalizeText(quote ?? ''))) ? c.armed : kind;
+  return (isNpc(c) ? c.personality.restraint.physical < 0.4 : (act?.means ?? meansIn(act?.quote ?? '', c, C)) === c.armed) ? c.armed : kind;
 }
 /** Один ли раз и навсегда NPC решает помочь лежащему: характер и отношение. Повторный вопрос ответа не меняет. */
 export const comesToAid = (state, seed, x, id, peril) => seededRandom(`${seed}:aid:${peril}:${x}`)() < willingness(state, x, id, 'rescue');
@@ -56,8 +56,8 @@ export const comesToAid = (state, seed, x, id, peril) => seededRandom(`${seed}:a
 export function turnPerils({state, seed, turnId, actorId, acts, reactions, observers}) {
   const C = state.characters, now = absMs(state), records = [], bodies = {}, statuses = {}, unfounded = [], place_id = state.scene.place_id ?? null;
   const base = (state.perils ?? []).length, out = id => !!statuses[id] || !isAlive(C[id]);
-  const hit = (attacker, target, kind, basis, quote) => {
-    const n = base + records.length, id = `x${n + 1}`, force = forceOf(C[attacker], kind, quote), [lo, hi] = FORCE[force];
+  const hit = (attacker, target, kind, basis, act) => {
+    const n = base + records.length, id = `x${n + 1}`, force = forceOf(C, C[attacker], kind, act), [lo, hi] = FORCE[force];
     const was = bodies[target] ?? bodyOf(state, target, now), dealt = round(lo + (hi - lo) * seededRandom(`${seed}:peril:${n}:${attacker}>${target}`)(), 2);
     const harm = round(clamp(was.harm + dealt, 0, LIMIT.DEAD)), result = resultOf(harm);
     bodies[target] = {harm, at_ms: now, place_id, peril: id, slot: gameTime(state).slot, aided: false};
@@ -67,7 +67,7 @@ export function turnPerils({state, seed, turnId, actorId, acts, reactions, obser
   for (const a of acts.filter(q => VIOLENT.has(q.kind))) {
     const basis = isNpc(C[actorId]) ? grounds(state, actorId, a.target) : 'own_words';
     if (!basis) { unfounded.push({attacker: actorId, target: a.target}); continue; }
-    if (statuses[a.target] !== 'dead') hit(actorId, a.target, a.kind, basis, a.quote);
+    if (statuses[a.target] !== 'dead') hit(actorId, a.target, a.kind, basis, a);
   }
   // Отпор: решение самого NPC, принятое до исхода. Упавший ответить не успевает.
   for (const r of reactions.filter(q => q.reaction === 'physical_resistance' && q.subject === actorId && !out(q.npc))) {
@@ -150,11 +150,13 @@ export function applyPerils(state, p) {
     if (status === 'dead') for (const i of state.intentions) if (i.npc === id && i.status === 'active') Object.assign(i, {status: 'abandoned', outcome: 'персонаж погиб'});
   }
 }
+/** Готовая строка исхода: её достаточно, чтобы показать случившееся. */
+export const fateLine = (name, status) => `${name} ${status === 'dead' ? 'погибает' : 'теряет сознание'}.`;
 /** Что рассказчик обязан изобразить: готовый исход словами, без чисел. */
 export function outcomeView(perils, names) {
   if (!perils) return null;
   const list = Object.values(Object.fromEntries(perils.records.map(r => [r.target, r]))).map(r => ({who: names(r.target), result: r.result,
-    must: {hurt: 'ему (ей) больно, но сознание не потеряно: ни обморока, ни смерти', unconscious: 'теряет сознание в этом ходе; сам(а) больше не говорит и не действует', dead: 'погибает в этом ходе; это окончательно'}[r.result]}));
+    must: {hurt: 'ему (ей) больно, но сознание не потеряно: ни обморока, ни смерти', unconscious: 'теряет сознание в этом ходе; сам(а) больше не говорит и не действует', dead: 'погибает в этом ходе; это окончательно'}[r.result], ...(r.result === 'hurt' ? {} : {line: fateLine(names(r.target), r.result)})}));
   return {...(list.length ? {list, note: 'Исход установил сервер: описывайте его, не смягчая и не усиливая. Спасение, которого нет в ответе, не дописывайте.'} : {}),
     ...(perils.unfounded ? {unfounded: perils.unfounded.map(u => `${names(u.attacker)} → ${names(u.target)}: у нападения нет записанного повода, телесного исхода у него нет — ран, обморока и смерти не пишите`)} : {})};
 }

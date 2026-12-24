@@ -26,12 +26,22 @@ export function wouldTell(state, npcId, player, e) {
   if (partner && ![e.from, e.to].includes(partner)) return false; // о чужом интересе при живом партнёре не рассказывают
   return trust >= TRUSTED.INTIMATE && (npc.personality.cognition?.discretion ?? 0.5) < TRUSTED.DISCREET;
 }
+const PERIOD_H = 8;
+/** Кто знает именно об этой встрече: видел её сам — или слышал от того, кто видел. Рассказ о той же паре в другой раз — не о ней. */
+function knewOf(state, e) {
+  const same = m => m.claim.predicate === 'flirted' && !m.claim.negated && m.claim.subject === e.from && m.claim.value === e.to && ![e.from, e.to].includes(m.npc);
+  const M = (state.cognition?.memories ?? []).filter(same), h = m => m.at?.social_hours;
+  const then = m => (e.tick !== undefined && m.at?.tick !== undefined ? m.at.tick === e.tick : e.period !== undefined && h(m) !== undefined && h(m) >= e.period * PERIOD_H && h(m) <= (e.period + 1) * PERIOD_H);
+  const eyes = new Set(M.filter(m => m.kind === 'observation' && then(m)).map(m => m.npc));
+  const told = M.filter(m => m.kind === 'statement' && (eyes.has(m.source) || (state.cognition.provenance?.memories?.[m.id]?.chain ?? []).some(x => eyes.has(x))) && !M.some(o => o.npc === m.source && o.kind === 'observation' && !then(o)));
+  return [...eyes, ...told.map(m => m.npc)];
+}
 export function accessOf(state, e) {
   const player = Object.values(state.characters).find(c => c.kind === 'player')?.id;
   if (e.seen_by_player || ['told_player', 'player_overheard', 'npc_approached'].includes(e.kind) || (e.to === player && ['npc_flirt', 'npc_closeness', 'npc_offered_aid'].includes(e.kind))) return {access: 'observed'};
   if (e.kind === 'npc_told') return {access: 'learnable', from: [e.from, e.to].filter(x => isAlive(state.characters[x]))};
   const own = [e.from, e.to].filter(x => x && wouldTell(state, x, player, e));
-  const seen = e.kind === 'npc_flirt' || e.kind === 'npc_date' ? (state.cognition?.memories ?? []).filter(m => m.claim.predicate === 'flirted' && !m.claim.negated && m.claim.subject === e.from && m.claim.value === e.to && ![e.from, e.to].includes(m.npc)).map(m => m.npc) : [];
+  const seen = e.kind === 'npc_flirt' || e.kind === 'npc_date' ? knewOf(state, e) : [];
   const from = [...new Set([...own, ...seen])].filter(x => isAlive(state.characters[x])).sort();
   return from.length ? {access: 'learnable', from} : {access: 'hidden'};
 }

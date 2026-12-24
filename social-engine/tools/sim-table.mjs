@@ -44,7 +44,7 @@ const cell = v => { const a = v.filter(x => x !== undefined && x !== null).sort(
 /** Из журнала: то, чего нет в срезах (до дня day включительно). */
 function fromLog(log, day) {
   const L = (log ?? []).filter(e => (e.period ?? Math.floor(e.at_ms / 28_800_000)) < day * 3), q = L.filter(e => e.kind === 'npc_quarrel');
-  return {feud: q.filter(e => !e.over).length, ground: q.filter(e => e.over).length, pairs: new Set(q.map(e => [e.from, e.to].sort().join())).size, made_up: L.filter(e => e.kind === 'npc_apologized' && e.accepted).length};
+  return {feud: q.filter(e => !e.over || e.over === 'hostility').length, ground: q.filter(e => e.over && e.over !== 'hostility').length, pairs: new Set(q.map(e => [e.from, e.to].sort().join())).size, made_up: L.filter(e => e.kind === 'npc_apologized' && e.accepted).length};
 }
 export function load(dir, only) {
   const g = {};

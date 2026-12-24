@@ -288,7 +288,7 @@ test('36-23 подтверждение исхода: находящийся бе
   ctx.owner('set_character_status', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), character_id: 'nina', status: 'unconscious', reason: 'авария'});
   play(ctx, u, [act('rescue', 'nina', 'вытаскиваю её из машины', {outcome: 'attempted'})]);
   const d = state(ctx, u).deeds[0], t = play(ctx, u, [act('small_talk', 'vera', 'перевожу дух')], {lines: ['*Нина лежит на траве, далеко от огня.*']});
-  ctx.narrator('record_outcome', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), deed_id: d.id, outcome: 'succeeded', turn_id: t.turn_id, quote: 'далеко от огня'});
+  ctx.narrator('record_outcome', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), deed_id: d.id, outcome: 'succeeded', turn_id: t.turn_id, quote: 'далеко от огня', link: 'её вытащили из машины, и огня рядом уже нет'});
   const st = state(ctx, u);
   assert.equal(st.deeds[0].outcome, 'succeeded');
   assert.ok(!st.cognition.memories.some(m => m.npc === 'nina' && m.claim.deed_id === d.id) && !st.deeds[0].appraisals.nina, 'узнала без сознания');

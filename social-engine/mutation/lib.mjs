@@ -84,8 +84,10 @@ export function failuresOf(tap, file) {
 }
 /** Содержательное обнаружение — проверка поведения не сошлась или движок отказал своим кодом; поломка самого кода им не считается. */
 export function classify(p, {failures, timedOut = false, complete}) {
-  const real = failures.filter(f => ['assertion', 'domain'].includes(f.kind)), hit = real.find(f => isTarget(p, f)) ?? real[0];
-  if (hit) return {status: isTarget(p, hit) ? 'KILLED_BY_TARGET_ASSERTION' : 'KILLED_BY_OTHER_ASSERTION', failed: hit.test, failed_file: hit.file, reason: hit.error};
+  const real = failures.filter(f => ['assertion', 'domain'].includes(f.kind)), mine = real.filter(f => isTarget(p, f)), hit = mine.find(f => f.kind === 'assertion') ?? mine[0] ?? real[0];
+  // proof — чем именно пойман: названной заранее проверкой (named), любой проверкой подходящего файла (file) или посторонней (other);
+  // by — несошедшимся утверждением (assertion) или отказом движка (domain). «Файл подошёл» — слабее, чем «упала названная проверка».
+  if (hit) return {status: isTarget(p, hit) ? 'KILLED_BY_TARGET_ASSERTION' : 'KILLED_BY_OTHER_ASSERTION', proof: !isTarget(p, hit) ? 'other' : targetOf(p).test ? 'named' : 'file', by: hit.kind, failed: hit.test, failed_file: hit.file, reason: hit.error};
   const bad = failures[0];
   if (bad) return {status: bad.kind === 'infrastructure' ? 'INFRASTRUCTURE_ERROR' : 'INVALID_RUNTIME', failed: bad.test, failed_file: bad.file, reason: bad.error};
   if (timedOut) return {status: 'TIMEOUT', reason: 'прогон не уложился в срок: обнаружением не считается'};

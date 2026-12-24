@@ -162,7 +162,9 @@ test('36-S12 открытое столкновение — из-за чего-т
   const clash = s => tick({state: s, hours: 8, seed: 'x'}).social_events.filter(e => e.kind === 'npc_conflict' && e.from === 'timur').length;
   st.clock = {...st.clock, social_ms: 16 * H, social_hours: 16}; assert.equal(clash(st), 1);
   st.social_log.push({id: 'a', kind: 'npc_conflict', from: 'timur', to: 'kirill', tick: st.clock.tick_seq - 1, at_ms: 12 * H}); assert.equal(clash(st), 0);
-  st.social_log.push({id: 'b', kind: 'npc_quarrel', from: 'kirill', to: 'timur', period: 1}); assert.equal(clash(st), 1);
+  // Ссора от старой вражды нового повода не даёт (в прежних сохранениях такая запись — без over): иначе вражда кормила бы сама себя.
+  st.social_log.push({id: 'b', kind: 'npc_quarrel', from: 'kirill', to: 'timur', period: 1}, {id: 'c', kind: 'npc_quarrel', from: 'kirill', to: 'timur', period: 1, over: 'hostility', cause: 'feud:kirill|timur'}); assert.equal(clash(st), 0);
+  st.social_log.push({id: 'd', kind: 'npc_quarrel', from: 'kirill', to: 'timur', period: 1, over: 'sour_talk', cause: 'talk:1'}); assert.equal(clash(st), 1);
 });
 
 // ---------- Романтика в текущей сцене ----------

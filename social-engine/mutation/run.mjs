@@ -100,7 +100,7 @@ await Promise.all(Array.from({length: jobs}, async () => {
   }
 }));
 const n = Object.fromEntries(CLASSES.map(c => [c, rows.filter(r => r.status === c).length]).filter(([, x]) => x)), killed = rows.filter(r => KILLED.has(r.status)).length;
-const summary = {total: rows.length, unique: new Set(rows.map(r => r.hash).filter(Boolean)).size, killed, ...n, seconds: Math.round((Date.now() - t0) / 1000), jobs, files: FILES.length};
+const summary = {total: rows.length, unique: new Set(rows.map(r => r.hash).filter(Boolean)).size, killed, ...n, proof: Object.fromEntries(['named', 'file', 'other'].map(k => [k, rows.filter(r => r.proof === k).length])), by: Object.fromEntries(['assertion', 'domain'].map(k => [k, rows.filter(r => r.by === k).length])), seconds: Math.round((Date.now() - t0) / 1000), jobs, files: FILES.length};
 if (env.MUTATION_REPORT) writeFileSync(resolve(env.MUTATION_REPORT), JSON.stringify({summary, mutants: rows.sort((a, b) => a.id - b.id)}, null, 1) + '\n');
 console.log('\n' + JSON.stringify(summary));
 process.exit(rows.every(r => KILLED.has(r.status) || r.status === 'EQUIVALENT') ? 0 : 1);

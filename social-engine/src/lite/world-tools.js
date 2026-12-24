@@ -5,8 +5,10 @@ import {isAlive, isNpc} from '../social/state.js';
 import {Mind} from '../cognition/mind.js';
 import {fail, normalizeText} from '../util.js';
 import {WINDOW_PATTERN, parseWindow} from './ambience.js';
-import {changeProblem, visibleOf} from './appearance.js';
+import {changeProblem, sameLook, visibleOf} from './appearance.js';
 import {absMs} from './rules.js';
+import {epochMs} from './time.js';
+import {groundedThemes, healedIn, supportsLook, supportsPlan} from './evidence.js';
 import {requireAbout} from './meaning.js';
 import {cannotBeHere, peopleAt} from './whereabouts.js';
 import {accessOf} from './visibility.js';
@@ -42,14 +44,19 @@ export const worldHandlers = {
     return this.mutate(principal, input, (state, emit) => {
       this.needsV36(state, 'record_plan');
       if (!!input.plan === !!input.habit) fail('INVALID_INPUT', 'Укажите одно: plan или habit.');
-      const npc = state.characters[input.npc];
+      const npc = state.characters[input.npc], normal = x => normalizeText(x);
       if (!isNpc(npc)) fail('UNKNOWN_CHARACTER', 'Планы ведутся только у NPC.');
       const t = this.confirmedTurn(state, input, true), source = {turn_id: t.turn_id, quote: input.quote, by: principal.id}, p = input.plan ?? input.habit;
       requireAbout(state, t.final.narration, input.quote, input.npc, 'План');
       if (p.place_id && !state.places?.[p.place_id]) fail('UNKNOWN_PLACE', `Место ${p.place_id} не описано.`);
+      if (input.plan && !!p.place_id === !!p.away) fail('INVALID_INPUT', 'plan: либо place_id, либо away=true.');
+      const P = p.place_id && state.places[p.place_id].profile, why = supportsPlan(state, t.final.narration, input.quote, npc, {place: P ? `${P.title} ${P.kind}` : null, lasts_minutes: input.plan?.lasts_minutes, ends: !!input.habit?.ends});
+      if (why) fail('EVIDENCE_UNRELATED', `План не подтверждён словами «${input.quote.slice(0, 160)}»: ${why}. Неизвестное остаётся неизвестным.`);
       if (input.plan) {
-        if (!!p.place_id === !!p.away) fail('INVALID_INPUT', 'plan: либо place_id, либо away=true.');
-        const from_ms = absMs(state) + (p.in_minutes ?? 0) * 60_000;
+        // Время отсчитывается от самого события, а не от вызова: вчерашний уход сегодня не повторяется.
+        const from_ms = epochMs(state) + (t.ends_ms ?? t.started_ms) + (p.in_minutes ?? 0) * 60_000, q = normal(input.quote);
+        if ((state.plans ?? []).some(x => x.npc === input.npc && x.source?.turn_id === t.turn_id && (normal(x.source.quote).includes(q) || q.includes(normal(x.source.quote))))) fail('ALREADY_RECORDED', 'Этот уход уже записан: одно событие записывается один раз.');
+        if (from_ms + p.lasts_minutes * 60_000 <= absMs(state)) fail('EVENT_PAST', 'Это уже закончилось: срок отсчитывается от хода, где об этом сказано.');
         emit('plan_recorded', {plan: {npc: input.npc, place_id: p.place_id ?? null, from_ms, until_ms: from_ms + p.lasts_minutes * 60_000, ...(p.activity ? {activity: p.activity} : {}), source}});
         return {npc: input.npc, recorded: 'plan'};
       }
@@ -68,15 +75,24 @@ export const worldHandlers = {
       const t = this.confirmedTurn(state, input, isNpc(c)), problem = changeProblem(c, input.change);
       if (problem) fail('INVALID_INPUT', `Внешность: ${problem}.`);
       requireAbout(state, isNpc(c) ? t.final.narration : `${t.player_text}\n${t.final.narration}`, input.quote, c.id, 'Внешность');
+      const text = isNpc(c) ? t.final.narration : `${t.player_text}\n${t.final.narration}`, ch = input.change, prior = visibleOf(c).find(f => f.id === (ch.feature_id ?? ch.feature?.id)), gone = ['remove', 'hide'].includes(ch.kind);
+      const change = ch.feature ? {...ch, feature: {...ch.feature, ...(ch.feature.themes ? {themes: groundedThemes(ch.feature.themes, ch.feature.label, input.quote)} : {})}} : ch;
+      const dropped = (ch.feature?.themes ?? []).filter(x => !change.feature.themes.includes(x));
+      // Та же вещь, описанная снова, — не новая: ни версии, ни нового взгляда на неё.
+      if (ch.kind === 'update' && sameLook(prior, change.feature)) return {character_id: c.id, unchanged: true, visible: visibleOf(c).map(f => f.label)};
+      const why = supportsLook(state, text, input.quote, c, {label: gone ? prior.label : ch.feature.label, gone});
+      if (why) fail('EVIDENCE_UNRELATED', `Внешность не подтверждена словами «${input.quote.slice(0, 160)}»: ${why}.`);
       const healed = ['remove', 'update'].includes(input.change.kind) ? visibleOf(c).find(f => f.id === (input.change.feature_id ?? input.change.feature?.id) && f.kind === 'injury' && input.change.feature?.kind !== 'injury') : null;
-      emit('appearance_changed', {character_id: c.id, change: input.change, source: {turn_id: t.turn_id, quote: input.quote, by: principal.id}});
-      if (healed) { // кто рядом и знал о ране, видит, что её больше нет
+      emit('appearance_changed', {character_id: c.id, change, source: {turn_id: t.turn_id, quote: input.quote, by: principal.id}});
+      // Выздоровление видит тот, кто был при этом вместе с самим человеком; снятая повязка о здоровье ещё не говорит.
+      if (healed && healedIn(text, input.quote)) {
+        const there = new Set([t.actor, ...(t.present ?? [])]), saw = there.has(c.id) ? (t.present ?? []).filter(x => !(t.senseless ?? []).includes(x)) : [];
         const mind = new Mind(state), claim = {subject: c.id, predicate: 'unwell', value: healed.label.slice(0, 120)};
-        for (const p of state.scene.present) if (p.id !== c.id && isNpc(state.characters[p.id]) && isAlive(state.characters[p.id]) && mind.memoriesOf(p.id).some(m => m.claim.predicate === 'unwell' && m.claim.subject === c.id))
-          mind.remember(p.id, {kind: 'observation', claim: {...claim, negated: true}, source: 'self', reliability: 0.9, circumstances: 'видно, что прошло'});
+        for (const id of saw) if (id !== c.id && isNpc(state.characters[id]) && isAlive(state.characters[id]) && mind.memoriesOf(id).some(m => m.claim.predicate === 'unwell' && m.claim.subject === c.id))
+          mind.remember(id, {kind: 'observation', claim: {...claim, negated: true}, source: 'self', reliability: 0.9, circumstances: 'видно, что прошло'});
         emit('cognition_updated', {consequences: mind.consequences()});
       }
-      return {character_id: c.id, visible: visibleOf(c).map(f => f.label)};
+      return {character_id: c.id, visible: visibleOf(c).map(f => f.label), ...(dropped.length ? {themes_without_grounds: dropped} : {})};
     });
   },
   t_get_social_log(principal, input) {

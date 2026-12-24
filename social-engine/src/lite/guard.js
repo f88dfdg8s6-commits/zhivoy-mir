@@ -9,6 +9,7 @@
 import {activeDecisions} from '../social/state.js';
 import {normalizeText} from '../util.js';
 import {mentions, stance, stems} from './meaning.js';
+import {fateLine} from './peril.js';
 import {partnerOf} from './hearts.js';
 
 const SPEAKER = /^\*\*([^*\n]{1,80}):\*\*\s*$/u, DIALOGUE = /^—\s?\S/u;
@@ -141,7 +142,12 @@ export function guardNarration({narration, state, turn}) {
     dead: /(?:^|[^а-я])(?:умирает|умираешь|умер|умерла|погибает|погибаешь|погиб|погибла|мертва?|скончал(?:ся|ась)|испускает дух|убита?(?! горем))(?=$|[^а-я])/,
     unconscious: /теря(?:ет|ешь|л|ла) сознание|(?:^|[^а-я])без сознания|лишается чувств|падает без чувств/};
   const BACK = /(?:^|[^а-я])(?:оживает|ожила?|воскресает|воскресла?|приходит в себя|пришла? в себя|очнул(?:ся|ась)|приходишь в себя|встает на ноги|цел и невредим|цела и невредима|открывает глаза)(?=$|[^а-я])/;
-  const TOLD = {dead: /уми|умер|погиб|мертв|смерт|не дыш|бездыхан|скончал|уби[тл]|жизн/, unconscious: /сознани|чувств|обмяк|отключ|не шевел|темне|в себя|забыть/};
+  // Исход показан, только если сказан о том, с кем случился. Слова «жизнь» или «темнеет» где-то в тексте ничего не показывают.
+  const TOLD = {dead: new RegExp(`${HAPPENED.dead.source}|(?:^|[^а-я])(?:больше )?не дышит|перестает дышать|падает замертво|испускает последний вздох`), unconscious: new RegExp(`${HAPPENED.unconscious.source}|(?:^|[^а-я])(?:отключается|проваливается в темноту|проваливаешься в темноту|падает в обморок|падаешь в обморок|обмякает без чувств)`)};
+  const UNSURE = /(?:^|[^а-я])(?:словно|будто|если|как бы|кажется|может|мог|могла|чуть не|едва не|почти|не (?:умирает|умираешь|погибает|погибаешь|теряет|теряешь|мертв|умер|погиб))(?=$|[^а-я]|[а-я])/;
+  // Для лежащего: действовать может только тот, кто в сознании.
+  const ACTS = /(?:^|[^а-я])(?:встает|поднимается|улыбается|смеется|уходит|убегает|кивает|отвечает|говорит|шепчет|обнимает|идет|бежит|встаешь|поднимаешься|улыбаешься|смеешься|уходишь|убегаешь|киваешь|отвечаешь|идешь|бежишь)(?=$|[^а-я])/;
+  const UNREAL_LINE = /(?:^|[^а-я])(?:словно|будто|если|бы|кажется|вспомина[а-я]*|раньше|когда-то)(?=$|[^а-я])/;
   // О ком сказано: имя в именительном падеже рядом с глаголом. «Отец Веры умер», «Вера говорит, что брат погиб» — не о Вере.
   const OTHER = /^(?:что|как|когда|пока|если|и?з-за|отец|мать|мам|пап|муж|жен|брат|сестр|дед|баб|сын|доч|друг|подруг|сосед|собак|кот|который)/;
   const about = (t, x, R) => {
@@ -150,6 +156,8 @@ export function guardNarration({narration, state, turn}) {
     const before = words(t.slice(0, m.index + (/^[а-я]/.test(m[0]) ? 0 : 1))), after = words(t.slice(m.index + m[0].length)), k = before.findLastIndex(w => own.has(w));
     return k >= 0 && before.length - k <= 6 && !before.slice(k + 1).some(w => OTHER.test(w)) && !(k > 0 && OTHER.test(before[k - 1])) || own.has(after[0]);
   };
+  const prose = all.filter(x => x.kind === 'prose').flatMap(l => clauses(l.text)), shownAt = {};
+  for (const [id, status] of Object.entries(now)) if (TOLD[status]) shownAt[id] = prose.findIndex(t => !UNSURE.test(t) && !stance(t).has('hypothetical') && about(t, C[id], TOLD[status]));
   for (const l of all.filter(x => x.kind === 'prose')) for (const t of clauses(l.text)) {
     if (MAYBE.test(t) || stance(t).has('hypothetical')) continue;
     for (const x of Object.values(C)) {
@@ -159,8 +167,11 @@ export function guardNarration({narration, state, turn}) {
       if (is !== 'alive' && about(t, x, BACK)) bad('outcome_undone', t, `${x.name}: установленный исход не отменяется повествованием — ${is === 'dead' ? 'смерть окончательна' : 'в себя приходят, когда это записал сервер'}.`);
     }
   }
-  for (const [id, status] of Object.entries(now)) if (TOLD[status] && !all.some(l => l.kind === 'prose' && TOLD[status].test(normalizeText(l.text))))
-    bad('outcome_hidden', narration.slice(0, 80), `${C[id].name}: ${status === 'dead' ? 'погибает' : 'теряет сознание'} — это установил сервер, а в тексте этого нет.`);
+  for (const [id, status] of Object.entries(now)) if (shownAt[id] === -1)
+    bad('outcome_hidden', narration.slice(0, 80), `${C[id].name}: ${status === 'dead' ? 'погибает' : 'теряет сознание'} — это установил сервер, а в тексте о персонаже этого не сказано. Добавьте строку: «${fateLine(C[id].name, status)}».`);
+  for (const x of Object.values(C)) if (['dead', 'unconscious'].includes(now[x.id] ?? x.status) && (state.scene.present.some(p => p.id === x.id))) prose.forEach((t, i) => {
+    if (i > (now[x.id] ? shownAt[x.id] ?? Infinity : -1) && !(now[x.id] && shownAt[x.id] === -1) && !UNREAL_LINE.test(t) && about(t, x, ACTS)) bad('outcome_undone', t, `${x.name}: ${(now[x.id] ?? x.status) === 'dead' ? 'погиб(ла)' : 'без сознания'} и так действовать не может.`);
+  });
   for (const l of all.filter(x => x.kind === 'speech' && x.who)) for (const x of Object.values(C)) if (['dead', 'unconscious'].includes(x.status) && mentions(l.who, x.name)) bad('fallen_speaks', l.text, `${x.name} не может говорить: ${x.status === 'dead' ? 'погиб(ла)' : 'без сознания'}.`);
   if (actor?.kind === 'player' && /(?:^|[^а-я])(?:бью|ударяю|стреляю|режу|пинаю|толкаю|луплю)(?=$|[^а-я])/.test(source) && !(turn.acts ?? []).some(a => ['strike', 'shove'].includes(a.kind)))
     note('violence_unmarked', turn.player_text, 'Игрок пишет о насилии, а акта strike или shove в разборе нет: телесного исхода у этого хода не будет.');

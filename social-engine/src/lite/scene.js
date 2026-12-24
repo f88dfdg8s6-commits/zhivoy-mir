@@ -23,6 +23,7 @@
 // при сохранении. Сверх лимита на ход — откладываются движком с причиной (основание остаётся, не теряется).
 // При ожидании (advance_time) обращённое к игроку не исполняется (игрок не отвечает), а уходы, возвращения и
 // разговоры NPC между собой происходят и попадают в обязательную сводку следующего хода.
+import {hostility} from './friction.js';
 import {Mind} from '../cognition/mind.js';
 import {propKey, render} from '../cognition/props.js';
 import {audible} from '../social/appraise.js';
@@ -198,7 +199,7 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
     const low = Math.min(mood[x], mood[y]), quarrel = !again && low < (v36 ? BAD_AT : -0.25) && [[x, y], [y, x]].some(([a, b]) => relation(state, a, b).irritation > 50) && [[x, y], [y, x]].some(([a, b]) => relation(state, a, b).sympathy < 40);
     if (!again && !knows(state, C[x], C[y])) out.social_events.push({kind: 'npc_met', from: x, to: y, at_ms: t, where: 'scene', seen_by_player: true});
     if (!again && low > WARM_AT) { const s = sceneTalk({state, seed, x, y, at_ms: t}); out.relation_deltas.push(...s.deltas); hearts.push(s.closeness); }
-    out.social_events.push({kind: 'npc_chat', from: x, to: y, at_ms: t, where: 'scene', seen_by_player: true}, ...(quarrel ? [{kind: 'npc_quarrel', from: x, to: y, at_ms: t, where: 'scene', seen_by_player: true}] : []));
+    out.social_events.push({kind: 'npc_chat', from: x, to: y, at_ms: t, where: 'scene', seen_by_player: true}, ...(quarrel ? [{kind: 'npc_quarrel', from: x, to: y, at_ms: t, where: 'scene', seen_by_player: true, ...(v36 ? hostility([{id: x, r: relation(state, x, y), mood: mood[x]}, {id: y, r: relation(state, y, x), mood: mood[y]}], BAD_AT) : {})}] : []));
     rec.label = quarrel ? `ссорится (${nameOf(y)})` : `разговаривает (${nameOf(y)})${low > GOOD_AT ? ', оба увлечены' : low < (v36 ? BAD_AT : -0.25) ? ', разговор не клеится' : ''}`;
     cool[y] = t + coolMs(C[y]);
   }

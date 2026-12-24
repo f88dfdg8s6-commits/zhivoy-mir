@@ -43,7 +43,7 @@ test('выскажется ли — дело характера и отноше�
 test('жизнь: начав нейтрально, люди могут поссориться — из-за записанного повода, с последствиями; кто дорог, с тем мирятся сами', async () => {
   const all = [];
   for (const [profile, seed] of [['strangers', 0], ['strangers', 1], ['strangers', 2], ['ordinary', 0]]) all.push(await run({profile, seed, days: 120, story: true}));
-  const q = all.flatMap(r => r.log.filter(e => e.kind === 'npc_quarrel' && e.over).map(e => ({...e, r})));
+  const q = all.flatMap(r => r.log.filter(e => e.kind === 'npc_quarrel' && e.over !== 'hostility').map(e => ({...e, r})));
   assert.ok(q.some(e => e.r.profile === 'strangers'), 'за 120 суток в трёх мирах никто из начавших незнакомцами не поссорился — тупик');
   assert.ok(q.length < 60, `ссоры без повода: ${q.length}`);
   for (const e of q) { assert.ok(FRICTION.WEIGHT[e.over], 'повод записан'); assert.equal(e.r.log.filter(w => w.kind === 'npc_quarrel' && w.cause === e.cause).length, 1, 'один повод — дважды'); }

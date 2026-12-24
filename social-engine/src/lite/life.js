@@ -31,7 +31,7 @@ import {WARN, hear, shareCandidates, shareChance, toldKey, toldSet, warnCandidat
 import {propKey} from '../cognition/props.js';
 import {knowsFate} from './peril.js';
 import {trace} from './trace.js';
-import {aftermath, apart, grievance, regrets, speaksUp} from './friction.js';
+import {aftermath, apart, grievance, hostility, regrets, speaksUp} from './friction.js';
 
 export const PERIOD_HOURS = 8;
 export const PERIOD_MS = PERIOD_HOURS * 3_600_000;
@@ -330,7 +330,7 @@ export function lifePeriod({state, seed, period, weight = 1}) {
       ? ((ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) && Math.min(moods[a.id], moods[b.id]) < (v36 ? BAD_AT : -0.25) ? 'npc_quarrel'
         : ab0.sympathy + ba0.sympathy <= 120 && ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null)
       : (ab.irritation > 50 || ba.irritation > 50) && (ab.sympathy < 40 || ba.sympathy < 40) ? 'npc_quarrel' : ab.sympathy + ba.sympathy > 120 ? 'npc_bonding' : null;
-    if (kind && !allEvents().some(e => e.kind === kind && e.from === a.id && e.to === b.id && Math.floor(e.period / DAY_PERIODS) === day)) push({kind, from: a.id, to: b.id, ...where});
+    if (kind && !allEvents().some(e => e.kind === kind && e.from === a.id && e.to === b.id && Math.floor(e.period / DAY_PERIODS) === day)) push({kind, from: a.id, to: b.id, ...where, ...(v36 && kind === 'npc_quarrel' ? hostility([{id: a.id, r: ab, mood: moods[a.id]}, {id: b.id, r: ba, mood: moods[b.id]}], BAD_AT) : {})});
     // v3.6: ссора из-за повода (friction.js): кто задет, тот и высказывает — или молчит. Своя случайность: прочую жизнь не сдвигает.
     if (v36 && kind !== 'npc_quarrel') {
       const roll = seededRandom(`${seed}:tiff:${period}:${beat}:${pairKey(a.id, b.id)}`), sides = roll() < 0.5 ? [[a, b], [b, a]] : [[b, a], [a, b]];

@@ -253,16 +253,17 @@ test('36-E12 переход прерван: удержали — персона�
 test('36-E13 планы: разовое изменение и новая привычка — только из повествования; после срока всё по-прежнему', () => {
   const ctx = liteSetup(), u = town(ctx, 'plan', {start: '2026-12-02T18:00'}); go(ctx, u, 'flat_nina', [], {publicness: 'private'});
   const says = 'Нина говорит, что завтра весь день пробудет у сестры за городом';
-  const {turn_id} = play(ctx, u, [], {text: 'Слушаю Нину. Нина теперь работает в порту.', seconds: 5, lines: [`*${says}.*`]});
-  const rec = extra => ctx.narrator('record_plan', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), npc: 'nina', turn_id, quote: says, ...extra});
+  const {turn_id} = play(ctx, u, [], {text: 'Слушаю Нину. Нина теперь работает в порту.', seconds: 5, lines: [`*${says}. По субботам Нина теперь работает на рынке.*`]});
+  const work = 'По субботам Нина теперь работает на рынке', rec = extra => ctx.narrator('record_plan', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), npc: 'nina', turn_id, quote: says, ...extra});
   fails('QUOTE_NOT_IN_SOURCE', () => rec({quote: 'Нина теперь работает в порту', habit: {place_id: 'port', role: 'works', when: ['08:00-15:00']}}));
   fails('INVALID_INPUT', () => rec({plan: {lasts_minutes: 60}})); fails('INVALID_INPUT', () => rec({})); fails('UNKNOWN_PLACE', () => rec({plan: {place_id: 'moon', lasts_minutes: 5}}));
   rec({plan: {away: true, in_minutes: 13 * 60, lasts_minutes: 600}});
   const W = whereabouts(state(ctx, u), 0, 3 * D);
   assert.ok(W.at('nina', D + 10 * H).away); assert.ok(W.at('nina', D + 16.75 * H).away && !W.at('nina', D + 17.25 * H).away, 'план кончается в свой час, а не с концом привычного дела'); assert.equal(W.at('nina', 2 * D + 10 * H).place_id, 'school'); assert.equal(W.together('nina', 'vera', D + 9 * H, D + 15 * H).share, 0);
-  rec({habit: {place_id: 'market', role: 'works', when: ['08:00-15:00'], days: [6]}});
+  fails('EVIDENCE_UNRELATED', () => rec({habit: {place_id: 'market', role: 'works', when: ['08:00-15:00'], days: [6]}}));
+  rec({quote: work, habit: {place_id: 'market', role: 'works', when: ['08:00-15:00'], days: [6]}});
   assert.equal(whereabouts(state(ctx, u), 3 * D, 4 * D).at('nina', 3 * D + 9 * H).place_id, 'market');
-  assert.equal(state(ctx, u).places.market.history.at(-1).cause.quote, says);
+  assert.equal(state(ctx, u).places.market.history.at(-1).cause.quote, work);
 });
 
 test('36-E14 неизвестное местонахождение — это «неизвестно»: без расписания NPC живут, как жили, и сцену ничто не запрещает', () => {

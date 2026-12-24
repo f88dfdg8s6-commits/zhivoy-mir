@@ -9,6 +9,7 @@ import {clamp, round} from '../util.js';
 
 const DAY = 24 * 3_600_000, PERIOD_MS = 8 * 3_600_000;
 export const FRICTION = Object.freeze({
+  /** Почему поссорились: любая ссора v3.6 — с причиной. */ REASONS: ['let_down', 'stood_up', 'bad_word', 'sour_talk', 'always_no', 'bad_day', 'hostility'],
   /** Повод свежий три дня: потом остыл(а). */ FRESH_MS: 3 * DAY,
   /** Насколько повод задевает. */ WEIGHT: {let_down: 0.9, stood_up: 0.8, bad_word: 0.6, sour_talk: 0.5, always_no: 0.4, bad_day: 0.2},
   /** Дорог ли тот, о ком дурно сказали. */ DEAR: 60
@@ -24,7 +25,7 @@ const keyOf = e => `${e.kind}:${e.from}:${e.to ?? ''}:${e.period ?? e.at_ms}`;
 export function grievance({state, events: now, x, y, at_ms, sour = false}) {
   const events = [...since(state.social_log, at_ms - 60 * DAY), ...now];
   const used = new Set(); // за всю историю: старая беда не становится новой оттого, что прошло два месяца
-  for (const list of [state.social_log, now]) for (const e of list) if (e.kind === 'npc_quarrel' && e.cause && (e.from === x || e.to === x)) used.add(e.cause);
+  for (const list of [state.social_log, now]) for (const e of list) if (e.kind === 'npc_quarrel' && e.cause && e.over !== 'hostility' && (e.from === x || e.to === x)) used.add(e.cause);
   const fresh = events.filter(e => at_ms - whenOf(e) < FRICTION.FRESH_MS && whenOf(e) <= at_ms), list = [];
   const add = (over, cause) => { if (!used.has(cause)) list.push({over, cause}); };
   // Привычная вражда — одна беда, сколько бы раз эти двое ни ссорились: срываются из-за неё на других не каждую неделю.
@@ -40,6 +41,16 @@ export function grievance({state, events: now, x, y, at_ms, sour = false}) {
   if (asked.length === 2 && asked.every(e => e.kind === 'npc_outing_declined' && e.from === x && e.why === 'own_wish') && fresh.includes(asked[1])) add('always_no', keyOf(asked[1]));
   if (sour) list.push({over: 'sour_talk', cause: `talk:${x}:${y}:${at_ms}`});
   return list.reduce((m, q) => (!m || FRICTION.WEIGHT[q.over] > FRICTION.WEIGHT[m.over] ? q : m), null);
+}
+/**
+ * Ссора застарелой вражды: свежего повода нет, но раздражение уже выше порога, приязни нет, и в этот раз кто-то не в духе. Сама она
+ * отношений не меняет — их меняет неприятный разговор. {over, cause, basis}: cause — одна на всю вражду этих двоих, basis — чьё
+ * раздражение, чья неприязнь и чьё настроение довели (значения порогов — только для закрытого журнала).
+ */
+export function hostility(sides, bad) {
+  const [a, b] = sides, hot = a.r.irritation >= b.r.irritation ? a : b, cold = a.r.sympathy <= b.r.sympathy ? a : b, low = a.mood <= b.mood ? a : b;
+  return {over: 'hostility', cause: `feud:${[a.id, b.id].sort().join('|')}`, basis: {
+    irritation: {npc: hot.id, value: round(hot.r.irritation), over: 50}, sympathy: {npc: cold.id, value: round(cold.r.sympathy), under: 40}, mood: {npc: low.id, value: round(low.mood, 4), under: bad}}};
 }
 /** Выскажет ли x недовольство вслух: вспыльчивость, нетерпимость и напористость; приятному человеку прощают больше. */
 export function speaksUp(npc, r, over) {

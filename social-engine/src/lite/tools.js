@@ -14,7 +14,8 @@ import {placeProblems, placeSchema} from './places.js';
 import {Mind} from '../cognition/mind.js';
 import {extractSpeech} from '../turn/speech.js';
 import {TRYING, confirmDeed, deedClaim, foundClaim} from './deeds.js';
-import {aboutSomeoneElse, requireAbout, agesOf, evidenceFor, mentions, outcomeContradiction, sentencesAround, yearsNamed} from './meaning.js';
+import {supportsResult} from './evidence.js';
+import {aboutSomeoneElse, requireAbout, agesOf, mentions, outcomeContradiction, sentencesAround, yearsNamed} from './meaning.js';
 import {CLOSENESS_ACTS, caredFor, closenessView, confirmCloseness} from './courtship.js';
 import {PENDING, keptDelta, obligationsView, upstream} from './obligations.js';
 import {deliverTo} from './mutual.js';
@@ -343,8 +344,8 @@ export const liteHandlers = {
       if (!normalizeText(t.final.narration).includes(q)) fail('QUOTE_NOT_IN_SOURCE', 'Цитаты нет в повествовании этого хода.');
       // Вторая проверка: цитата говорит именно об этом деле и не противоречит заявленному исходу.
       const relevant = (about, whom, actor) => {
-        if (!sentencesAround(t.final.narration, q).some(x => evidenceFor(x, about, [state.characters[whom]?.name])) && !(input.deed_id && input.link))
-          fail('EVIDENCE_UNRELATED', 'Цитата не относится к этому делу: в ней нет ни того, о чём шла речь, ни имени того, кого это касалось. Возьмите фразу, где виден сам результат, — или объясните связь в link (для поступка).');
+        const no = sentencesAround(t.final.narration, q).map(x => supportsResult(x, about, [whom, actor].map(z => state.characters[z]?.name).filter(Boolean), input.deed_id ? input.link : null));
+        if (no.every(Boolean)) fail('EVIDENCE_UNRELATED', `Цитата не относится к этому делу: ${no[0]}. Возьмите фразу, где виден сам результат, — или свяжите её с делом в link (для поступка).`);
         const other = aboutSomeoneElse(state, q, whom);
         if (other && !mentions(q, state.characters[actor]?.name ?? '')) fail('EVIDENCE_UNRELATED', `Цитата говорит о другом человеке (${other}).`);
         const why = ['succeeded', 'fulfilled', 'discovered', 'partial'].includes(input.outcome) ? outcomeContradiction(t.final.narration, q, input.outcome) : null;

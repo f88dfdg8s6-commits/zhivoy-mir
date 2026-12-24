@@ -13,6 +13,7 @@ import {GOOD_WEIGHT, OUTCOME_K, appraiseGood, deedClaim, deedIntentions, deedNam
 import {injuryClaim, notice} from './appearance.js';
 import {accepts, effort, motiveOf, occasion, willingness} from './kindness.js';
 import {trace} from './trace.js';
+import {epochMs} from './time.js';
 import {KIND_K, PENDING, keptDelta, upstream} from './obligations.js';
 import {whereabouts} from './whereabouts.js';
 import {SHARE, hear, toldKey, toldSet} from './share.js';
@@ -24,7 +25,7 @@ const HELP_HOURS = 2;
 /** Сколько ещё ждут обещанной помощи после срока. */
 const GOAL_GRACE_MS = 48 * H;
 const BLOCKING = new Set(['no_contact', 'no_cooperation', 'relationship_ended']);
-export const MUTUAL = Object.freeze({TRIES: 2, CLOSE: 0.3, FRIEND: 60, VISIT_EVERY_MS: 48 * H, REPAY_DUE_MS: 7 * 24 * H, ERRAND_TTL_MS: 7 * 24 * H});
+export const MUTUAL = Object.freeze({TRIES: 2, CLOSE: 0.3, FRIEND: 60, VISIT_EVERY_MS: 48 * H, NEWS_FRESH_MS: 14 * 24 * H, REPAY_DUE_MS: 7 * 24 * H, ERRAND_TTL_MS: 7 * 24 * H});
 
 export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
   const C = state.characters, tick = state.clock.tick_seq, endMs = (period + 1) * PERIOD_MS;
@@ -161,8 +162,10 @@ export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
   // ---------- Проведать того, кому плохо ----------
   for (const x of Object.values(C).filter(c => npcOk(c.id) && c.personality.cognition).sort((a, b) => a.id.localeCompare(b.id))) {
     const gone = mind.retracted(x.id);
-    const sick = new Map();
-    for (const m of mind.memoriesOf(x.id)) if (m.claim.predicate === 'unwell' && !gone.has(m.id) && m.reliability >= SHARE.MIN_RELIABILITY) sick.set(m.claim.subject, !m.claim.negated);
+    // Тревога держится на вестях: две недели ничего нового о болезни — и навещать «больного» уже незачем. Что человек
+    // поправился, движок при этом не выдумывает: это скажет рассказчик, замеченное заживление или сам человек.
+    const sick = new Map(), epoch = epochMs(state);
+    for (const m of mind.memoriesOf(x.id)) if (m.claim.predicate === 'unwell' && !gone.has(m.id) && m.reliability >= SHARE.MIN_RELIABILITY) sick.set(m.claim.subject, !m.claim.negated && endMs - epoch - (m.at?.social_hours ?? 0) * H < MUTUAL.NEWS_FRESH_MS);
     for (const [id, ill] of [...sick].sort()) {
       if (!ill || id === x.id || !C[id] || C[id].status === 'dead' || blocked(x.id, id)) continue;
       const r = relation(state, x.id, id), T = x.personality.temperament;

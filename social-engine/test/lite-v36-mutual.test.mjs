@@ -115,6 +115,21 @@ test('36-65 забота: близкий проведывает больного
   assert.ok(!state(ctx, u).social_log.some(e => e.kind === 'npc_visited'));
 });
 
+test('36-65а забота держится на вестях: однажды простудившегося не навещают вечно; новая болезнь — новый повод', () => {
+  const ctx = liteSetup(), news = (u, value) => ctx.owner('world_observation', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), npc_ids: ['vera'], proposition: {subject: 'stas', predicate: 'unwell', value}});
+  let first = 0, second = 0;
+  for (let i = 0; i < 6; i++) {
+    const u = world(ctx, `ill-long-${i}`, {keep: KEEP, patch: {vera: set('personality.temperament.warmth', 0.9)}});
+    const visits = () => state(ctx, u).social_log.filter(e => e.kind === 'npc_visited' && e.from === 'vera' && e.to === 'stas');
+    const start = state(ctx, u).clock.social_hours, day = e => (e.period * 8 - 8 - start) / 24;
+    news(u, 'простуда'); wait(ctx, u, 24 * 60);
+    const a = visits(); first += a.length;
+    assert.ok(a.length <= 8 && a.every(e => day(e) <= 18), `через месяц после простуды всё ещё навещает: ${a.map(day)}`);
+    news(u, 'сломана рука'); wait(ctx, u, 24 * 12); second += visits().length - a.length;
+  }
+  assert.ok(first > 0 && second > 0, `${first}, ${second}`);
+});
+
 test('36-66 занятый в сцене игрока весь период не навещает и не исполняет обещанного где-то ещё', () => {
   const ctx = liteSetup();
   for (let i = 0; i < 5; i++) {

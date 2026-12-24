@@ -19,6 +19,8 @@ import {CLOSENESS_ACTS, caredFor, closenessView, confirmCloseness} from './court
 import {PENDING, keptDelta, obligationsView, upstream} from './obligations.js';
 import {deliverTo} from './mutual.js';
 import {elapsedMs, epochMs, nowMs} from './time.js';
+/** Кто мог воспринять ход: был рядом, не скрыт и в сознании именно тогда, а не сейчас. */
+const aware = t => (t.present ?? []).filter(x => !(t.senseless ?? []).includes(x));
 
 const op = {operation_id: id};
 const uni = {universe_id: id};
@@ -349,7 +351,7 @@ export const liteHandlers = {
         if (why) fail('DEED_NOT_CONFIRMED', `Цитата не подтверждает результат: ${why}.`);
       };
       const source = {turn_id: t.turn_id, quote: input.quote, by: principal.id, ...(input.link ? {link: input.link} : {})};
-      const witnesses = (t.present ?? []).filter(x => state.characters[x]?.kind === 'npc');
+      const witnesses = aware(t).filter(x => state.characters[x]?.kind === 'npc');
       if (input.closeness_id) {
         if (!['happened', 'cancelled'].includes(input.outcome)) fail('INVALID_INPUT', 'Для близости: happened или cancelled.');
         const c = (state.closeness ?? []).find(x => x.id === input.closeness_id && [x.from, x.to].some(z => state.characters[z]?.kind === 'player')) ?? fail('NOT_FOUND', 'Записи о таком шаге нет.');
@@ -386,11 +388,11 @@ export const liteHandlers = {
       const o = (state.obligations ?? []).find(x => x.id === input.obligation_id) ?? fail('NOT_FOUND', 'Обязательство не найдено.');
       if (!PENDING.has(o.status)) fail('INVALID_STATE', `Обязательство уже завершено (${o.status}).`);
       if (o.turn_id && t.seq <= state.turns[o.turn_id].seq) fail('INVALID_INPUT', 'Подтверждающий ход должен быть позже обещания.');
-      const at = epochMs(state) + (t.ends_ms ?? t.started_ms), knows = (t.present ?? []).includes(o.to) && state.characters[o.to]?.status === 'alive';
+      const at = epochMs(state) + (t.ends_ms ?? t.started_ms), knows = aware(t).includes(o.to) && state.characters[o.to]?.status === 'alive';
       const positive = ['fulfilled', 'partial'].includes(input.outcome);
       if (o.kind === 'deliver' && positive) {
         // Передача — это встреча с получателем, который услышал: слов о передаче и чужой уверенности мало.
-        const got = (t.present ?? []).includes(o.recipient) && state.characters[o.recipient]?.status === 'alive' && (t.actor === o.from || (t.present ?? []).includes(o.from));
+        const got = aware(t).includes(o.recipient) && state.characters[o.recipient]?.status === 'alive' && (t.actor === o.from || (t.present ?? []).includes(o.from));
         if (!got || input.outcome === 'partial') fail('DELIVERY_REQUIRED', `Обязательство ${o.id} исполняет только передача сообщения получателю (${state.characters[o.recipient]?.name ?? o.recipient}), который рядом и слышит. Обычно это акт deliver_message.`);
       }
       if (positive) relevant([o.what, o.quote].filter(Boolean).join(' '), o.kind === 'deliver' ? o.recipient : o.to, o.from);

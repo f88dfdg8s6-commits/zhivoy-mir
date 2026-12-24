@@ -497,5 +497,8 @@ export const MUTANTS = [
   ['v3.6 X: запись истории правится на месте — пересчёт расходится с миром', 'src/lite/reduce.js', "list[at] = {...h, acts: [...h.acts, p.settled.kind], ...(rest.length ? {attempted: rest} : {})};", "Object.assign(list[at], {acts: [...h.acts, p.settled.kind]}); delete list[at].attempted;", {target: 'HTTP MCP: скрытая помощь'}],
   ['v3.6 X: любое расхождение с журналом выдаётся за старый формат', 'src/lite/integrity.js', 'paths.every(p => LATER.some(r => r.test(p)))', 'true', {target: 'расхождение с журналом'}],
   ['v3.6 X: правка истории оставляет выдуманного очевидца', 'src/lite/integrity.js', "claim: {...claim, subject: '?'}", 'claim', {target: 'испорченная история: правка только на копии'}],
-  ['v3.6 X: правка пишется поверх сохранения', 'tools/repair-save.mjs', 'resolve(out) === resolve(db) || existsSync(out)', 'false', {target: 'испорченная история: правка только на копии'}]
+  ['v3.6 X: правка пишется поверх сохранения', 'tools/repair-save.mjs', 'resolve(out) === resolve(db) || existsSync(out)', 'false', {target: 'испорченная история: правка только на копии'}],
+  ["Аудит, симуляция: однажды заболевшего навещают вечно", "src/lite/mutual.js", "NEWS_FRESH_MS: 14 * 24 * H", "NEWS_FRESH_MS: 1400 * 24 * H"],
+  ["Аудит, симуляция: старая весть о болезни гасит новую", "src/lite/mutual.js", "sick.set(m.claim.subject, !m.claim.negated && endMs - epoch - (m.at?.social_hours ?? 0) * H < MUTUAL.NEWS_FRESH_MS);", "if (!sick.has(m.claim.subject)) sick.set(m.claim.subject, !m.claim.negated && endMs - epoch - (m.at?.social_hours ?? 0) * H < MUTUAL.NEWS_FRESH_MS);"],
+  ["Аудит: очнувшийся позже «видел» исход, случившийся без него", "src/lite/tools.js", "(t.present ?? []).filter(x => !(t.senseless ?? []).includes(x))", "(t.present ?? []).filter(x => true)"]
 ];

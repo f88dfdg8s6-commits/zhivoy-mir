@@ -57,6 +57,8 @@ export function reduce(state, {type, payload: p}) {
           absent: Object.values(state.characters).filter(c => c.kind === 'npc' && !state.scene.present.some(x => x.id === c.id)).map(c => c.id)} : {}),
         // v3.6: кто воспринимал ход — только они узнают о подтверждённом позже исходе.
         ...(isV36(state) ? {present: state.scene.present.filter(x => !x.concealed).map(x => x.id)} : {}),
+        // Кто в этот ход был без сознания: очнувшись позже, он всё равно ничего из него не видел.
+        ...(isV36(state) && state.scene.present.some(x => state.characters[x.id]?.status === 'unconscious') ? {senseless: state.scene.present.filter(x => state.characters[x.id]?.status === 'unconscious').map(x => x.id)} : {}),
         ...(p.move ? {move: p.move} : {}),
         interpretations: [], reviews: [], attempts: [], consequences: null, final: null};
       state.turn_order.push(p.turn_id);

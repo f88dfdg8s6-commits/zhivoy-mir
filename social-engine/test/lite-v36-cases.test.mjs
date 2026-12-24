@@ -224,8 +224,9 @@ test('исход видит только тот, кто в сознании: в�
     play(ctx, u, [act('help', 'nina', 'пытаюсь донести сумки Нины до двери', {outcome: 'attempted'})]);
     if (asleep) ctx.owner('set_character_status', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), character_id: 'vera', status: 'unconscious', reason: 'обморок'});
     const t = play(ctx, u, [], {text: 'Молчу.', lines: ['*Сумки Нины стоят у двери.*']}), d = state(ctx, u).deeds[0].id;
+    if (asleep === 'awake later') ctx.owner('set_character_status', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), character_id: 'vera', status: 'alive', reason: 'очнулась'});
     ctx.narrator('record_outcome', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: t.turn_id, quote: 'Сумки Нины стоят у двери', deed_id: d, outcome: 'succeeded'});
     return state(ctx, u).deeds[0].appraisals.vera.outcome;
   };
-  assert.equal(run(false), 'succeeded'); assert.equal(run(true), 'attempted');
+  assert.equal(run(false), 'succeeded'); assert.equal(run(true), 'attempted'); assert.equal(run('awake later'), 'attempted', 'очнулась после — и «видела» то, что было без неё');
 });

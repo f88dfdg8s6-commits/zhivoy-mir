@@ -49,7 +49,7 @@ export function examine(state) {
  * Чем воспроизведённое состояние отличается от сохранённого: пути полей (не больше 20). Сборки 3.6 до групп E+F не вели life.spans,
  * life.last_seen и departures[].place_id, поэтому их сохранения воспроизводятся с добавкой. Это только пояснение: ok остаётся false.
  */
-const LATER = [/^life\.spans(\.|$)/, /^life\.last_seen(\.|$)/, /^departures\.\d+\.place_id$/];
+const LATER = [/^life\.spans(\.|$)/, /^life\.last_seen(\.|$)/, /^turns\.[^.]+\.senseless(\.|$)/, /^departures\.\d+\.place_id$/];
 export function replayDifference(saved, replayed) {
   const paths = [], walk = (a, b, p) => {
     if (paths.length >= 1000 || a === b) return;

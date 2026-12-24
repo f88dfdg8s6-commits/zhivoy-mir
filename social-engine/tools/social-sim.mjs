@@ -41,9 +41,9 @@ const HORIZONS = [1, 7, 30, 45, 90, 180, 365];
 
 export async function load(root = here) {
   const at = p => import(pathToFileURL(resolve(root, p)).href), own = p => import(pathToFileURL(resolve(here, p)).href);
-  const [L, H, tm, red, hearts, store, trace, town, yard, vis] = await Promise.all([at('test/lite-helpers.mjs'), at('test/helpers.mjs'), at('src/lite/time.js'), at('src/reducer.js'), at('src/lite/hearts.js'), at('src/social/state.js'),
-    at('src/lite/trace.js').catch(() => null), own('test/lite-v36-town.mjs'), own('test/lite-v35-escalation-helpers.mjs'), at('src/lite/integrity.js').catch(() => null)]);
-  return {L, H, tm, red, hearts, store, trace, town, yard, vis, scenario: (await own('test/lite-helpers.mjs')).liteScenario};
+  const [L, H, tm, red, hearts, store, trace, town, yard, vis, mind] = await Promise.all([at('test/lite-helpers.mjs'), at('test/helpers.mjs'), at('src/lite/time.js'), at('src/reducer.js'), at('src/lite/hearts.js'), at('src/social/state.js'),
+    at('src/lite/trace.js').catch(() => null), own('test/lite-v36-town.mjs'), own('test/lite-v35-escalation-helpers.mjs'), at('src/lite/integrity.js').catch(() => null), at('src/cognition/mind.js')]);
+  return {L, H, tm, red, hearts, store, trace, town, yard, vis, mind, scenario: (await own('test/lite-helpers.mjs')).liteScenario};
 }
 export function build(M, name, i) {
   const P = PROFILES[name], sc = M.scenario(), chars = sc.characters;
@@ -94,8 +94,9 @@ export async function run({root, profile, seed: i, days, trace, story}) {
   const emit = (type, payload) => M.red.reduce(s, {type, payload});
   const marks = HORIZONS.filter(d => d <= days); if (!marks.includes(days)) marks.push(days);
   for (let d = 1; d <= days; d++) {
-    if (W.P.weekly && d % 7 === 3) { const id = IDS[Math.floor(d / 7 + i) % 10], at = s.clock.tick_seq, mind = s.cognition; for (const o of IDS.filter(x => x !== id && M.hearts.feelings(s, x, id).sympathy >= 50).slice(0, 3))
-      mind.memories.push({id: `sim-${d}-${o}`, npc: o, kind: 'observation', claim: {subject: id, predicate: 'unwell', value: 'простуда'}, source: 'self', reliability: 0.9, circumstances: 'видел(а)', tick: at, at_tick: at}); }
+    if (W.P.weekly && d % 7 === 3) { const id = IDS[Math.floor(d / 7 + i) % 10], mind = new M.mind.Mind(s); for (const o of IDS.filter(x => x !== id && M.hearts.feelings(s, x, id).sympathy >= 50).slice(0, 3))
+      mind.remember(o, {kind: 'observation', claim: {subject: id, predicate: 'unwell', value: `простуда, день ${d}`}, source: 'self', reliability: 0.9, circumstances: 'видел(а)'});
+    emit('cognition_updated', {consequences: mind.consequences()}); }
     if (W.P.active) { // игрок действует через обычный путь MCP: сцена, разговор, время
       const go = (h, place) => { W.ctx.narrator('advance_time', {operation_id: M.H.op(), universe_id: W.u, expected_revision: M.H.rev(W.ctx, W.u), hours: h});
         W.set(place, 'public'); const who = W.ctx.engine.store.universe(W.u).state.scene.present.map(p => p.id).filter(x => x !== 'player');

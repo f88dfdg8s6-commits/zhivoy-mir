@@ -27,7 +27,9 @@ import {applyConsequences} from '../social/resolve.js';
 import {parseStart} from './calendar.js';
 import {PERIOD_HOURS, PERIOD_MS, DAY_PERIODS, lifePeriod, pairKey} from './life.js';
 import {hashOf, round} from '../util.js';
-import {isV34, isV35} from './rules.js';
+import {isV34, isV35, isV36} from './rules.js';
+import {mutualPeriod} from './mutual.js';
+import {obligationStep} from './obligations.js';
 import {ambienceStep, offscreenPeriod} from './ambience.js';
 import {agendaPeriod} from './agenda.js';
 import {reduce} from '../reducer.js';
@@ -93,6 +95,7 @@ export function advanceLite({state, hours, ms, seed, emit, wait = false}) {
     emit('scene_minutes', {scene: {from: sceneLife(state).cursor, cursor: sceneFrom, mode: 'wait', initiatives: [], deferred: [],
       effects: {relation_deltas: [], social_events: [], intentions_done: [], actions: []}, cool: sceneLife(state).cool}});
   };
+  const settle = () => { const s = isV36(state) ? obligationStep(state) : null; if (s) emit('obligations_updated', s); };
   while ((state.life.cursor + 1) * PERIOD_MS <= end) {
     const k = state.life.cursor, boundary = (k + 1) * PERIOD_MS;
     sceneUntil(boundary);
@@ -107,6 +110,9 @@ export function advanceLite({state, hours, ms, seed, emit, wait = false}) {
     // v3.4: собственные дела — пересмотр намерений, исполнение, цели-проекты (после встреч этого периода).
     const agenda = isV34(state) ? agendaPeriod({state, seed, period: k, weight, met: life.life_state.met}) : null;
     if (agenda) emit('agenda_period', {period: k, agenda});
+    // v3.6: обязательства — на момент конца периода, затем взаимность, забота и ожидание.
+    const mutual = isV36(state) ? (settle(), mutualPeriod({state, seed, period: k, weight, met: life.life_state.met})) : null;
+    if (mutual) emit('mutual_period', {period: k, mutual});
     const cognition = cognitionTick({state, hours: h, seed: pseed, tick: state.clock.tick_seq});
     emit('cognition_updated', {consequences: cognition, period: k});
     // v3.5: события мест без игрока — при наступлении периода (не при возвращении игрока; не задним числом).
@@ -115,12 +121,13 @@ export function advanceLite({state, hours, ms, seed, emit, wait = false}) {
       // Период записывается, если хоть одно место было рассмотрено: «проверено, ничего не случилось» — тоже след.
       if (off.places.length || off.skipped_places) emit('offscreen_period', off);
     }
-    processed.push({period: k, tick, life, cognition, ...(agenda ? {agenda} : {})});
+    processed.push({period: k, tick, life, cognition, ...(agenda ? {agenda} : {}), ...(mutual ? {mutual} : {})});
   }
   sceneUntil(end);
   ambUntil(end);
   sceneDone();
   if (end > t) emit('clock_advanced', {ms: end - t});
+  settle();
   return processed;
 }
 

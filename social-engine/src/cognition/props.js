@@ -8,7 +8,9 @@ import {arr, bool, id, int, obj, str} from '../schema.js';
 export const propositionSchema = obj({
   subject: {type: 'string', minLength: 1, maxLength: 100, pattern: '^([A-Za-z0-9_.:-]+|\\?)$'},
   predicate: {type: 'string', minLength: 1, maxLength: 40, pattern: '^[a-z_]+$'},
-  value: str(120, 1), slot: str(60, 1), negated: bool, place: str(120, 1), severity: int(0, 5), concerns: arr(id, 10)
+  value: str(120, 1), slot: str(60, 1), negated: bool, place: str(120, 1), severity: int(0, 5), concerns: arr(id, 10),
+  // v3.6: доброе дело (помощь, спасение, забота), а не проступок. Без него did с тяжестью ≥ 2 — обвинение.
+  good: bool
 }, ['subject', 'predicate', 'value']);
 
 // Предикаты, у которых в один момент времени может быть только одно значение.

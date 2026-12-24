@@ -39,7 +39,8 @@ const PLAYER_BLOCKING = new Set(['no_contact', 'relationship_ended', 'conversati
 const CONTACT_LABEL = {small_talk: 'заводит с игроком разговор', message: 'подходит к игроку сказать то, что собирался(лась)', invite: 'зовёт игрока',
   call: 'обращается к игроку', confess: 'решается признаться игроку в чувствах', confront: 'подходит к игроку с претензией',
   apologize: 'подходит к игроку извиниться', reconcile: 'подходит к игроку помириться', end_relationship: 'говорит игроку, что всё кончено',
-  ask_help: 'просит игрока о помощи'};
+  ask_help: 'просит игрока о помощи', thank: 'подходит к игроку поблагодарить', offer_help: 'предлагает игроку помощь', care: 'подходит узнать, как игрок себя чувствует',
+  worry: 'подходит к игроку с тревогой: ждал(а) его', remind: 'напоминает игроку об обещанном', ask_explanation: 'спрашивает игрока, почему обещанное не сделано'};
 
 /** Сколько инициатив может случиться за ход: короткий ход — не больше двух, длинный — до шести. */
 export const turnCap = ms => Math.min(SCENE.MAX_PER_TURN, Math.max(2, Math.floor(ms / (20 * MIN)) + 1));
@@ -146,7 +147,7 @@ export function sceneStep({state, seed, toMs, fromMinute = null, stopOnEvent = f
       hear(mind, {teller: id, listener: y, m: c.m, trust: trust(y, id), circumstances: `${npc.name} рассказал(а) в сцене «${state.scene.title || state.scene.id}»`});
       out.social_events.push({kind: 'npc_told', from: id, to: y, key: propKey(c.m.claim), subject: c.m.claim.subject, predicate: c.m.claim.predicate, where: 'scene', at_ms: t});
       // Окружающие слышат по громкости и расстоянию: об обвинениях говорят вполголоса.
-      const volume = c.m.claim.predicate === 'did' ? 'quiet' : 'normal';
+      const volume = c.m.claim.predicate === 'did' && !c.m.claim.good ? 'quiet' : 'normal';
       const rng = seededRandom(`${seed}:scene:${minuteOf(t)}:${id}:overhear`);
       const overheard = [];
       for (const [z, pz] of [...present].sort(([a], [b]) => a.localeCompare(b))) {

@@ -1,0 +1,195 @@
+// v3.6, группы B и D между ходами: взаимность, забота и обязательства за один социальный период (8 ч).
+//
+// Отдельное событие журнала (mutual_period) после встреч и собственных дел: прежние шаги периода и их случайность не
+// меняются. Каждое действие требует возможности: адресат жив, оба не заняты сценой игрока, встретились или NPC сам нашёл
+// время дойти. Намерение не равно поступку: благодарность, забота и ответная помощь появляются только исполненными
+// событиями. Движок не придумывает имущества: «ответить добром» — это предложение помощи и затраченное время, не подарок.
+// С игроком NPC лишь обращается (contact_player): решения и слова игрока не моделируются.
+import {activeDecisions, addDelta, attachment, isAlive, isNpc, relation} from '../social/state.js';
+import {Mind} from '../cognition/mind.js';
+import {propKey} from '../cognition/props.js';
+import {clamp, hashOf, round, seededRandom} from '../util.js';
+import {GOOD_WEIGHT, OUTCOME_K, appraiseGood, deedClaim, deedName} from './deeds.js';
+import {KIND_K, PENDING, keptDelta} from './obligations.js';
+import {SHARE, hear, toldKey, toldSet} from './share.js';
+
+const H = 3_600_000, PERIOD_MS = 8 * H;
+const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+const BLOCKING = new Set(['no_contact', 'no_cooperation', 'relationship_ended']);
+export const MUTUAL = Object.freeze({MIN_FREE: 0.25, CLOSE: 0.3, FRIEND: 60, VISIT_EVERY_MS: 48 * H, REPAY_DUE_MS: 7 * 24 * H, ERRAND_TTL_MS: 7 * 24 * H});
+
+export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
+  const C = state.characters, tick = state.clock.tick_seq, endMs = (period + 1) * PERIOD_MS;
+  const rngOf = key => seededRandom(`${seed}:mutual:${period}:${key}`);
+  const deltas = {}, events = [], done = [], intentions = [], records = [], appraisals = [], updates = [], created = [];
+  const mind = new Mind(state, {tick});
+  mind.deltas = deltas;
+  const push = e => events.push({tick, period, ...e});
+  const alive = id => isAlive(C[id]);
+  const npcOk = id => isNpc(C[id]) && alive(id) && C[id].personality;
+  const P = state.life?.presence;
+  const freeOf = id => clamp(1 - (P?.period === period ? P.ms[id] ?? 0 : 0) / (PERIOD_MS * Math.max(weight, 1e-6)), 0, 1);
+  const metNow = new Set(met);
+  const nameOf = id => C[id]?.name ?? id;
+  const blocked = (a, b) => activeDecisions(state, a, b).some(d => BLOCKING.has(d.kind));
+  const told = toldSet(state.social_log);
+  const byId = (a, b) => a.id.localeCompare(b.id, 'en', {numeric: true});
+  const active = kind => state.intentions.filter(i => i.status === 'active' && i.kind === kind).sort(byId);
+  const close = (i, status, outcome) => { done.push({id: i.id, status, outcome}); push({kind: 'intention_closed', from: i.npc, to: i.about ?? null, intention: i.id, status, what: i.kind}); };
+  /** Увиделись в этом периоде или NPC сам нашёл время дойти. Занятый весь период не может ни того ни другого. */
+  const reach = (from, to, key, drive) => {
+    if (metNow.has(pairKey(from, to))) return true;
+    if (freeOf(from) < MUTUAL.MIN_FREE || freeOf(to) < MUTUAL.MIN_FREE) return false;
+    return rngOf(`reach:${key}`)() < clamp(drive, 0, 0.9) * freeOf(from) * freeOf(to) * weight;
+  };
+  const contact = (from, mode, extra = {}) => {
+    const pl = Object.values(C).find(c => c.kind === 'player' && isAlive(c));
+    if (!pl || blocked(from, pl.id) || state.intentions.some(i => i.status === 'active' && i.npc === from && i.kind === 'contact_player' && i.mode === mode)) return;
+    const r = relation(state, from, pl.id);
+    intentions.push({npc: from, kind: 'contact_player', about: pl.id, priority: 2, disclosure: 'message', mode, ...extra,
+      basis: {sympathy: round(r.sympathy, 1), attraction: round(r.attraction, 1), trust: round(r.trust, 1), resentment: round(r.resentment, 1)}});
+    push({kind: 'npc_contacts_player', from, to: pl.id, mode});
+  };
+  /** Поступок NPC для NPC вне сцены: та же запись, память и оценка, что у поступка игрока. */
+  const deed = (kind, actor, beneficiary) => {
+    const d = {id: `p${period}:d${records.length + 1}`, actor, beneficiary, kind, good: true, outcome: 'succeeded', weight: GOOD_WEIGHT[kind], turn_id: null, period, at_ms: endMs, place: null, slot: null,
+      scene_seq: null, observers: alive(beneficiary) ? [beneficiary] : [], value: deedName(kind, 'succeeded', nameOf(beneficiary))};
+    records.push(d);
+    if (!npcOk(beneficiary)) return;
+    const recent = (state.deeds ?? []).filter(x => x.actor === actor && x.beneficiary === beneficiary && x.kind === kind && endMs - x.at_ms < MUTUAL.VISIT_EVERY_MS).length;
+    const a = appraiseGood({npc: C[beneficiary], deed: d, role: 'beneficiary', rel: relation(state, beneficiary, actor), factor: OUTCOME_K.succeeded, novelty: 1 / (1 + recent)});
+    for (const [dim, v] of Object.entries(a.delta)) addDelta(deltas, beneficiary, actor, dim, v);
+    appraisals.push({deed_id: d.id, npc: beneficiary, role: 'beneficiary', via: 'self', label: a.label, gratitude: a.gratitude, outcome: 'succeeded'});
+    mind.remember(beneficiary, {kind: 'observation', claim: deedClaim(d), source: 'self', reliability: 0.9, circumstances: 'было со мной', at: {}});
+  };
+
+  // ---------- Благодарность и ответное добро между NPC ----------
+  for (const i of active('thank')) {
+    if (!npcOk(i.npc) || !npcOk(i.about)) continue;
+    if (!reach(i.npc, i.about, i.id, 0.3 + 0.4 * C[i.npc].personality.temperament.warmth)) continue;
+    addDelta(deltas, i.about, i.npc, 'sympathy', 2);
+    push({kind: 'npc_thanked', from: i.npc, to: i.about, deed_id: i.deed_id});
+    close(i, 'done', `поблагодарил(а) ${nameOf(i.about)}`);
+  }
+  let oN = (state.obligations ?? []).length;
+  for (const i of active('repay')) {
+    if (!npcOk(i.npc) || !npcOk(i.about)) continue;
+    if (!reach(i.npc, i.about, i.id, 0.3 + 0.4 * C[i.npc].personality.temperament.assertiveness)) continue;
+    push({kind: 'npc_offered_help', from: i.npc, to: i.about, deed_id: i.deed_id});
+    created.push({id: `o${++oN}`, from: i.npc, to: i.about, kind: 'do', what: `помочь в ответ: ${nameOf(i.about)}`, quote: null, turn_id: null, made_ms: endMs, due_ms: endMs + MUTUAL.REPAY_DUE_MS, window_ms: 0,
+      condition: null, recipient: null, message: null, place_id: null, known_to: [i.npc, i.about].sort(), status: 'open', result: null, act: 'help'});
+    close(i, 'done', `предложил(а) помощь ${nameOf(i.about)}`);
+  }
+
+  // ---------- Обещания NPC: сделать, передать ----------
+  const obligations = (state.obligations ?? []).filter(o => PENDING.has(o.status));
+  const up = (o, status, extra = {}) => updates.push({id: o.id, status, at_ms: endMs, ...extra});
+  for (const o of obligations) {
+    if (o.status === 'conditional' || !npcOk(o.from) || o.made_ms >= endMs) continue;
+    if (o.kind === 'deliver') {
+      if (!npcOk(o.recipient)) { if (!alive(o.recipient) && C[o.recipient]?.status === 'dead') up(o, 'impossible', {result: 'получателя больше нет', creditor_knows: false}); continue; }
+      if (endMs - o.made_ms > MUTUAL.ERRAND_TTL_MS) { up(o, 'cancelled', {result: 'случай так и не представился', creditor_knows: false}); continue; }
+      if (!reach(o.from, o.recipient, o.id, 0.3 + 0.5 * (C[o.from].personality.cognition?.diligence ?? 0.5))) continue;
+      deliverTo({mind, state, o, messenger: o.from});
+      push({kind: 'npc_delivered', from: o.from, to: o.recipient, obligation: o.id});
+      up(o, o.due_ms === null || endMs <= o.due_ms + o.window_ms || o.status !== 'overdue' ? 'fulfilled' : 'fulfilled_late', {result: `передано: ${nameOf(o.recipient)}`, creditor_knows: false});
+    } else if (o.act === 'help' && npcOk(o.to) && freeOf(o.from) >= MUTUAL.MIN_FREE && reach(o.from, o.to, o.id, 0.4 + 0.3 * C[o.from].personality.temperament.warmth)) {
+      deed('help', o.from, o.to);
+      up(o, o.status === 'overdue' ? 'fulfilled_late' : 'fulfilled', {result: 'помог(ла) в ответ', creditor_knows: true});
+      push({kind: 'npc_repaid', from: o.from, to: o.to, obligation: o.id});
+    }
+  }
+  // Тот, кто просил передать, узнаёт об исполнении, когда сам видится с получателем или исполнителем.
+  for (const o of (state.obligations ?? []).filter(x => x.kind === 'deliver' && x.status.startsWith('fulfilled') && x.creditor_knows === false && npcOk(x.to))) {
+    if (!metNow.has(pairKey(o.to, o.recipient)) && !metNow.has(pairKey(o.to, o.from))) continue;
+    const d = keptDelta(state, o, o.status === 'fulfilled' ? 1 : 0.3);
+    if (d) for (const [dim, v] of Object.entries(d.delta)) addDelta(deltas, d.npc, d.subject, dim, v);
+    updates.push({id: o.id, status: o.status, at_ms: endMs, creditor_knows: true});
+  }
+
+  // ---------- Ожидание: напомнить, встревожиться, перестать ждать ----------
+  for (const o of obligations) {
+    const late = o.status === 'overdue';
+    if (!late || !npcOk(o.to) || updates.some(u => u.id === o.id) || o.excuse?.believed) continue;
+    const npc = C[o.to], T = npc.personality.temperament, r = relation(state, o.to, o.from), waited = endMs - (o.due_ms + o.window_ms);
+    const toPlayer = C[o.from]?.kind === 'player', closeOne = attachment(npc, o.from) >= MUTUAL.CLOSE || r.sympathy >= MUTUAL.FRIEND;
+    if (!o.stage) {
+      // Близкий и тёплый сначала тревожится, прямой — напоминает, остальные молча ждут.
+      const stage = closeOne && T.warmth >= 0.5 ? 'worried' : T.assertiveness >= 0.5 ? 'reminded' : 'waiting';
+      up(o, 'overdue', {stage, note: stage});
+      if (stage !== 'waiting') { if (toPlayer) contact(o.to, stage === 'worried' ? 'worry' : 'remind', {obligation: o.id}); else push({kind: 'npc_reminded', from: o.to, to: o.from, obligation: o.id}); }
+    } else if (o.stage !== 'gave_up' && waited >= 24 * H * (0.5 + 2 * T.patience)) {
+      // Судит по тому, что знает: причины не услышал. Объяснение и исполнение позже это исправляют.
+      const drop = round(8 * KIND_K[o.kind] * (0.5 + npc.personality.grudge.holds));
+      addDelta(deltas, o.to, o.from, 'trust', -drop); addDelta(deltas, o.to, o.from, 'cooperation', -round(drop / 2));
+      up(o, 'overdue', {stage: 'gave_up', note: 'gave_up', revised: drop});
+      if (toPlayer && T.assertiveness >= 0.5) contact(o.to, 'ask_explanation', {obligation: o.id});
+      push({kind: 'npc_gave_up_waiting', from: o.to, to: o.from, obligation: o.id});
+    }
+  }
+
+  // ---------- Проведать того, кому плохо ----------
+  for (const x of Object.values(C).filter(c => npcOk(c.id) && c.personality.cognition).sort((a, b) => a.id.localeCompare(b.id))) {
+    const gone = mind.retracted(x.id);
+    const sick = new Map();
+    for (const m of mind.memoriesOf(x.id)) if (m.claim.predicate === 'unwell' && !gone.has(m.id) && m.reliability >= SHARE.MIN_RELIABILITY) sick.set(m.claim.subject, !m.claim.negated);
+    for (const [id, ill] of [...sick].sort()) {
+      if (!ill || id === x.id || !C[id] || C[id].status === 'dead' || blocked(x.id, id)) continue;
+      const r = relation(state, x.id, id), T = x.personality.temperament;
+      if (attachment(x, id) < MUTUAL.CLOSE && r.sympathy < MUTUAL.FRIEND) continue;
+      const pending = state.intentions.some(i => i.npc === x.id && i.about === id && i.status === 'active' && (i.kind === 'care_visit' || i.mode === 'care'));
+      const last = [...state.social_log, ...events].findLast(e => e.from === x.id && e.to === id && (e.kind === 'npc_visited' || (e.kind === 'npc_contacts_player' && e.mode === 'care')));
+      if (pending || (last && endMs - (last.period + 1) * PERIOD_MS < MUTUAL.VISIT_EVERY_MS)) continue;
+      if (rngOf(`care:${x.id}:${id}`)() >= (0.2 + 0.6 * T.warmth) * weight) continue;
+      if (C[id].kind === 'player') contact(x.id, 'care'); else intentions.push({npc: x.id, kind: 'care_visit', about: id, priority: 3});
+    }
+  }
+  for (const i of active('care_visit')) {
+    if (!npcOk(i.npc) || !C[i.about] || C[i.about].status === 'dead') continue;
+    if (!reach(i.npc, i.about, i.id, 0.4 + 0.5 * C[i.npc].personality.temperament.warmth)) continue;
+    push({kind: 'npc_visited', from: i.npc, to: i.about});
+    deed('care', i.npc, i.about);
+    close(i, 'done', `проведал(а) ${nameOf(i.about)}`);
+  }
+
+  // ---------- Добрая слава и заступничество ----------
+  for (const i of active('pass_praise')) {
+    if (!npcOk(i.npc)) continue;
+    const listeners = met.filter(k => k.split('|').includes(i.npc)).map(k => k.split('|').find(z => z !== i.npc)).filter(z => npcOk(z) && z !== i.about).sort();
+    for (const y of [...new Set(listeners)]) {
+      const m = mind.memoriesOf(i.npc).findLast(q => q.claim.good && !q.claim.negated && (q.claim.deed_id === i.deed_id || q.claim.subject === i.about));
+      if (!m || m.source === y || (m.claim.concerns ?? []).includes(y) || told.has(toldKey(i.npc, y, m.claim)) || relation(state, i.npc, y).trust < 40) continue;
+      hear(mind, {teller: i.npc, listener: y, m, trust: relation(state, y, i.npc).trust, circumstances: `рассказал(а) ${nameOf(i.npc)}: хорошо отзывался(лась) о ${nameOf(i.about)}`});
+      told.add(toldKey(i.npc, y, m.claim));
+      push({kind: 'npc_told', from: i.npc, to: y, key: propKey(m.claim), subject: m.claim.subject, predicate: 'did', why: 'praise'});
+      close(i, 'done', `хорошо отозвался(лась) о ${nameOf(i.about)}`);
+      break;
+    }
+  }
+  // Кто благодарен человеку, возражает, когда о нём говорят дурное; рассказчик слышит возражение, но не обязан соглашаться.
+  for (const e of state.social_log.filter(q => q.period === period && q.kind === 'npc_told' && q.predicate === 'did' && npcOk(q.to) && npcOk(q.from))) {
+    const m = mind.memoriesOf(e.to).find(q => propKey(q.claim) === e.key);
+    if (!m || m.claim.good || m.claim.subject === e.to) continue;
+    const g = Math.max(0, ...(state.deeds ?? []).filter(d => d.good && d.actor === e.subject).map(d => d.appraisals[e.to]?.gratitude ?? 0));
+    const T = C[e.to].personality.temperament;
+    if (g < 0.5 || (m.claim.concerns ?? []).includes(e.to) || rngOf(`stand:${e.id}`)() >= g * (0.3 + 0.7 * T.assertiveness)) continue;
+    addDelta(deltas, e.from, e.subject, 'dislike', -1); addDelta(deltas, e.from, e.to, 'irritation', 2);
+    push({kind: 'npc_stood_up', from: e.to, to: e.from, about: e.subject});
+  }
+
+  const changed = events.length || intentions.length || records.length || updates.length || created.length || Object.keys(deltas).length;
+  if (!changed) return null;
+  const c = {origin: `mutual:p${period}`, tick, period, relation_deltas: Object.values(deltas), social_events: events, intentions: [...mind.intentions, ...intentions], intentions_done: done,
+    decisions_created: mind.decisions, cognition: mind.patch(), ...(records.length || appraisals.length ? {deeds36: {records, appraisals}} : {}),
+    ...(updates.length || created.length ? {obligations: {updates, created}} : {})};
+  c.hash = hashOf(c);
+  return c;
+}
+
+/** Получатель узнаёт переданное — в этот момент и от передавшего. */
+export function deliverTo({mind, state, o, messenger, circumstances}) {
+  const claim = o.message ?? {subject: o.to, predicate: 'said', value: o.what.slice(0, 120)};
+  const relay = mind.knowledgeOf(messenger, claim);
+  return mind.remember(o.recipient, {kind: 'statement', claim, source: messenger, relay, reliability: round(relation(state, o.recipient, messenger).trust / 100 * (relay ? relay.reliability : 1), 3),
+    circumstances: circumstances ?? `${state.characters[messenger]?.name ?? messenger} передал(а) от ${state.characters[o.to]?.name ?? o.to}`, ...(circumstances ? {} : {at: {}})});
+}

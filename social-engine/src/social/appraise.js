@@ -4,7 +4,10 @@
 import {ACTS, ACTION_LABELS, CONSENT_ACTS, PHYSICAL, REACTION_AS_ACT, REACTION_LABELS} from '../model/acts.js';
 import {activeDecisions, addDelta, attachment, isAlive, isNpc, pairHistory, relation} from './state.js';
 import {clamp, round} from '../util.js';
-import {isV35} from '../lite/rules.js';
+import {isV35, isV36} from '../lite/rules.js';
+import {APPRAISED_ELSEWHERE, GOOD_DEEDS, VISIBLE_DEEDS} from '../lite/deeds.js';
+
+const CONFIRMED = new Set(['succeeded', 'partial']);
 
 const HUMILIATING = new Set(['mock', 'insult', 'provoke', 'touch_unwanted', 'spit', 'strike', 'shove', 'tease']);
 const SOCIAL_BLOCKING = new Set(['no_contact', 'relationship_ended', 'conversation_ended']);
@@ -169,6 +172,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
   const actPressures = [];
   let publicFactor = 1;
   const before = {...rel};
+  const v36 = isV36(state);
   const rep = sceneRepeats(hist, state.clock.scene_seq);
   const aff = sceneAffordances(state, npc.id, actorId);
 
@@ -181,7 +185,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
     if (act.kind === 'strike' || act.kind === 'shove') { selfDefense = true; triggers.add('attacked'); }
     if (act.kind === 'threaten') triggers.add('threatened');
     if (['betray', 'break_promise', 'reveal_secret', 'lie_exposed'].includes(act.kind)) triggers.add('betrayed');
-    if (act.kind === 'help' || act.kind === 'defend') triggers.add('helped');
+    if (v36 ? GOOD_DEEDS.has(act.kind) && CONFIRMED.has(act.outcome) : act.kind === 'help' || act.kind === 'defend') triggers.add('helped');
     if (act.kind === 'apology') triggers.add('apologized_to');
     let sev = def.severity;
     if (['tease', 'joke', 'flirt', 'mock'].includes(act.kind)) {
@@ -202,6 +206,7 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
       triggers.add('boundary_violated');
     }
     for (const v of p.values) {
+      if (v36 && act.kind === 'refuse_help' && act.circumstances?.unable) continue; // помочь было невозможно — ценность не нарушена
       if (v.violated_by.includes(act.kind)) { sev += 2 * v.weight; reasons.push(`действие противоречит ценности «${v.id}»`); }
       if (v.upheld_by.includes(act.kind)) positive += v.weight;
     }
@@ -216,7 +221,8 @@ export function appraiseTarget({state, npc, actorId, acts, rng, turnSeq, audienc
 
     // Изменение измерений отношения: направление из акта, сила из личности и истории.
     const repeat = 1 + 0.5 * priorMax;
-    for (const [dim, base] of Object.entries(def.effects)) {
+    // v3.6: сколько стоят поступок и обещание, решает оценка (lite/deeds.js, lite/obligations.js), а не сам факт акта.
+    for (const [dim, base] of v36 && APPRAISED_ELSEWHERE.has(act.kind) ? [] : Object.entries(def.effects)) {
       let k = base;
       if (base < 0 || ['irritation', 'resentment', 'dislike', 'fear'].includes(dim)) k *= repeat;
       if (dim === 'resentment') k *= 0.5 + p.grudge.holds;
@@ -439,7 +445,7 @@ export function audible({state, presence, volume, addressee, rng, witness}) {
 
 export function perceive({state, witness, presence, acts, rng}) {
   const hears = presence.distance === 'near' || state.scene.noise < 0.5;
-  const perceived = acts.filter(a => PHYSICAL.has(a.kind) || (a.volume && a.volume !== 'normal'
+  const perceived = acts.filter(a => PHYSICAL.has(a.kind) || (isV36(state) && VISIBLE_DEEDS.has(a.kind)) || (a.volume && a.volume !== 'normal'
     ? audible({state, presence, volume: a.volume, addressee: a.target, rng, witness}) : hears));
   return {hears, perceived, missed: acts.filter(a => !perceived.includes(a))};
 }
@@ -479,7 +485,7 @@ export function appraiseWitness({state, npc, presence, actorId, acts, targetResu
       addDelta(deltas, npc.id, actorId, 'dislike', 5 * -vs * harm);
       addDelta(deltas, npc.id, actorId, 'trust', -3 * -vs * harm);
       reasons.push(`по своим ценностям осуждает «${act.kind}»`);
-    } else if (vs > 0) {
+    } else if (vs > 0 && !(isV36(state) && APPRAISED_ELSEWHERE.has(act.kind) && !(act.kind === 'keep_promise' && CONFIRMED.has(act.outcome)))) {
       addDelta(deltas, npc.id, actorId, 'respect', 4 * vs);
       addDelta(deltas, npc.id, actorId, 'sympathy', 3 * vs);
     }
@@ -611,7 +617,7 @@ export function appraiseWitness({state, npc, presence, actorId, acts, targetResu
   }
   return {
     npc: npc.id, role: 'witness', subject: actorId, reaction: chosen.kind, label: REACTION_LABELS[chosen.kind],
-    score: chosen.score, perceived: perceived.map(a => a.kind), heard: hears, ...(forced ? {forced: true} : {}),
+    score: chosen.score, seen: perceived, perceived: perceived.map(a => a.kind), heard: hears, ...(forced ? {forced: true} : {}),
     reasons: [...new Set(reasons)], deltas: Object.values(deltas), knowledge, triggers: [...triggers], intentions, actions,
     ...(deeds.length ? {deeds} : {})
   };

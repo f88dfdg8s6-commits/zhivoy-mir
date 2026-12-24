@@ -7,7 +7,7 @@ import {emptyCognition} from './social/state.js';
 import {reduceLite} from './lite/reduce.js';
 import {applyScene} from './lite/scene.js';
 import {commitAmbience, enterPlace} from './lite/ambience.js';
-import {absMs, isV34} from './lite/rules.js';
+import {absMs, isV34, isV36} from './lite/rules.js';
 
 export function reduce(state, {type, payload: p}) {
   switch (type) {
@@ -55,6 +55,8 @@ export function reduce(state, {type, payload: p}) {
         // и кто отсутствует на его начало — такие персонажи не могут говорить в повествовании этого хода.
         ...(p.duration_ms !== undefined ? {duration_ms: p.duration_ms, started_ms: state.clock.social_ms ?? Math.round(state.clock.social_hours * 3_600_000),
           absent: Object.values(state.characters).filter(c => c.kind === 'npc' && !state.scene.present.some(x => x.id === c.id)).map(c => c.id)} : {}),
+        // v3.6: кто воспринимал ход — только они узнают о подтверждённом позже исходе.
+        ...(isV36(state) ? {present: state.scene.present.filter(x => !x.concealed).map(x => x.id)} : {}),
         interpretations: [], reviews: [], attempts: [], consequences: null, final: null};
       state.turn_order.push(p.turn_id);
       state.pending_turn = p.turn_id;

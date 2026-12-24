@@ -1,6 +1,6 @@
 // Персонаж и его индивидуальная личность. Значений «по умолчанию» для личности нет:
 // NPC без полностью заданной личности не принимается, чтобы не появлялся единый шаблон поведения.
-import {ACT_KINDS, ALL_REACTIONS, SCENE_REACTIONS, GOAL_TRIGGERS, INTENTION_KINDS, RELATION_DIMS} from './acts.js';
+import {ACTS_V36, ACT_KINDS, ALL_REACTIONS, SCENE_REACTIONS, GOAL_TRIGGERS, INTENTION_KINDS, RELATION_DIMS} from './acts.js';
 import {arr, bool, check, id, int, map, num, obj, oneOf, str} from '../schema.js';
 import {fail} from '../util.js';
 import {propositionSchema} from '../cognition/props.js';
@@ -103,4 +103,12 @@ export function validateCharacter(input) {
 export function relationFrom(npc, subjectId) {
   const base = npc.personality?.stranger_baseline ?? Object.fromEntries(RELATION_DIMS.map(d => [d, 0]));
   return {...base, ...(npc.initial_relations?.[subjectId] ?? {})};
+}
+
+/** Виды поступков lite-3.6, упомянутые в личности: в прежних версиях правил их нет, и характер означал бы не то, что написано. */
+export function v36Acts(c) {
+  const p = c?.personality;
+  if (!p) return [];
+  const all = [...(p.values ?? []).flatMap(v => [...v.violated_by, ...v.upheld_by]), ...(p.boundaries ?? []).flatMap(b => b.acts), ...(p.fears ?? []).flatMap(x => x.triggers), ...(p.grudge?.permanent_on ?? [])];
+  return [...new Set(all.filter(k => ACTS_V36.has(k)))];
 }

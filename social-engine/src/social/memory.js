@@ -23,7 +23,7 @@ function entryMs(state, k) {
 
 /** Сила следа: тяжесть, личная задетость, повторы того же поведения того же лица. */
 export function memoryStrength(npcId, k, counts) {
-  const severity = Math.max(1, k.severity ?? 1);
+  const severity = Math.max(1, k.severity ?? 1, k.weight ?? 0); // v3.6: weight — значимость доброго поступка
   const personal = (k.targets ?? []).includes(npcId) || k.source === 'direct' ? 2 : 1;
   // Повторы: сколько раз за всё время это лицо вело себя так же (по самому частому из актов записи).
   const repeats = Math.max(1, ...(k.acts ?? []).map(a => counts.get(`${k.about}\u0000${a}`) ?? 1));

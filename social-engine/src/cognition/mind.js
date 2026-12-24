@@ -12,8 +12,9 @@
 // через поиск в investigate.js и только при наличии доступа к месту.
 import {contradicts, propKey, sameFact, slotsMatch} from './props.js';
 import {attachment, emptyCognition, isAlive, isNpc, relation, addDelta} from '../social/state.js';
-import {canonicalJson, clamp, round} from '../util.js';
-import {isV35} from '../lite/rules.js';
+import {canonicalJson, clamp, round, seededRandom} from '../util.js';
+import {isV35, isV36} from '../lite/rules.js';
+import {appraiseHeard, applyDeeds, deedIntentions} from '../lite/deeds.js';
 import {hearsayEffect} from '../lite/share.js';
 
 export {emptyCognition};
@@ -43,6 +44,7 @@ export class Mind {
     this.deltas = {};
     this.intentions = [];
     this.decisions = [];
+    this.deedAppraisals = []; // v3.6: оценки поступков, о которых услышали
   }
   next(prefix) { return `${prefix}${++this.work.counters[prefix]}`; }
   cog(npcId) { return this.state.characters[npcId]?.personality?.cognition; }
@@ -150,6 +152,20 @@ export class Mind {
         this.log({type: 'hearsay_appraised', npc: npcId, memory: id, about: claim.subject});
       }
     }
+    // v3.6: впервые услышанное о добром поступке — собственная оценка слушателя, одна на поступок.
+    if (kind === 'statement' && informantBasis !== 'suspects' && !same.length && claim.good && isV36(this.state)) {
+      const pending = new Map(this.deedAppraisals.filter(a => a.npc === npcId).map(a => [a.deed_id, a]));
+      const h = appraiseHeard({state: this.state, npc, m, pending, rel: relation(this.state, npcId, claim.subject)});
+      if (h && this.state.characters[claim.subject]) {
+        for (const [dim, v] of Object.entries(h.delta)) addDelta(this.deltas, npcId, claim.subject, dim, v);
+        if (h.appraisal) {
+          this.deedAppraisals.push(h.appraisal);
+          const deed = (this.state.deeds ?? []).find(d => d.id === claim.deed_id);
+          if (deed) this.intentions.push(...deedIntentions({state: this.state, npc, deed, gratitude: h.appraisal.gratitude, label: h.appraisal.label,
+            rng: seededRandom(`${this.state.id}:heard:${npcId}:${claim.deed_id}`)}));
+        }
+      }
+    }
     this.ingest(npcId, m);
     return m;
   }
@@ -175,14 +191,14 @@ export class Mind {
       this.log({type: 'contradiction_noticed', npc: npcId, memories: [o.id, m.id]});
     }
     const c = m.claim;
-    if (c.subject === '?' && c.predicate === 'did') {
+    if (c.subject === '?' && c.predicate === 'did' && !c.good) {
       const key = 'anomaly:' + propKey(c);
       if (!this.hypothesesOf(npcId).some(h => h.origin.key === key)) {
         this.log({type: 'anomaly_noticed', npc: npcId, memory: m.id});
         this.work.hypotheses.push(this.newHypothesis(npcId, this.next('g'), {kind: 'unknown_culprit', proposition: c, origin: {type: 'anomaly', key, memories: [m.id]}}));
       }
     }
-    if (c.predicate === 'did' && c.subject !== '?' && (c.severity ?? 0) >= 2 && !OWN_KINDS.has(m.kind)) {
+    if (c.predicate === 'did' && !c.good && c.subject !== '?' && (c.severity ?? 0) >= 2 && !OWN_KINDS.has(m.kind)) {
       const base = {...c, negated: false};
       const key = 'allegation:' + propKey(base);
       // v3.5 (правка В2): кто видел поступок сам, чужой пересказ о нём не обвинение для проверки — он уже знает.
@@ -289,7 +305,7 @@ export class Mind {
     const cog = this.cog(npcId);
     let L = h.kind === 'culprit' ? -1.2 : 0;
     const accused = h.kind === 'culprit' ? h.proposition.subject
-      : h.blames ?? (h.proposition.predicate === 'did' && !h.proposition.negated ? h.proposition.subject : null);
+      : h.blames ?? (h.proposition.predicate === 'did' && !h.proposition.negated && !h.proposition.good ? h.proposition.subject : null);
     if (accused && this.state.characters[accused]) {
       const r = relation(this.state, npcId, accused);
       L += (r.dislike + r.resentment - r.sympathy - r.trust) / 100 * (0.5 + cog.suspicion);
@@ -396,7 +412,7 @@ export class Mind {
 
   accused(h) {
     const p = h.proposition;
-    const id = h.kind === 'culprit' ? p.subject : (p.predicate === 'did' && !p.negated ? p.subject : h.blames);
+    const id = h.kind === 'culprit' ? p.subject : (p.predicate === 'did' && !p.negated && !p.good ? p.subject : h.blames);
     return id && this.state.characters[id] ? id : null;
   }
 
@@ -444,7 +460,7 @@ export class Mind {
     if (!accused || accused === npcId) return;
     const npc = this.state.characters[npcId], p = npc.personality;
     const prop = h.proposition;
-    const guilt = prop.predicate === 'did' && !prop.negated;
+    const guilt = prop.predicate === 'did' && !prop.negated && !prop.good;
     const sev = guilt ? prop.severity ?? 2 : 1;
     const concerns = (prop.concerns ?? []).includes(npcId) ? 1 : Math.max(0, ...(prop.concerns ?? []).map(x => attachment(npc, x)));
     addDelta(this.deltas, npcId, accused, 'trust', -(10 + 8 * sev));
@@ -500,7 +516,7 @@ export class Mind {
     return {memories: diff('memories'), hypotheses: diff('hypotheses'), investigations: diff('investigations'),
       log: this.work.log.slice(this.original.log.length), counters: this.work.counters,
       provenance: {memories: mapDiff('memories'), roots: mapDiff('roots'), hypotheses: mapDiff('hypotheses')},
-      applied: this.work.applied.slice(this.original.applied.length)};
+      applied: this.work.applied.slice(this.original.applied.length), ...(this.deedAppraisals.length ? {deed_appraisals: this.deedAppraisals} : {})};
   }
   consequences(extra = {}) {
     return {cognition: this.patch(), relation_deltas: Object.values(this.deltas), intentions: this.intentions, decisions_created: this.decisions, ...extra};
@@ -519,4 +535,5 @@ export function applyCognition(state, patch) {
   cg.counters = patch.counters ?? cg.counters;
   for (const key of ['memories', 'roots', 'hypotheses']) Object.assign(cg.provenance[key], patch.provenance?.[key] ?? {});
   cg.applied.push(...(patch.applied ?? []));
+  if (patch.deed_appraisals) applyDeeds(state, {appraisals: patch.deed_appraisals});
 }

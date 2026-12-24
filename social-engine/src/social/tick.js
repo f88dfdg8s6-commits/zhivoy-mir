@@ -6,6 +6,7 @@ import {appraiseTarget, goalIntentions} from './appraise.js';
 import {addDelta, attachment, isAlive, isNpc, relation} from './state.js';
 import {fail, hashOf, round, seededRandom} from '../util.js';
 import {recall} from './memory.js';
+import {isV36} from '../lite/rules.js';
 
 const RUMOR_EFFECT = {respect: -6, sympathy: -5, dislike: 5, trust: -5};
 
@@ -33,9 +34,12 @@ export function advanceTime({state, hours, seed}) {
     return (state.knowledge[npcId] ?? []).filter(k => kept.has(k)).concat(knowledge.filter(k => k.npc === npcId)).filter(k => k.about === subject);
   };
 
+  // v3.6: дурной слух и жалоба опираются на проступок: рассказ о помощи не портит репутацию помогшего.
+  const source = (npcId, subject) => recalls(npcId, subject).filter(k => !isV36(state) || (k.severity ?? 0) >= 2).at(-1);
+
   const tell = (teller, recipient, subject, scale, kind, it) => {
     if (knowsAbout(recipient.id, subject).some(k => k.kind === 'observation')) return false;
-    const src = recalls(teller.id, subject).at(-1);
+    const src = source(teller.id, subject);
     if (!src) return false;
     const trustInTeller = relation(state, recipient.id, teller.id).trust / 100;
     const k = round(trustInTeller * scale * Math.max(1, src.severity ?? 1) / 2, 3);
@@ -69,7 +73,7 @@ export function advanceTime({state, hours, seed}) {
       for (const a of authorities) {
         if (!tell(npc, a, it.about, 1, 'complaint', it)) continue;
         filed++;
-        const src = recalls(npc.id, it.about).at(-1);
+        const src = source(npc.id, it.about);
         const verdict = valueVerdict(a, src.acts);
         const already = state.decisions.some(d => d.npc === a.id && d.subject === it.about && d.kind === 'no_cooperation' && d.status === 'active')
           || decisions.some(d => d.npc === a.id && d.subject === it.about);

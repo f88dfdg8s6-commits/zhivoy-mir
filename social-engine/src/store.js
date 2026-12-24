@@ -4,6 +4,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {existsSync, readFileSync, writeFileSync, mkdirSync, chmodSync} from 'node:fs';
 import {dirname, join} from 'node:path';
+import {isV36} from './lite/rules.js';
 import {EngineError, fail, hmac, nowIso, randomToken, safeEqualHex, sha256} from './util.js';
 
 const SCHEMA = `
@@ -36,6 +37,18 @@ CREATE TABLE IF NOT EXISTS security_log (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, principal TEXT, role TEXT, action TEXT NOT NULL, target TEXT,
   reason TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
+/*
+ * v3.6: защита журнала от старой сборки. Сборки 3.4 и 3.5 не знают правил lite-3.6 и не проверяют версию: они приняли бы
+ * такую вселенную за v3.3 и дописали бы в неё ходы по чужим правилам — журнал перестал бы воспроизводиться, а он
+ * только дополняется. Поэтому запись в журнал вселенной lite-3.6 возможна лишь при открытом затворе, который открывает
+ * внутри своей транзакции только знающая сборка; у старой запись прерывается целиком. Таблица создаётся при первой
+ * вселенной lite-3.6: базы без таких вселенных не меняются.
+ */
+const GUARD = `
+CREATE TABLE IF NOT EXISTS universe_guard (universe_id TEXT PRIMARY KEY, rules TEXT NOT NULL, open INTEGER NOT NULL DEFAULT 0);
+CREATE TRIGGER IF NOT EXISTS events_rules_guard BEFORE INSERT ON events
+  WHEN EXISTS (SELECT 1 FROM universe_guard g WHERE g.universe_id = NEW.universe_id AND g.open <> 1)
+  BEGIN SELECT RAISE(ABORT, 'RULES_UNSUPPORTED: universe requires a build that knows its rules'); END;`;
 const APPEND_ONLY = ['events', 'rule_versions', 'rule_log', 'security_log'];
 
 export class Store {
@@ -53,12 +66,26 @@ export class Store {
     let key = secret ?? process.env.SOCIAL_ENGINE_SECRET;
     if (!key && path !== ':memory:') {
       const file = join(dirname(path), 'social-engine.key');
+      // Непустой журнал без ключа: новый ключ молча разорвал бы цепочку подписей. Ключ нужно вернуть, а не создать.
+      if (!existsSync(file) && this.sampleEvents().length) { this.db.close(); fail('KEY_MISSING', 'В базе есть журнал, а файла social-engine.key рядом нет. Верните ключ из резервной копии (он лежит рядом с базой); новый ключ не создан, данные не изменены.'); }
       if (!existsSync(file)) { writeFileSync(file, randomToken(48), {mode: 0o600}); chmodSync(file, 0o600); }
       key = readFileSync(file, 'utf8').trim();
     }
     if (!key) key = randomToken(48);
     Object.defineProperty(this, 'secret', {value: key, enumerable: false, writable: false});
+    // Чужой ключ: не сошлась ни одна из проверенных подписей. (Одна не сошлась — это порча записи, её найдёт verify_integrity.)
+    const sample = this.sampleEvents();
+    if (sample.length > 1 && sample.every(e => !safeEqualHex(this.eventMac(e), e.mac))) {
+      this.db.close();
+      fail('KEY_MISMATCH', 'Ключ social-engine.key не подходит к этой базе: подписи журнала не сходятся. Верните ключ из той же резервной копии, что и база; данные не изменены.');
+    }
   }
+  /** Первая и последняя записи журнала — для проверки ключа при открытии. */
+  sampleEvents() {
+    const q = dir => this.db.prepare(`SELECT * FROM events ORDER BY rowid ${dir} LIMIT 1`).get();
+    return [q('ASC'), q('DESC')].filter((e, i, a) => e && (i === 0 || e.mac !== a[0].mac));
+  }
+  eventMac(e) { return hmac(this.secret, [e.prev_mac, e.universe_id, e.seq, e.type, e.principal, e.role, e.payload_json].join('|')); }
   close() { this.db.close(); }
 
   tx(fn) {
@@ -122,6 +149,11 @@ export class Store {
         {technical: true, retryable: true, details: {current_revision: revision}});
     }
     let prev = row?.head_mac ?? 'genesis:' + universeId, seq = revision;
+    const guarded = isV36(state);
+    if (guarded) {
+      this.db.exec(GUARD);
+      this.db.prepare('INSERT INTO universe_guard(universe_id, rules, open) VALUES(?,?,1) ON CONFLICT(universe_id) DO UPDATE SET rules=excluded.rules, open=1').run(universeId, state.rules);
+    }
     const ins = this.db.prepare('INSERT INTO events(universe_id,seq,type,principal,role,payload_json,prev_mac,mac,created_at) VALUES(?,?,?,?,?,?,?,?,?)');
     for (const e of events) {
       seq++;
@@ -130,6 +162,7 @@ export class Store {
       ins.run(universeId, seq, e.type, principal.id, principal.role, payload, prev, mac, nowIso());
       prev = mac;
     }
+    if (guarded) this.db.prepare('UPDATE universe_guard SET open=0 WHERE universe_id=?').run(universeId);
     const json = JSON.stringify(state);
     if (row) this.db.prepare('UPDATE universes SET revision=?, state_json=?, state_hash=?, head_mac=?, updated_at=? WHERE id=?').run(seq, json, stateHash, prev, nowIso(), universeId);
     else this.db.prepare('INSERT INTO universes(id,owner,revision,state_json,state_hash,head_mac,updated_at) VALUES(?,?,?,?,?,?,?)').run(universeId, owner, seq, json, stateHash, prev, nowIso());

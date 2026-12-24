@@ -39,8 +39,20 @@ export const ACTS = Object.freeze({
   persuade: {severity: 0, positive: true, repair: true, effects: {}},
   // Действия, которые описывают уход/игнор со стороны действующего.
   leave: {severity: 0, effects: {}},
-  ignore: {severity: 1, effects: {irritation: 2}}
+  ignore: {severity: 1, effects: {irritation: 2}},
+  // v3.6 (только lite-3.6, см. ACTS_V36). Для поступков effects — направление и предельная величина; сколько из этого
+  // возникнет у конкретного NPC, решает оценка поступка (lite/deeds.js), а не сам факт акта.
+  rescue: {severity: 0, positive: true, effects: {trust: 12, sympathy: 10, respect: 8, cooperation: 6}},
+  care: {severity: 0, positive: true, effects: {sympathy: 6, trust: 4, cooperation: 3}},
+  refuse_help: {severity: 0, effects: {}},
+  state_intention: {severity: 0, effects: {}},
+  state_assumption: {severity: 0, effects: {}},
+  reschedule_promise: {severity: 0, effects: {}},
+  explain_delay: {severity: 0, effects: {}},
+  deliver_message: {severity: 0, effects: {}}
 });
+/** Виды актов, которые существуют только в правилах lite-3.6. */
+export const ACTS_V36 = Object.freeze(new Set(['rescue', 'care', 'refuse_help', 'state_intention', 'state_assumption', 'reschedule_promise', 'explain_delay', 'deliver_message']));
 export const ACT_KINDS = Object.freeze(Object.keys(ACTS));
 export const HOSTILE = new Set(ACT_KINDS.filter(k => ACTS[k].severity >= 2));
 export const PHYSICAL = new Set(ACT_KINDS.filter(k => ACTS[k].physical));

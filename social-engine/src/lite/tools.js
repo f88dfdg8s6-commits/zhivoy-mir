@@ -3,14 +3,18 @@
 // доступность мест, присутствие свидетелей и улики задаёт доверенный слой мира (сцена и инструменты владельца).
 import {arr, bool, id, int, num, obj, oneOf, str} from '../schema.js';
 import {fail, hashOf, normalizeText} from '../util.js';
-import {aimProblems, aimSchema, characterSchema, validateCharacter} from '../model/character.js';
+import {aimProblems, aimSchema, characterSchema, v36Acts, validateCharacter} from '../model/character.js';
 import {propositionSchema} from '../cognition/props.js';
 import {LEVELS, enforcementRegistry} from '../constitution/store.js';
 import {stampFor} from './presentation.js';
 import {gameTime, parseStart} from './calendar.js';
-import {RULES, RULES_V34, RULES_V35, isV34, isV35} from './rules.js';
+import {RULES, RULES_V34, isV34, isV35, isV36} from './rules.js';
 import {ambienceView} from './ambience.js';
 import {placeProblems, placeSchema} from './places.js';
+import {Mind} from '../cognition/mind.js';
+import {extractSpeech} from '../turn/speech.js';
+import {TRYING, confirmDeed, deedClaim} from './deeds.js';
+import {PENDING, keptDelta, obligationsView} from './obligations.js';
 import {elapsedMs, epochMs, nowMs} from './time.js';
 
 const op = {operation_id: id};
@@ -55,8 +59,12 @@ export function liteToolDefs({sceneSchema}) {
       'Игрок написал «перепиши» (или указал, что срезаны его действия или слова): новая редакция последнего сохранённого хода. Последствия, канон и игровое время не меняются; проверки те же, что для обычного ответа.'],
     ['upgrade_rules', 'universe.manage', obj({...op, ...uni, ...rev, rules: oneOf([RULES_V34])}, ['operation_id', 'universe_id', 'expected_revision', 'rules']), true,
       'Только владелец: добровольно перевести вселенную Lite на правила v3.4 (присутствие и занятость NPC, жизненный цикл намерений, цели-проекты, обмен сведениями, инициатива в сцене). Прошлое не пересчитывается; обратного перевода нет — для отката восстановите резервную копию.'],
-    ['mark_contact', 'turn.narrate', obj({...op, ...uni, ...rev, intention_id: id, outcome: oneOf(['delivered', 'expired'])}, ['operation_id', 'universe_id', 'expected_revision', 'intention_id', 'outcome']), true,
-      'Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл. Lite v3.5: отмечайте после сохранения хода, в котором оно показано (при незавершённом ходе — TURN_PENDING).']
+    ['mark_contact', 'turn.narrate', obj({...op, ...uni, ...rev, intention_id: id, outcome: oneOf(['delivered', 'expired', 'attempted', 'answered'])}, ['operation_id', 'universe_id', 'expected_revision', 'intention_id', 'outcome']), true,
+      'Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл. Lite v3.5: отмечайте после сохранения хода, в котором оно показано (при незавершённом ходе — TURN_PENDING). '
+      + 'Lite v3.6: attempted — попытка не дошла (не взял трубку, не застал), обращение остаётся; delivered — дошло; answered — игрок ответил на доставленное.'],
+    ['record_outcome', 'turn.narrate', obj({...op, ...uni, ...rev, deed_id: id, obligation_id: id, outcome: oneOf(['succeeded', 'failed', 'fulfilled', 'partial', 'impossible', 'cancelled']), turn_id: id, quote: str(2000, 1)},
+      ['operation_id', 'universe_id', 'expected_revision', 'outcome', 'turn_id', 'quote']), true,
+      'Lite v3.6: подтвердить исход попытки (deed_id: succeeded|failed) или обязательства (obligation_id: fulfilled|partial|impossible|cancelled) тем, что произошло в сохранённом ходе (quote — дословно из повествования этого хода, не из слов персонажа о себе). Слова «я спас» или «сделал» исходом не являются. Узнают об исходе только участники хода.']
   ];
 }
 
@@ -66,7 +74,9 @@ const CONTACT_HINTS = {
   invite: 'зовёт куда-нибудь или предлагает встретиться', message: 'пишет или передаёт весточку', call: 'звонит',
   confront: 'хочет высказать претензию', apologize: 'хочет извиниться', reconcile: 'делает первый шаг к примирению',
   confess: 'хочет сказать о своих чувствах', end_relationship: 'сообщает, что больше не хочет продолжать отношения',
-  small_talk: 'заговаривает о чём-то обыденном (только в этой сцене)'
+  small_talk: 'заговаривает о чём-то обыденном (только в этой сцене)',
+  thank: 'благодарит за сделанное', offer_help: 'предлагает помощь в ответ на добро', care: 'справляется о самочувствии, предлагает проведать',
+  worry: 'беспокоится: ждал(а), а вас нет', remind: 'напоминает об обещанном', ask_explanation: 'спрашивает, почему обещанное не сделано'
 };
 
 export function constitutionSummary(constitution) {
@@ -151,6 +161,7 @@ export const liteHandlers = {
     if (ids.size !== input.characters.length) problems.push('повторяющиеся id персонажей');
     for (const c of input.characters) {
       try { validateCharacter(c); } catch (e) { problems.push(`${c.id}: ${e.message}`); }
+      if (v36Acts(c).length && !isV36(spec)) problems.push(`${c.id}: виды поступков ${v36Acts(c).join(', ')} — правила lite-3.6`);
       if (c.kind === 'npc' && !c.personality) problems.push(`${c.id}: не задана личность (значения не придумываются)`);
       for (const other of Object.keys(c.relations ?? {})) if (!ids.has(other)) problems.push(`${c.id}: отношения к неизвестному персонажу ${other}`);
       for (const a of c.personality?.attachments ?? []) if (!ids.has(a.to)) problems.push(`${c.id}: привязанность к неизвестному персонажу ${a.to}`);
@@ -165,11 +176,12 @@ export const liteHandlers = {
     for (const [j, k] of (input.knowledge ?? []).entries()) {
       const c = input.characters.find(x => x.id === k.npc);
       if (!c) problems.push(`знание ${j + 1}: неизвестный персонаж ${k.npc}`);
+      else if (k.proposition.good !== undefined && !isV36(spec)) problems.push(`знание ${j + 1}: proposition.good — правила lite-3.6`);
       else if (c.kind !== 'npc') problems.push(`знание ${j + 1}: ${k.npc} — не NPC (знания игрока не моделируются)`);
     }
     // v3.5: стартовые места — только в правилах lite-3.5; связанные NPC — из импортируемых персонажей.
     if (input.places?.length) {
-      if (spec.rules !== RULES_V35) problems.push('места (places) — правила lite-3.5');
+      if (!isV35(spec)) problems.push('места (places) — правила lite-3.5');
       const chars = Object.fromEntries(input.characters.map(c => [c.id, c]));
       const seen = new Set();
       for (const P of input.places) {
@@ -281,9 +293,52 @@ export const liteHandlers = {
     return this.mutate(principal, input, (state, emit) => {
       // v3.5 (правка Р11): обращение отмечается после сохранения хода, в котором оно показано.
       if (isV35(state)) this.noPendingTurn(state);
-      const i = state.intentions.find(x => x.id === input.intention_id && x.kind === 'contact_player' && x.status === 'active') ?? fail('NOT_FOUND', 'Активного обращения нет.');
+      if (!isV36(state) && ['attempted', 'answered'].includes(input.outcome)) this.needsV36(state, `Отметка ${input.outcome}`);
+      const i = state.intentions.find(x => x.id === input.intention_id && x.kind === 'contact_player'
+        && (input.outcome === 'answered' ? x.contact_status === 'delivered' : x.status === 'active'))
+        ?? fail('NOT_FOUND', input.outcome === 'answered' ? 'Доставленного обращения нет: ответить можно только на то, что дошло.' : 'Активного обращения нет.');
       emit('contact_marked', {intention_id: i.id, outcome: input.outcome, turn_seq: state.turn_seq});
       return {intention_id: i.id, outcome: input.outcome};
+    });
+  },
+
+  t_record_outcome(principal, input) {
+    return this.mutate(principal, input, (state, emit) => {
+      this.needsV36(state, 'record_outcome');
+      this.noPendingTurn(state);
+      if (!!input.deed_id === !!input.obligation_id) fail('INVALID_INPUT', 'Укажите одно: deed_id или obligation_id.');
+      const t = state.turns[input.turn_id] ?? fail('TURN_NOT_FOUND', 'Ход не найден.');
+      if (t.status !== 'committed') fail('INVALID_STATE', 'Исход подтверждает только сохранённый ход.');
+      const q = normalizeText(input.quote);
+      if ([...extractSpeech(t.player_text), ...extractSpeech(t.final.narration)].some(s => normalizeText(s).includes(q)) || TRYING.test(q))
+        fail('DEED_NOT_CONFIRMED', 'Цитата — слова персонажа или намерение, а не случившееся: исход они не подтверждают.');
+      if (!normalizeText(t.final.narration).includes(q)) fail('QUOTE_NOT_IN_SOURCE', 'Цитаты нет в повествовании этого хода.');
+      const source = {turn_id: t.turn_id, quote: input.quote, by: principal.id};
+      const witnesses = (t.present ?? []).filter(x => state.characters[x]?.kind === 'npc');
+      if (input.deed_id) {
+        if (!['succeeded', 'failed'].includes(input.outcome)) fail('INVALID_INPUT', 'Для поступка: succeeded или failed.');
+        const d = (state.deeds ?? []).find(x => x.id === input.deed_id) ?? fail('NOT_FOUND', 'Поступок не найден.');
+        if (!d.good || !['attempted', 'partial'].includes(d.outcome)) fail('INVALID_STATE', `Исход уже известен: ${d.outcome}.`);
+        if (d.turn_id && t.seq < state.turns[d.turn_id].seq) fail('INVALID_INPUT', 'Подтверждающий ход раньше самого поступка.');
+        const c = confirmDeed({state, deed: d, outcome: input.outcome, witnesses});
+        const mind = new Mind(state);
+        for (const w of witnesses) mind.remember(w, {kind: 'observation', claim: deedClaim(c.deed), source: 'self', reliability: 0.9, circumstances: 'стало ясно, чем кончилось'});
+        const h = mind.consequences();
+        emit('outcome_confirmed', {deed: {id: d.id, outcome: input.outcome, value: c.deed.value}, source, appraisals: c.appraisals,
+          consequences: {...h, relation_deltas: [...h.relation_deltas, ...c.deltas], intentions: [...h.intentions, ...c.intentions]}});
+        return {deed_id: d.id, outcome: input.outcome};
+      }
+      if (!['fulfilled', 'partial', 'impossible', 'cancelled'].includes(input.outcome)) fail('INVALID_INPUT', 'Для обязательства: fulfilled, partial, impossible или cancelled.');
+      const o = (state.obligations ?? []).find(x => x.id === input.obligation_id) ?? fail('NOT_FOUND', 'Обязательство не найдено.');
+      if (!PENDING.has(o.status)) fail('INVALID_STATE', `Обязательство уже завершено (${o.status}).`);
+      if (o.turn_id && t.seq <= state.turns[o.turn_id].seq) fail('INVALID_INPUT', 'Подтверждающий ход должен быть позже обещания.');
+      const at = epochMs(state) + (t.ends_ms ?? t.started_ms), knows = (t.present ?? []).includes(o.to) && state.characters[o.to]?.status === 'alive';
+      const inTime = o.due_ms === null || at <= o.due_ms + o.window_ms;
+      const status = input.outcome === 'fulfilled' && !inTime ? 'fulfilled_late' : input.outcome;
+      const part = input.outcome === 'partial' ? (o.status === 'partial' ? 0 : 0.5) : input.outcome === 'fulfilled' ? (o.status === 'partial' ? 0.5 : 1) : 0;
+      const d = knows ? keptDelta(state, o, part * (inTime ? 1 : 0.3)) : null;
+      emit('outcome_confirmed', {source, consequences: {relation_deltas: d ? [d] : [], obligations: {updates: [{id: o.id, status, at_ms: at, turn_id: t.turn_id, note: 'confirmed', result: input.quote, creditor_knows: knows}]}}});
+      return {obligation_id: o.id, outcome: status};
     });
   },
 
@@ -291,9 +346,13 @@ export const liteHandlers = {
     const c = this.constitution.current();
     const v35 = isV35(state);
     const at = ms => { const g = gameTime({...state, clock: {...state.clock, social_hours: ms / 3_600_000}}); return `${g.date}, ${g.time}`; };
+    const v36 = isV36(state), abs = ms => at(ms - epochMs(state));
+    const nameOf = x => state.characters[x]?.name ?? x;
+    /** v3.6: о чём обращение — то, что NPC сам знает: за что благодарит, какое обещание помнит. */
+    const regarding = i => (state.deeds ?? []).find(d => d.id === i.deed_id)?.value ?? (state.obligations ?? []).find(o => o.id === i.obligation)?.what;
     const contacts = full ? state.intentions.filter(i => i.status === 'active' && i.kind === 'contact_player').map(i => ({
       intention_id: i.id, from: i.npc, from_name: state.characters[i.npc]?.name, to: i.about, mode: i.mode,
-      hint: CONTACT_HINTS[i.mode],
+      hint: CONTACT_HINTS[i.mode], ...(v36 ? {status: i.contact_status ?? 'planned', ...(regarding(i) ? {regarding: regarding(i)} : {})} : {}),
       // v3.5 (правка Р7): когда обращение появилось и правило содержания. Чувства NPC (основание) по-прежнему скрыты:
       // повод виден только из самого вида обращения (hint).
       ...(v35 ? {...(i.created_ms !== undefined ? {since: at(i.created_ms - epochMs(state))} : {}),
@@ -309,6 +368,13 @@ export const liteHandlers = {
       // Компактно: уровни исполнения статей без пояснений — полный текст и пояснения в get_constitution (читается в начале чата).
       constitution: compact ? constitutionBrief(c) : constitutionSummary(c),
       incoming_contacts: contacts,
+      // v3.6: чем кончились недавние обращения; обязательства с участием игрока; поступки игрока без подтверждённого исхода.
+      ...(v36 && full ? {
+        contact_history: state.intentions.filter(i => i.contact_log && i.status !== 'active' && nowMs(state) - i.contact_log.at(-1).at_ms <= 7 * 24 * 3_600_000).slice(-10)
+          .map(i => ({intention_id: i.id, from: i.npc, from_name: nameOf(i.npc), mode: i.mode, status: i.contact_status, at: abs(i.contact_log.at(-1).at_ms)})),
+        obligations: obligationsView(state, abs),
+        unconfirmed_deeds: (state.deeds ?? []).filter(d => d.good && ['attempted', 'partial'].includes(d.outcome) && state.characters[d.actor]?.kind === 'player').slice(-5)
+          .map(d => ({deed_id: d.id, what: d.value, turn_id: d.turn_id}))} : {}),
       // v3.2: длительность хода и смысл строки оформления.
       ...(compact ? {} : {turn_time: {stamp_means: 'начало хода', duration: 'submit_action.duration_seconds (обязательно; 0 — мгновенно; OOC, «перепиши», отозванные и несохранённые ходы времени не занимают)',
         manual: 'advance_time — только время вне хода (перемотка, сон, дорога); время хода туда не добавляйте'}}), // компактно: это есть в инструкции сервера

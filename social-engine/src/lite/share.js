@@ -52,7 +52,7 @@ export function shareCandidates({mind, x, listenerId, told, knowsSubject = () =>
 /** Склонность x рассказать сведение m при встрече: болтливость, скрытность (обвинения третьих — деликатнее), доверие к слушателю. */
 export function shareChance(x, m, trustInListener) {
   const cog = x.personality.cognition;
-  const sensitive = m.claim.predicate === 'did' ? 1 : 0.3;
+  const sensitive = m.claim.predicate === 'did' && !m.claim.good ? 1 : 0.3; // v3.6: хорошее о третьем — не щекотливое сведение
   return round(clamp((0.15 + 0.5 * cog.gossip) * (1 - 0.6 * cog.discretion * sensitive) * (trustInListener / 100 + 0.3) / 1.3, 0, 0.9), 4);
 }
 
@@ -70,7 +70,7 @@ export function hear(mind, {teller, listener, m, trust, circumstances, factor = 
 export const HEARSAY = Object.freeze({MIN_SEVERITY: 3, trust: -6, respect: -4, dislike: 4});
 export function hearsayEffect(m, severityScale = 5) {
   const c = m.claim;
-  if (c.predicate !== 'did' || c.negated || (c.severity ?? 0) < HEARSAY.MIN_SEVERITY) return null;
+  if (c.predicate !== 'did' || c.negated || c.good || (c.severity ?? 0) < HEARSAY.MIN_SEVERITY) return null;
   const k = (c.severity / severityScale) * m.reliability;
   return {trust: round(HEARSAY.trust * k, 2), respect: round(HEARSAY.respect * k, 2), dislike: round(HEARSAY.dislike * k, 2)};
 }
@@ -84,7 +84,7 @@ export const WARN = Object.freeze({MIN_TRUST: 40, MIN_CHANCE: 0.5});
 export function warnCandidate({mind, intention, listenerId, told, x}) {
   if (listenerId === intention.about || listenerId === intention.victim) return null;
   const withdrawn = mind.retracted(x.id);
-  return mind.memoriesOf(x.id).filter(m => !withdrawn.has(m.id) && m.claim.predicate === 'did' && !m.claim.negated && m.claim.subject === intention.about
+  return mind.memoriesOf(x.id).filter(m => !withdrawn.has(m.id) && m.claim.predicate === 'did' && !m.claim.negated && !m.claim.good && m.claim.subject === intention.about
     && (m.claim.concerns ?? []).includes(intention.victim) && m.reliability >= SHARE.MIN_RELIABILITY && m.source !== listenerId
     && !told.has(toldKey(x.id, listenerId, m.claim)))
     .sort((a, b) => (b.claim.severity ?? 0) - (a.claim.severity ?? 0) || a.id.localeCompare(b.id, 'en', {numeric: true}))[0] ?? null;

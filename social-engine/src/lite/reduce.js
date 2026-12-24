@@ -1,6 +1,7 @@
 import {reduceLiteTime} from './time.js';
 import {applyConsequences} from '../social/resolve.js';
-import {absMs, isV34} from './rules.js';
+import {absMs, isV34, isV36} from './rules.js';
+import {applyDeeds} from './deeds.js';
 import {applyScene} from './scene.js';
 import {reduceAmbience} from './ambience.js';
 // Чистые изменения состояния для событий режима «Живой мир Lite» (без времени, случайности и сети).
@@ -21,6 +22,12 @@ export function reduceLite(state, type, p) {
     }
     case 'contact_marked': {
       const i = state.intentions.find(x => x.id === p.intention_id);
+      if (isV36(state)) {
+        // Попытка и доставка — разные вещи; ответ возможен только на доставленное.
+        i.contact_status = p.outcome;
+        (i.contact_log ??= []).push({status: p.outcome, at_ms: absMs(state)});
+        if (p.outcome === 'attempted' || p.outcome === 'answered') return true;
+      }
       Object.assign(i, {status: p.outcome === 'delivered' ? 'done' : 'abandoned', outcome: p.outcome, closed_turn_seq: p.turn_seq, ...(isV34(state) ? {closed_ms: absMs(state)} : {})});
       return true;
     }
@@ -32,6 +39,20 @@ export function reduceLite(state, type, p) {
       return true;
     }
     case 'agenda_period': applyConsequences(state, p.agenda); return true;
+    // v3.6: взаимность и ожидание между ходами; ход обязательств по времени и присутствию; подтверждённый исход; обоснованный разбор.
+    case 'mutual_period': applyConsequences(state, p.mutual); return true;
+    case 'obligations_updated': applyConsequences(state, {relation_deltas: p.deltas, obligations: {updates: p.updates}}); return true;
+    case 'outcome_confirmed': {
+      if (p.deed) {
+        Object.assign(state.deeds.find(d => d.id === p.deed.id), {outcome: p.deed.outcome, value: p.deed.value, confirmed: p.source});
+        applyDeeds(state, {appraisals: p.appraisals});
+      }
+      applyConsequences(state, p.consequences);
+      return true;
+    }
+    case 'interpretation_overridden':
+      (state.interpretation_overrides ??= []).push(...p.items.map(x => ({turn_id: p.turn_id, by: p.by, ...x})));
+      return true;
     case 'scene_minutes': applyScene(state, p.scene); if (p.hidden) applyConsequences(state, p.hidden); return true;
     case 'goal_set': {
       const npc = state.characters[p.npc];

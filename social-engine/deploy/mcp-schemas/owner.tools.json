@@ -29,7 +29,7 @@
     "place.describe",
     "place.amend"
   ],
-  "tool_count": 48,
+  "tool_count": 49,
   "tools": [
     {
       "name": "list_universes",
@@ -111,7 +111,8 @@
             "enum": [
               "lite-3.3",
               "lite-3.4",
-              "lite-3.5"
+              "lite-3.5",
+              "lite-3.6"
             ]
           },
           "places": {
@@ -623,7 +624,15 @@
                               "make_amends",
                               "persuade",
                               "leave",
-                              "ignore"
+                              "ignore",
+                              "rescue",
+                              "care",
+                              "refuse_help",
+                              "state_intention",
+                              "state_assumption",
+                              "reschedule_promise",
+                              "explain_delay",
+                              "deliver_message"
                             ]
                           },
                           "maxItems": 40,
@@ -667,7 +676,15 @@
                               "make_amends",
                               "persuade",
                               "leave",
-                              "ignore"
+                              "ignore",
+                              "rescue",
+                              "care",
+                              "refuse_help",
+                              "state_intention",
+                              "state_assumption",
+                              "reschedule_promise",
+                              "explain_delay",
+                              "deliver_message"
                             ]
                           },
                           "maxItems": 40,
@@ -765,7 +782,15 @@
                               "make_amends",
                               "persuade",
                               "leave",
-                              "ignore"
+                              "ignore",
+                              "rescue",
+                              "care",
+                              "refuse_help",
+                              "state_intention",
+                              "state_assumption",
+                              "reschedule_promise",
+                              "explain_delay",
+                              "deliver_message"
                             ]
                           },
                           "maxItems": 40,
@@ -887,7 +912,15 @@
                               "make_amends",
                               "persuade",
                               "leave",
-                              "ignore"
+                              "ignore",
+                              "rescue",
+                              "care",
+                              "refuse_help",
+                              "state_intention",
+                              "state_assumption",
+                              "reschedule_promise",
+                              "explain_delay",
+                              "deliver_message"
                             ]
                           },
                           "maxItems": 20,
@@ -1118,6 +1151,9 @@
                                               },
                                               "maxItems": 10,
                                               "minItems": 0
+                                            },
+                                            "good": {
+                                              "type": "boolean"
                                             }
                                           },
                                           "required": [
@@ -1195,6 +1231,9 @@
                                   },
                                   "maxItems": 10,
                                   "minItems": 0
+                                },
+                                "good": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -1387,7 +1426,15 @@
                             "make_amends",
                             "persuade",
                             "leave",
-                            "ignore"
+                            "ignore",
+                            "rescue",
+                            "care",
+                            "refuse_help",
+                            "state_intention",
+                            "state_assumption",
+                            "reschedule_promise",
+                            "explain_delay",
+                            "deliver_message"
                           ]
                         },
                         "maxItems": 40,
@@ -1945,7 +1992,15 @@
                               "make_amends",
                               "persuade",
                               "leave",
-                              "ignore"
+                              "ignore",
+                              "rescue",
+                              "care",
+                              "refuse_help",
+                              "state_intention",
+                              "state_assumption",
+                              "reschedule_promise",
+                              "explain_delay",
+                              "deliver_message"
                             ]
                           },
                           "maxItems": 40,
@@ -1989,7 +2044,15 @@
                               "make_amends",
                               "persuade",
                               "leave",
-                              "ignore"
+                              "ignore",
+                              "rescue",
+                              "care",
+                              "refuse_help",
+                              "state_intention",
+                              "state_assumption",
+                              "reschedule_promise",
+                              "explain_delay",
+                              "deliver_message"
                             ]
                           },
                           "maxItems": 40,
@@ -2087,7 +2150,15 @@
                               "make_amends",
                               "persuade",
                               "leave",
-                              "ignore"
+                              "ignore",
+                              "rescue",
+                              "care",
+                              "refuse_help",
+                              "state_intention",
+                              "state_assumption",
+                              "reschedule_promise",
+                              "explain_delay",
+                              "deliver_message"
                             ]
                           },
                           "maxItems": 40,
@@ -2209,7 +2280,15 @@
                               "make_amends",
                               "persuade",
                               "leave",
-                              "ignore"
+                              "ignore",
+                              "rescue",
+                              "care",
+                              "refuse_help",
+                              "state_intention",
+                              "state_assumption",
+                              "reschedule_promise",
+                              "explain_delay",
+                              "deliver_message"
                             ]
                           },
                           "maxItems": 20,
@@ -2440,6 +2519,9 @@
                                               },
                                               "maxItems": 10,
                                               "minItems": 0
+                                            },
+                                            "good": {
+                                              "type": "boolean"
                                             }
                                           },
                                           "required": [
@@ -2517,6 +2599,9 @@
                                   },
                                   "maxItems": 10,
                                   "minItems": 0
+                                },
+                                "good": {
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -2709,7 +2794,15 @@
                             "make_amends",
                             "persuade",
                             "leave",
-                            "ignore"
+                            "ignore",
+                            "rescue",
+                            "care",
+                            "refuse_help",
+                            "state_intention",
+                            "state_assumption",
+                            "reschedule_promise",
+                            "explain_delay",
+                            "deliver_message"
                           ]
                         },
                         "maxItems": 40,
@@ -3463,7 +3556,15 @@
                     "make_amends",
                     "persuade",
                     "leave",
-                    "ignore"
+                    "ignore",
+                    "rescue",
+                    "care",
+                    "refuse_help",
+                    "state_intention",
+                    "state_assumption",
+                    "reschedule_promise",
+                    "explain_delay",
+                    "deliver_message"
                   ]
                 },
                 "target": {
@@ -3488,6 +3589,179 @@
                     "normal",
                     "loud"
                   ]
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "attempted",
+                    "partial",
+                    "succeeded",
+                    "failed"
+                  ]
+                },
+                "circumstances": {
+                  "type": "object",
+                  "properties": {
+                    "quote": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "minLength": 1
+                    },
+                    "risk": {
+                      "type": "string",
+                      "enum": [
+                        "some",
+                        "high"
+                      ]
+                    },
+                    "unwanted": {
+                      "type": "boolean"
+                    },
+                    "for_gain": {
+                      "type": "boolean"
+                    },
+                    "unable": {
+                      "type": "boolean"
+                    },
+                    "harmed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "maxItems": 10,
+                      "minItems": 1
+                    }
+                  },
+                  "required": [
+                    "quote"
+                  ],
+                  "additionalProperties": false
+                },
+                "promise": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "return",
+                        "do",
+                        "deliver"
+                      ]
+                    },
+                    "what": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "minLength": 1
+                    },
+                    "due_in_minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 525600
+                    },
+                    "window_minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 525600
+                    },
+                    "condition": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "minLength": 1
+                    },
+                    "recipient": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "message": {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^([A-Za-z0-9_.:-]+|\\?)$"
+                        },
+                        "predicate": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40,
+                          "pattern": "^[a-z_]+$"
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 120,
+                          "minLength": 1
+                        },
+                        "slot": {
+                          "type": "string",
+                          "maxLength": 60,
+                          "minLength": 1
+                        },
+                        "negated": {
+                          "type": "boolean"
+                        },
+                        "place": {
+                          "type": "string",
+                          "maxLength": 120,
+                          "minLength": 1
+                        },
+                        "severity": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5
+                        },
+                        "concerns": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "pattern": "^[A-Za-z0-9_.:-]+$"
+                          },
+                          "maxItems": 10,
+                          "minItems": 0
+                        },
+                        "good": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "subject",
+                        "predicate",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                "obligation_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "interpretation_override": {
+                  "type": "object",
+                  "properties": {
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 1000,
+                      "minLength": 10
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -3566,6 +3840,9 @@
                       },
                       "maxItems": 10,
                       "minItems": 0
+                    },
+                    "good": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -3799,7 +4076,15 @@
                     "make_amends",
                     "persuade",
                     "leave",
-                    "ignore"
+                    "ignore",
+                    "rescue",
+                    "care",
+                    "refuse_help",
+                    "state_intention",
+                    "state_assumption",
+                    "reschedule_promise",
+                    "explain_delay",
+                    "deliver_message"
                   ]
                 },
                 "target": {
@@ -3824,6 +4109,179 @@
                     "normal",
                     "loud"
                   ]
+                },
+                "outcome": {
+                  "type": "string",
+                  "enum": [
+                    "attempted",
+                    "partial",
+                    "succeeded",
+                    "failed"
+                  ]
+                },
+                "circumstances": {
+                  "type": "object",
+                  "properties": {
+                    "quote": {
+                      "type": "string",
+                      "maxLength": 2000,
+                      "minLength": 1
+                    },
+                    "risk": {
+                      "type": "string",
+                      "enum": [
+                        "some",
+                        "high"
+                      ]
+                    },
+                    "unwanted": {
+                      "type": "boolean"
+                    },
+                    "for_gain": {
+                      "type": "boolean"
+                    },
+                    "unable": {
+                      "type": "boolean"
+                    },
+                    "harmed": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[A-Za-z0-9_.:-]+$"
+                      },
+                      "maxItems": 10,
+                      "minItems": 1
+                    }
+                  },
+                  "required": [
+                    "quote"
+                  ],
+                  "additionalProperties": false
+                },
+                "promise": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "return",
+                        "do",
+                        "deliver"
+                      ]
+                    },
+                    "what": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "minLength": 1
+                    },
+                    "due_in_minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 525600
+                    },
+                    "window_minutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 525600
+                    },
+                    "condition": {
+                      "type": "string",
+                      "maxLength": 300,
+                      "minLength": 1
+                    },
+                    "recipient": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 100,
+                      "pattern": "^[A-Za-z0-9_.:-]+$"
+                    },
+                    "message": {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 100,
+                          "pattern": "^([A-Za-z0-9_.:-]+|\\?)$"
+                        },
+                        "predicate": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 40,
+                          "pattern": "^[a-z_]+$"
+                        },
+                        "value": {
+                          "type": "string",
+                          "maxLength": 120,
+                          "minLength": 1
+                        },
+                        "slot": {
+                          "type": "string",
+                          "maxLength": 60,
+                          "minLength": 1
+                        },
+                        "negated": {
+                          "type": "boolean"
+                        },
+                        "place": {
+                          "type": "string",
+                          "maxLength": 120,
+                          "minLength": 1
+                        },
+                        "severity": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 5
+                        },
+                        "concerns": {
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100,
+                            "pattern": "^[A-Za-z0-9_.:-]+$"
+                          },
+                          "maxItems": 10,
+                          "minItems": 0
+                        },
+                        "good": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "subject",
+                        "predicate",
+                        "value"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                },
+                "obligation_id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100,
+                  "pattern": "^[A-Za-z0-9_.:-]+$"
+                },
+                "interpretation_override": {
+                  "type": "object",
+                  "properties": {
+                    "reason": {
+                      "type": "string",
+                      "maxLength": 1000,
+                      "minLength": 10
+                    }
+                  },
+                  "required": [
+                    "reason"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -3902,6 +4360,9 @@
                       },
                       "maxItems": 10,
                       "minItems": 0
+                    },
+                    "good": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -4515,6 +4976,9 @@
                 },
                 "maxItems": 10,
                 "minItems": 0
+              },
+              "good": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -4623,6 +5087,9 @@
                 },
                 "maxItems": 10,
                 "minItems": 0
+              },
+              "good": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -4754,6 +5221,9 @@
                 },
                 "maxItems": 10,
                 "minItems": 0
+              },
+              "good": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -5354,7 +5824,8 @@
                 "enum": [
                   "lite-3.3",
                   "lite-3.4",
-                  "lite-3.5"
+                  "lite-3.5",
+                  "lite-3.6"
                 ]
               }
             },
@@ -5516,7 +5987,15 @@
                                 "make_amends",
                                 "persuade",
                                 "leave",
-                                "ignore"
+                                "ignore",
+                                "rescue",
+                                "care",
+                                "refuse_help",
+                                "state_intention",
+                                "state_assumption",
+                                "reschedule_promise",
+                                "explain_delay",
+                                "deliver_message"
                               ]
                             },
                             "maxItems": 40,
@@ -5560,7 +6039,15 @@
                                 "make_amends",
                                 "persuade",
                                 "leave",
-                                "ignore"
+                                "ignore",
+                                "rescue",
+                                "care",
+                                "refuse_help",
+                                "state_intention",
+                                "state_assumption",
+                                "reschedule_promise",
+                                "explain_delay",
+                                "deliver_message"
                               ]
                             },
                             "maxItems": 40,
@@ -5658,7 +6145,15 @@
                                 "make_amends",
                                 "persuade",
                                 "leave",
-                                "ignore"
+                                "ignore",
+                                "rescue",
+                                "care",
+                                "refuse_help",
+                                "state_intention",
+                                "state_assumption",
+                                "reschedule_promise",
+                                "explain_delay",
+                                "deliver_message"
                               ]
                             },
                             "maxItems": 40,
@@ -5780,7 +6275,15 @@
                                 "make_amends",
                                 "persuade",
                                 "leave",
-                                "ignore"
+                                "ignore",
+                                "rescue",
+                                "care",
+                                "refuse_help",
+                                "state_intention",
+                                "state_assumption",
+                                "reschedule_promise",
+                                "explain_delay",
+                                "deliver_message"
                               ]
                             },
                             "maxItems": 20,
@@ -6011,6 +6514,9 @@
                                                 },
                                                 "maxItems": 10,
                                                 "minItems": 0
+                                              },
+                                              "good": {
+                                                "type": "boolean"
                                               }
                                             },
                                             "required": [
@@ -6088,6 +6594,9 @@
                                     },
                                     "maxItems": 10,
                                     "minItems": 0
+                                  },
+                                  "good": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -6280,7 +6789,15 @@
                               "make_amends",
                               "persuade",
                               "leave",
-                              "ignore"
+                              "ignore",
+                              "rescue",
+                              "care",
+                              "refuse_help",
+                              "state_intention",
+                              "state_assumption",
+                              "reschedule_promise",
+                              "explain_delay",
+                              "deliver_message"
                             ]
                           },
                           "maxItems": 40,
@@ -6742,6 +7259,9 @@
                       },
                       "maxItems": 10,
                       "minItems": 0
+                    },
+                    "good": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -6960,6 +7480,9 @@
                       },
                       "maxItems": 10,
                       "minItems": 0
+                    },
+                    "good": {
+                      "type": "boolean"
                     }
                   },
                   "required": [
@@ -7435,6 +7958,9 @@
                     },
                     "maxItems": 10,
                     "minItems": 0
+                  },
+                  "good": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -7639,6 +8165,9 @@
                                     },
                                     "maxItems": 10,
                                     "minItems": 0
+                                  },
+                                  "good": {
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -7716,6 +8245,9 @@
                         },
                         "maxItems": 10,
                         "minItems": 0
+                      },
+                      "good": {
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -7999,7 +8531,7 @@
     },
     {
       "name": "mark_contact",
-      "description": "Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл. Lite v3.5: отмечайте после сохранения хода, в котором оно показано (при незавершённом ходе — TURN_PENDING).",
+      "description": "Рассказчик: обращение NPC к игроку (сообщение, приглашение, претензия) показано в игре или потеряло смысл. Lite v3.5: отмечайте после сохранения хода, в котором оно показано (при незавершённом ходе — TURN_PENDING). Lite v3.6: attempted — попытка не дошла (не взял трубку, не застал), обращение остаётся; delivered — дошло; answered — игрок ответил на доставленное.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -8030,7 +8562,9 @@
             "type": "string",
             "enum": [
               "delivered",
-              "expired"
+              "expired",
+              "attempted",
+              "answered"
             ]
           }
         },
@@ -8040,6 +8574,81 @@
           "expected_revision",
           "intention_id",
           "outcome"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "idempotentHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      }
+    },
+    {
+      "name": "record_outcome",
+      "description": "Lite v3.6: подтвердить исход попытки (deed_id: succeeded|failed) или обязательства (obligation_id: fulfilled|partial|impossible|cancelled) тем, что произошло в сохранённом ходе (quote — дословно из повествования этого хода, не из слов персонажа о себе). Слова «я спас» или «сделал» исходом не являются. Узнают об исходе только участники хода.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "universe_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "expected_revision": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000000
+          },
+          "deed_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "obligation_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "failed",
+              "fulfilled",
+              "partial",
+              "impossible",
+              "cancelled"
+            ]
+          },
+          "turn_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_.:-]+$"
+          },
+          "quote": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "operation_id",
+          "universe_id",
+          "expected_revision",
+          "outcome",
+          "turn_id",
+          "quote"
         ],
         "additionalProperties": false
       },

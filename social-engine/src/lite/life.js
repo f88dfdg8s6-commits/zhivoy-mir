@@ -39,7 +39,7 @@ const JEALOUS_AT = 0.5, EASED_AT = 0.35; // порог толкования «и
 const BLOCKING = ['no_contact', 'no_cooperation', 'relationship_ended'];
 const PREDICATES = new Set(['romance', 'flirted']); // интерес (чувство) и поступок (флирт) — раздельные утверждения
 const FLIRT_WEIGHT = 0.6; // сведение о флирте — лишь частичное основание думать о романе
-const TRUST_ACTS = new Set(['help', 'defend', 'keep_promise']);
+const TRUST_ACTS = new Set(['help', 'defend', 'keep_promise', 'rescue', 'care']);
 const ROMANTIC_ACTS = new Set(['flirt', 'compliment']);
 
 const social = c => c?.personality?.social ?? null;

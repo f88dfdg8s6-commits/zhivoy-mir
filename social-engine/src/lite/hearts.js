@@ -58,6 +58,7 @@ export function fidelity(state, npc, other) {
 /** Предельный вклад первого события каждого вида в каждое чувство. Исполненные вдвоём шаги умножаются на то, как они прошли. */
 export const PULL = Object.freeze({
   met: {romance: 8, attraction: 10}, talk: {romance: 8, attachment: 10, attraction: 3}, bonding: {romance: 8, attachment: 10, attraction: 3}, cared: {attachment: 10, romance: 6},
+  /** Проведённое вместе время — те же чувства, что удачный разговор, но пережитое вдвоём: см. SHARED. */ outing: {romance: 8, attachment: 10, attraction: 3},
   compliment: {romance: 3, attraction: 1}, gift: {romance: 3, attachment: 2}, flirt: {romance: 8, attraction: 6}, confessed: {romance: 8, love: 8},
   date: {romance: 14, attachment: 10, attraction: 8, love: 8}, embrace: {attachment: 8, romance: 5, love: 4, attraction: 3},
   kiss: {romance: 10, attraction: 10, attachment: 5, love: 5}, intimacy: {attraction: 8, attachment: 8, romance: 6, love: 6}, couple: {attachment: 12, romance: 8, love: 12}
@@ -65,7 +66,7 @@ export const PULL = Object.freeze({
 /** Встреча прошла по-настоящему хорошо для обоих: порог настроения разговора. */
 export const GOOD_TALK = 0.5;
 /** Слова, подарки и чужая инициатива — одностороннее: повтор сходится. Пережитое вдвоём по согласию — медленнее. */
-const SHARED = new Set(['date', 'embrace', 'kiss', 'intimacy']);
+const SHARED = new Set(['outing', 'date', 'embrace', 'kiss', 'intimacy']);
 /** Независимые события: только они дают новый контекст после отказа (не слова, не подарки, не время). */
 const MILESTONES = ['bonding', 'cared', 'date', 'embrace', 'kiss', 'intimacy', 'couple'];
 export const heartKey = (a, b) => `${a}>${b}`;

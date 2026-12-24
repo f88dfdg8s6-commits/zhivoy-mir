@@ -8,6 +8,7 @@
 import {attachment, relation} from '../social/state.js';
 import {clamp, round} from '../util.js';
 import {valueScore} from './deeds.js';
+import {feelings} from './hearts.js';
 
 const DAY = 24 * 3_600_000, PERIOD_MS = 8 * 3_600_000;
 /** Доля встреч, в которых у одного из двоих есть бытовая мелочь, с которой можно помочь. */
@@ -15,11 +16,36 @@ export const EVERYDAY = 0.15;
 /** Недавнее, от чего человек расстроен: кому досталось — в журнале это from или to. */
 const UPSET = {npc_rejected: 'to', npc_breakup: 'to', npc_quarrel: 'both', goal_failed: 'from'};
 
+/** Есть ли у x дело, для которого нужна помощь именно y: корысть бывает только при наличии выгоды. */
+export const hasUse = (state, x, y) => (state.goals[x] ?? []).some(g => g.status === 'active' && g.aim && g.progress && (g.aim.stages[g.progress.stage]?.requires ?? [])
+  .some((q, j) => q.kind === 'help' && !g.progress.done[`${g.aim.stages[g.progress.stage].id}:${j}`] && (q.any_of ?? [q.who]).includes(y)));
+/**
+ * Почему x помогает: симпатия, долг, расчёт, желание понравиться или обычная отзывчивость. Мотив — то, что весит больше
+ * всего у этого человека к этому человеку; случайность не участвует. Знает его только сам x (и журнал владельца).
+ */
+export function motiveOf(state, x, y, kind = 'help') {
+  const npc = state.characters[x], r = feelings(state, x, y), T = npc.personality.temperament;
+  const list = [['kindness', 0.6 * T.warmth], ['duty', 0.5 * Math.max(0, valueScore(npc, kind))], ['sympathy', 0.3 * attachment(npc, y) + 0.8 * Math.max(0, r.sympathy - 50) / 50],
+    ['impress', 0.8 * Math.max(r.romance, r.attraction) / 100], ['gain', hasUse(state, x, y) ? 0.5 * (1 - T.warmth) + 0.2 : 0]];
+  return list.reduce((m, q) => (q[1] > m[1] ? q : m))[0];
+}
+/** Чем кончилось: мелочь и участие удаются, настоящее дело — смотря по усердию. */
+export function effort(npc, need, roll) {
+  if (need !== 'project') return 'succeeded';
+  const good = 0.6 + 0.35 * (npc.personality.cognition?.diligence ?? 0.5);
+  return roll < good ? 'succeeded' : roll < good + (1 - good) / 2 ? 'partial' : 'failed';
+}
+/** Принимает ли y помощь: от неприятного или подозрительного ему человека — может и не принять. */
+export function accepts(state, y, x) {
+  const r = relation(state, y, x), sus = state.characters[y].personality.cognition?.suspicion ?? 0.5;
+  return Math.max(r.resentment, r.dislike) < 45 && r.fear < 30 && r.trust >= 30 * sus;
+}
 /** Склонность x помочь y самому: 0..0.9. */
 export function willingness(state, x, y, kind = 'help') {
   const npc = state.characters[x], r = relation(state, x, y), T = npc.personality.temperament;
   if (Math.max(r.resentment, r.dislike) >= 60 || r.fear >= 40) return 0;
   const v = 0.6 * T.warmth + 0.3 * valueScore(npc, kind) + 0.2 * attachment(npc, y) + 0.2 * (r.sympathy - 50) / 50 + 0.1 * (r.cooperation - 50) / 50
+    + (hasUse(state, x, y) ? 0.25 * (1 - T.warmth) : 0) // холодному помощь выгодна, когда этот человек нужен ему самому
     - Math.max(r.resentment, r.dislike, r.irritation) / 100;
   return round(clamp(v, 0, 0.9), 4);
 }

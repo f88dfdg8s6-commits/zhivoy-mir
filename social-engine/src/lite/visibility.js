@@ -8,7 +8,7 @@ import {isAlive, isNpc, relation} from '../social/state.js';
 import {partnerOf} from './hearts.js';
 
 /** Обычные события: участник может сам упомянуть о них. */
-const PLAIN = new Set(['npc_met', 'npc_chat', 'npc_bonding', 'npc_quarrel', 'npc_confronted', 'npc_apologized', 'npc_protected', 'npc_thanked', 'npc_offered_help', 'npc_repaid', 'npc_helped', 'npc_offered_aid',
+const PLAIN = new Set(['npc_met', 'npc_chat', 'npc_bonding', 'npc_quarrel', 'npc_confronted', 'npc_apologized', 'npc_protected', 'npc_thanked', 'npc_offered_help', 'npc_repaid', 'npc_helped', 'npc_outing', 'npc_goal_help', 'npc_offered_aid',
   'npc_delivered', 'npc_visited', 'npc_stood_up', 'npc_conflict', 'goal_stage_done', 'goal_achieved', 'goal_failed']);
 /** Личное: рассказывают не всякому — нужны доверие и открытый характер; тайну пары участники не выдают. */
 const INTIMATE = new Set(['npc_date', 'npc_couple', 'npc_breakup', 'npc_confession', 'npc_rejected', 'npc_flirt']);
@@ -18,7 +18,7 @@ const secret = (state, e) => e.while_in_couple || (state.bonds ?? []).some(b => 
 /** Мог бы npc сам рассказать игроку об этом событии своей жизни. */
 export function wouldTell(state, npcId, player, e) {
   const npc = state.characters[npcId];
-  if (!isNpc(npc) || !isAlive(npc) || ![e.from, e.to].includes(npcId)) return false;
+  if (!isNpc(npc) || !isAlive(npc) || ![e.from, e.to].includes(npcId) || e.concealed) return false; // тайную помощь не выдаёт ни помощник, ни тот, кто не знает, чья она
   const trust = relation(state, npcId, player).trust;
   if (PLAIN.has(e.kind)) return trust >= TRUSTED.PLAIN;
   if (!INTIMATE.has(e.kind) || secret(state, e)) return false;

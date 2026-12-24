@@ -9,9 +9,10 @@ import {activeDecisions, addDelta, attachment, isAlive, isNpc, relation} from '.
 import {Mind} from '../cognition/mind.js';
 import {propKey} from '../cognition/props.js';
 import {clamp, hashOf, round, seededRandom} from '../util.js';
-import {GOOD_WEIGHT, OUTCOME_K, appraiseGood, deedClaim, deedIntentions, deedName} from './deeds.js';
+import {GOOD_WEIGHT, OUTCOME_K, appraiseGood, deedClaim, deedIntentions, deedName, foundClaim} from './deeds.js';
 import {injuryClaim, notice} from './appearance.js';
-import {occasion, willingness} from './kindness.js';
+import {accepts, effort, motiveOf, occasion, willingness} from './kindness.js';
+import {trace} from './trace.js';
 import {KIND_K, PENDING, keptDelta, upstream} from './obligations.js';
 import {whereabouts} from './whereabouts.js';
 import {SHARE, hear, toldKey, toldSet} from './share.js';
@@ -58,9 +59,13 @@ export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
   /** Поступок NPC для NPC вне сцены: та же запись, память и оценка, что у поступка игрока. */
   const deed = (kind, actor, beneficiary, scale = 1, need = null, outcome = 'succeeded', extra = {}) => {
     const d = {id: `p${period}:d${records.length + 1}`, actor, beneficiary, kind, good: true, outcome, weight: GOOD_WEIGHT[kind], ...extra, turn_id: null, period, at_ms: endMs, place: null, slot: null,
-      scene_seq: null, observers: alive(beneficiary) ? [beneficiary] : [], value: deedName(kind, outcome, nameOf(beneficiary))};
+      scene_seq: null, observers: alive(beneficiary) && !extra.concealed ? [beneficiary] : [], value: deedName(kind, outcome, nameOf(beneficiary))};
     records.push(d);
     if (!npcOk(beneficiary)) return;
+    if (extra.concealed) { // сделал незаметно: получатель находит результат и не знает, чей он
+      mind.remember(beneficiary, {kind: 'observation', claim: foundClaim(d), source: 'self', reliability: 0.6, circumstances: 'обнаружил(а) сделанное', at: {}});
+      return {d, a: null};
+    }
     const recent = (state.deeds ?? []).filter(x => x.actor === actor && x.beneficiary === beneficiary && x.kind === kind && Object.hasOwn(x.appraisals, beneficiary) && endMs - x.at_ms < MUTUAL.VISIT_EVERY_MS).length;
     // Бытовая мелочь от того же человека скоро привычна: отношения меняет не их число.
     const usual = need === 'everyday' ? state.social_log.filter(e => e.kind === 'npc_helped' && e.need === 'everyday' && e.from === actor && e.to === beneficiary).length : 0;
@@ -186,16 +191,46 @@ export function mutualPeriod({state, seed, period, weight = 1, met = []}) {
     for (const [x, y] of first ? [[a, b], [b, a]] : [[b, a], [a, b]]) {
       if (helped.has(x) || blocked(x, y) || blocked(y, x)) continue;
       const o = occasion({state, x, y, at_ms: endMs, roll});
-      if (!o || will >= willingness(state, x, y, o.kind)) continue;
+      if (!o) continue;
+      trace(`need:${o.need}`);
+      const can = willingness(state, x, y, o.kind);
+      if (can <= 0) { trace('help:unable_or_hostile'); continue; }
+      if (will >= can) { trace('help:unwilling'); continue; }
+      trace('help:decided');
       helped.add(x);
-      const {d, a: view} = deed(o.kind, x, y, o.scale, o.need);
-      push({kind: 'npc_helped', from: x, to: y, need: o.need, ...(o.cause ? {cause: o.cause} : {}), why: 'own_initiative', deed_id: d.id});
-      if (o.need === 'project') {
+      const motive = motiveOf(state, x, y, o.kind), P = C[x].personality, own = rngOf(`deed:${k}:${x}`), base = {from: x, to: y, need: o.need, ...(o.cause ? {cause: o.cause} : {}), motive};
+      // Сдержанный иногда помогает так, чтобы не узнали; с участием к расстроенному так не бывает — оно и есть разговор.
+      const hidden = o.need !== 'upset' && motive !== 'gain' && motive !== 'impress' && own() < 0.5 * Math.max(0, (P.cognition?.discretion ?? 0.5) - 0.5);
+      if (!hidden && !accepts(state, y, x)) { trace('help:refused'); push({kind: 'npc_help_refused', ...base}); addDelta(deltas, x, y, 'sympathy', -1); break; }
+      // Настоящее дело требует времени обоих; нет его сейчас — договорились на другой раз, и это обещание.
+      if (!hidden && o.need === 'project' && W.together(x, y).share * weight * PERIOD_MS < H) {
+        const what = `помочь с делом: ${(state.goals[y] ?? []).find(g => g.id === o.goal)?.text ?? ''}`.slice(0, 200);
+        if (!(state.obligations ?? []).some(q => PENDING.has(q.status) && q.from === x && q.to === y && q.act === 'help')) {
+          created.push({id: `o${++oN}`, from: x, to: y, kind: 'do', what, quote: null, turn_id: null, made_ms: endMs, due_ms: endMs + MUTUAL.REPAY_DUE_MS, window_ms: 0, condition: null, recipient: null, message: null, place_id: null,
+            known_to: [x, y].sort(), status: 'open', result: null, act: 'help'});
+          trace('help:postponed'); push({kind: 'npc_offered_help', ...base, postponed: true});
+        }
+        break;
+      }
+      const outcome = effort(C[x], o.need, own());
+      trace(`help:${outcome}`);
+      const {d, a: view} = deed(o.kind, x, y, o.scale, o.need, outcome, {motive, ...(hidden ? {concealed: true} : {})});
+      push({kind: 'npc_helped', ...base, ...(outcome === 'succeeded' ? {} : {result: outcome}), ...(hidden ? {concealed: true} : {}), why: 'own_initiative', deed_id: d.id});
+      // Помог из расчёта — просит взамен. Согласиться или нет, решает тот, кому помогли; согласие — его обязательство.
+      if (motive === 'gain' && outcome === 'succeeded') {
+        const yes = own() < Math.min(0.95, willingness(state, y, x) + 0.3);
+        trace(yes ? 'return:agreed' : 'return:declined');
+        push({kind: 'npc_asked_return', from: x, to: y, answer: yes ? 'agreed' : 'declined', deed_id: d.id});
+        if (yes) created.push({id: `o${++oN}`, from: y, to: x, kind: 'do', what: `помочь в ответ: ${nameOf(x)}`, quote: null, turn_id: null, made_ms: endMs, due_ms: endMs + MUTUAL.REPAY_DUE_MS, window_ms: 0, condition: null, recipient: null, message: null, place_id: null,
+          known_to: [x, y].sort(), status: 'open', result: null, act: 'help'});
+        else addDelta(deltas, x, y, 'irritation', 4);
+      }
+      if (o.need === 'project' && outcome !== 'failed') {
         const list = goalsSet[y] ??= structuredClone(state.goals[y]), g = list.find(q => q.id === o.goal);
-        g.progress.effort_h[o.key] = round((g.progress.effort_h[o.key] ?? 0) + HELP_HOURS, 2);
+        g.progress.effort_h[o.key] = round((g.progress.effort_h[o.key] ?? 0) + HELP_HOURS * (outcome === 'partial' ? 0.5 : 1), 2);
       }
       // За мелочь говорят спасибо сразу; за настоящее участие благодарность — обычное намерение получателя, если она возникла.
-      if (o.need !== 'everyday') intentions.push(...deedIntentions({state, npc: C[y], deed: d, gratitude: view.gratitude, label: view.label, rng: rngOf(`thanks:${d.id}`)}));
+      if (o.need !== 'everyday' && view) intentions.push(...deedIntentions({state, npc: C[y], deed: d, gratitude: view.gratitude, label: view.label, rng: rngOf(`thanks:${d.id}`)}));
       break;
     }
   }

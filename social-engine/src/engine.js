@@ -24,6 +24,7 @@ const intentionView = ({basis, topic, ...i}) => i;
 const isPrivate = (privateText, x) => { const n = normalizeText(x); return n.length > 0 && privateText.some(p => normalizeText(p).includes(n)); };
 import {DEED_NOUNS, GOOD_DEEDS, deedClaim, linkClaim, outcomeProblem} from './lite/deeds.js';
 import {guardNarration} from './lite/guard.js';
+import {examine} from './lite/integrity.js';
 import {OBLIGATION_KINDS, commitmentProblems, obligationStep, validateObligationActs} from './lite/obligations.js';
 import {deliverTo} from './lite/mutual.js';
 import {closenessProblems, closenessView, validateCloseness} from './lite/courtship.js';
@@ -658,8 +659,11 @@ export class SocialEngine {
     for (const e of this.store.events(input.universe_id, {limit: 1e9})) replay = reduce(replay, e);
     const replayHash = hashOf(replay);
     const rules = this.store.verifyRuleLog();
+    // v3.6: смысловые противоречия истории — отдельно от целостности журнала: старое сохранение остаётся рабочим и не переписывается.
+    const history = isV36(u.state) ? examine(u.state) : null, count = l => history.filter(x => x.level === l).length;
     return {ok: chain.ok && replayHash === u.state_hash && hashOf(u.state) === u.state_hash && rules.ok, chain, rules,
-      replay_matches_snapshot: replayHash === u.state_hash, snapshot_hash_valid: hashOf(u.state) === u.state_hash, revision: u.revision};
+      replay_matches_snapshot: replayHash === u.state_hash, snapshot_hash_valid: hashOf(u.state) === u.state_hash, revision: u.revision,
+      ...(history ? {history: {contradictions: count('contradiction'), uncertain: count('uncertain'), ...(CAPS[principal.role].includes('read.hidden') && history.length ? {found: history.slice(0, 100)} : {})}} : {})};
   }
 
   // ---------- Игровой ход ----------

@@ -40,7 +40,8 @@ export function resolveTurn({state, turnId, actorId, acts, seed}) {
   const witnesses = !acts.length ? [] : presentNpcs(state).filter(p => p.id !== actorId && !targets.includes(p.id) && isAlive(state.characters[p.id]));
   const v36 = isV36(state);
   // v3.6: адресат одной реплики — такой же очевидец всего остального, что происходит при нём. Зрители — для каждого свои.
-  const onlookers = t => (v36 ? presentNpcs(state).filter(p => p.id !== actorId && p.id !== t && isAlive(state.characters[p.id])).length : witnesses.length);
+  // Игрок — такой же зритель, как остальные: унижение при нём публично не меньше.
+  const onlookers = t => (v36 ? state.scene.present.filter(p => p.id !== actorId && p.id !== t && !p.concealed && isAlive(state.characters[p.id])).length : witnesses.length);
   // v3.6: совершённое и не совершённое различаются и в памяти, и в истории: попытка помочь — не помощь.
   const done = a => !v36 || !(GOOD_DEEDS.has(a.kind) || a.kind === 'keep_promise') || ['succeeded', 'partial'].includes(actOutcome(a));
   const weightOf = list => v36 ? Math.max(0, ...list.filter(a => GOOD_DEEDS.has(a.kind)).map(a => Math.max(1, Math.round(GOOD_WEIGHT[a.kind] * OUTCOME_K[actOutcome(a)])))) : 0;

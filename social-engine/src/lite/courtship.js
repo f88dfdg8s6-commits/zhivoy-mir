@@ -7,12 +7,14 @@
 // Основания решений (why, wish, чувства) — только в diagnostics и событиях: рассказчик их не получает.
 import {ACTS} from '../model/acts.js';
 import {adulthood} from '../model/character.js';
-import {addDelta, isAlive, isNpc, relation} from '../social/state.js';
+import {addDelta, isAlive, isNpc, pairHistory, relation} from '../social/state.js';
 import {Mind} from '../cognition/mind.js';
 import {clamp, fail, hashOf, normalizeText, round, seededRandom} from '../util.js';
 import {consentContradiction, spokenContradiction} from './meaning.js';
 import {absMs} from './rules.js';
 import {whereabouts} from './whereabouts.js';
+import {COMPANY, agrees, impression, invites} from './company.js';
+import {trace} from './trace.js';
 import {GOOD_TALK, agreementOf, closed, cooling, decide, feelings, fidelity, flirtLabel, flirtOutcome, heartKey, lastRefusal, milestones, ownWish, partnerOf, pull, quality, seenCount} from './hearts.js';
 
 const PERIOD_MS = 8 * 3_600_000;
@@ -354,6 +356,34 @@ export function courtshipPeriod({state, seed, period, weight = 1, met = [], talk
   }
   for (const k of talks) { const [a, b] = k.split('|'); feel(a, b, 'talk'); feel(b, a, 'talk'); }
   for (const d of (state.deeds ?? []).filter(q => q.period === period)) for (const [who, a] of Object.entries(d.appraisals)) if (a.gratitude >= 0.5 && npcOk(who)) feel(who, d.actor, 'cared');
+
+  // ---------- 1а. Провести время вместе: дружески, без условий о чувствах ----------
+  const out = new Set();
+  for (const k of [...new Set(met)].sort()) {
+    const [a, b] = k.split('|');
+    if (!npcOk(a) || !npcOk(b)) continue;
+    const r = rngOf(`company:${k}`);
+    for (const [x, y] of r() < 0.5 ? [[a, b], [b, a]] : [[b, a], [a, b]]) {
+      if (out.has(x) || out.has(y) || r() >= invites(state, x, y, endMs) * weight) continue;
+      const yes = agrees(state, y, x, r()), when = W.together(x, y), free = when.share * weight >= COMPANY.SHARE;
+      trace('company:invited');
+      if (!yes || !free) { trace(yes ? 'company:busy' : 'company:declined'); push({kind: 'npc_outing_declined', from: x, to: y, why: yes ? 'busy' : 'own_wish', at_ms: endMs}); break; }
+      out.add(x); out.add(y); trace('company:happened');
+      push({kind: 'npc_outing', from: x, to: y, at_ms: endMs, ...(when.place_id ? {place_id: when.place_id} : {})});
+      for (const [p, q] of [[x, y], [y, x]]) { const i = impression({state, seed, x: p, y: q, key: `outing:p${period}:${k}`}); add(p, q, i.delta); feel(p, q, 'outing', i.q); }
+      break;
+    }
+  }
+  // С игроком — так же: разговор и хотя бы два часа рядом. Решает игрок: за него движок никуда не ходит.
+  const spent = state.life?.presence?.period === period ? state.life.presence.ms : {};
+  for (const pl of Object.values(C).filter(c => c.kind === 'player')) for (const x of Object.keys(spent).filter(npcOk).sort()) {
+    if (Math.min(spent[x], spent[pl.id] ?? 0) < COMPANY.SHARE * PERIOD_MS) continue;
+    const at = seq => { const t = state.turns[state.turn_order.find(z => state.turns[z].seq === seq)]; return t ? Math.floor((epoch + (t.started_ms ?? 0)) / PERIOD_MS) : -1; };
+    const mine = pairHistory(state, x, pl.id).interactions.slice(-60).filter(i => at(i.turn_seq) === period);
+    if (!mine.some(i => (i.acts ?? []).some(q => TALK.has(q))) || mine.some(i => (i.acts ?? []).some(q => ACTS[q]?.severity > 0))) continue;
+    const i = impression({state, seed, x, y: pl.id, key: `outing:p${period}:${x}`});
+    add(x, pl.id, i.delta); feel(x, pl.id, 'outing', i.q);
+  }
 
   // ---------- 2. Назначенные встречи NPC: состоялись, перенесены, отменены ----------
   for (const c of (state.closeness ?? []).filter(q => q.status === 'accepted' && q.step === 'date' && npcOk(q.from) && npcOk(q.to))) {

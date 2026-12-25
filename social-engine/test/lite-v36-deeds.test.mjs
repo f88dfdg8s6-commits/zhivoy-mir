@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import {op, rev} from './helpers.mjs';
 import {liteSetup} from './lite-helpers.mjs';
 import {appraiseHeard} from '../src/lite/deeds.js';
-import {act, all, deedMemories, diff, home, play, rel, set, state, wait, world, yard} from './lite-v36-helpers.mjs';
+import {WHOM, act, all, deedMemories, diff, home, play, rel, set, state, wait, world, yard} from './lite-v36-helpers.mjs';
 
-const HELP = (target, outcome = 'succeeded', extra = {}) => act('help', target, 'доношу тяжёлые сумки до двери', {outcome, ...extra});
-const RESCUE = (target, outcome = 'succeeded', extra = {}) => act('rescue', target, 'вытаскиваю из горящей машины', {outcome, ...extra});
+const HELP = (target, outcome = 'succeeded', extra = {}) => act('help', target, `доношу тяжёлые сумки ${WHOM[target][1]} до двери`, {outcome, ...extra});
+const RESCUE = (target, outcome = 'succeeded', extra = {}) => act('rescue', target, `вытаскиваю ${WHOM[target][0]} из горящей машины`, {outcome, ...extra});
 const KEEP = ['vera', 'gleb', 'alla', 'timur', 'nina', 'stas'];
 const rejects = (f, code, re) => assert.throws(f, e => e.code === code && (!re || re.test(e.message)));
 
@@ -144,7 +144,7 @@ test('36-10 реакция зависит от обстоятельств: ко�
   assert.equal(against.a.label, 'resented'); assert.ok(against.d.irritation > 0);
   assert.equal(plain.deed.circumstances, undefined, 'движок сам придумал обстоятельства');
   const u = world(ctx, 'circ-bad', {keep: KEEP}); yard(ctx, u, ['nina']);
-  rejects(() => play(ctx, u, [RESCUE('nina', 'succeeded', {circumstances: {quote: 'рискуя жизнью', risk: 'high'}})], {text: 'вытаскиваю из горящей машины'}), 'QUOTE_NOT_IN_SOURCE');
+  rejects(() => play(ctx, u, [RESCUE('nina', 'succeeded', {circumstances: {quote: 'рискуя жизнью', risk: 'high'}})], {text: 'вытаскиваю Нину из горящей машины'}), 'QUOTE_NOT_IN_SOURCE');
 });
 
 test('36-11 спасение одного ценой другого: спасённый и пострадавший оценивают один поступок по-разному', () => {
@@ -265,7 +265,7 @@ test('36-20 прежние правила: новые виды актов и п�
 test('36-21 предательство и нарушенное слово — такие же записанные поступки, как удар', () => {
   const ctx = liteSetup(), u = world(ctx, 'betr', {keep: KEEP});
   yard(ctx, u, ['nina', 'vera']);
-  play(ctx, u, [act('betray', 'nina', 'отдаю её письма')]);
+  play(ctx, u, [act('betray', 'nina', 'отдаю письма Нины')]);
   const st = state(ctx, u);
   assert.equal(st.deeds[0].good, false);
   assert.equal(deedMemories(st, 'vera', 'player', 'nina').length, 1);
@@ -286,7 +286,7 @@ test('36-23 подтверждение исхода: находящийся бе
   const ctx = liteSetup(), u = world(ctx, 'conf-unc', {keep: ['vera', 'gleb', 'alla', 'timur', 'nina', 'stas']});
   yard(ctx, u, ['nina', 'vera']);
   ctx.owner('set_character_status', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), character_id: 'nina', status: 'unconscious', reason: 'авария'});
-  play(ctx, u, [act('rescue', 'nina', 'вытаскиваю её из машины', {outcome: 'attempted'})]);
+  play(ctx, u, [act('rescue', 'nina', 'вытаскиваю Нину из машины', {outcome: 'attempted'})]);
   const d = state(ctx, u).deeds[0], t = play(ctx, u, [act('small_talk', 'vera', 'перевожу дух')], {lines: ['*Нина лежит на траве, далеко от огня.*']});
   ctx.narrator('record_outcome', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), deed_id: d.id, outcome: 'succeeded', turn_id: t.turn_id, quote: 'далеко от огня', link: 'её вытащили из машины, и огня рядом уже нет'});
   const st = state(ctx, u);

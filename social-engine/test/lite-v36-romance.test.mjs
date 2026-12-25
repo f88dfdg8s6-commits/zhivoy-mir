@@ -472,7 +472,7 @@ test('36-C21 при полной неосторожности посторонн
 test('36-C22 ревность и слух — только из полученного сведения: видел сам; кто не видел — не ревнует', () => {
   const ctx = liteSetup();
   const jealous = f => ({player: age(30), alla: all(PAIR().alla, set('personality.cognition.discretion', 0)), zoya: all(grown(38), set('personality.cognition.suspicion', 0.9), set('relations.player', {...LOVE, trust: 40})), ...f});
-  const run = (id, present) => { const u = world(ctx, id, {keep: ['alla', 'zoya'], patch: jealous()}); yard(ctx, u, present); for (let i = 0; i < 3; i++) play(ctx, u, [act('flirt', 'alla', `Какие глаза ${i}`)]); return state(ctx, u); };
+  const run = (id, present) => { const u = world(ctx, id, {keep: ['alla', 'zoya'], patch: jealous()}); yard(ctx, u, present); for (let i = 0; i < 3; i++) play(ctx, u, [act('flirt', 'alla', `Алла, какие глаза ${i}`)]); return state(ctx, u); };
   const saw = run('saw', ['alla', 'zoya']), not = run('not', ['alla']);
   const mem = s => s.cognition.memories.filter(m => m.npc === 'zoya' && m.claim.predicate === 'flirted');
   assert.ok(mem(saw).some(m => m.claim.subject === 'player' && m.claim.value === 'alla' && m.source === 'self')); assert.equal(mem(not).length, 0);

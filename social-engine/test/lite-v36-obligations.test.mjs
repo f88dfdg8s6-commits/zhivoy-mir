@@ -264,7 +264,7 @@ test('36-45 отказ в просьбе передать обязательст
 test('36-46 обещание NPC другому NPC живёт по тем же правилам: нарушено — теряет доверие только тот, кому обещали', () => {
   const ctx = liteSetup(), u = world(ctx, 'npcnpc', {keep: KEEP, patch: {nina: set('personality.temperament.patience', 0.2)}});
   yard(ctx, u, ['nina', 'timur']);
-  play(ctx, u, [act('promise', 'nina', 'Завтра верну инструменты', {promise: {kind: 'do', what: 'вернуть инструменты', due_in_minutes: 1440}})], {actor: 'timur'});
+  play(ctx, u, [act('promise', 'nina', 'Нина, завтра верну инструменты', {promise: {kind: 'do', what: 'вернуть инструменты', due_in_minutes: 1440}})], {actor: 'timur'});
   const b = rel(ctx, u, 'nina', 'timur').trust, pb = rel(ctx, u, 'nina').trust;
   home(ctx, u); wait(ctx, u, 24 * 6);
   assert.equal(obl(ctx, u)[0].stage, 'gave_up');

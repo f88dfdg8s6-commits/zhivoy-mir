@@ -45,7 +45,7 @@ test('«ж», «женский» и female — одно и то же: разно
   const c = (id, gender, likes) => ({id, gender, age: 30, personality: {attachments: [], social: {romance_openness: 0.5, interested_in: likes}}}); assert.ok(romantic(c('a', 'м', ['female']), c('b', 'ж', ['м'])));
 });
 test('без сознания — не свидетель: исход помощи знает только тот, кто мог его видеть', () => {
-  const ctx = liteSetup(), u = world(ctx, 'eyes', {keep: ['nina', 'vera', 'timur']}); yard(ctx, u, ['nina', 'vera', 'timur']); play(ctx, u, [act('help', 'nina', 'Помогаю ей донести сумки', {outcome: 'attempted'})]);
+  const ctx = liteSetup(), u = world(ctx, 'eyes', {keep: ['nina', 'vera', 'timur']}); yard(ctx, u, ['nina', 'vera', 'timur']); play(ctx, u, [act('help', 'nina', 'Помогаю Нине донести сумки', {outcome: 'attempted'})]);
   const s = structuredClone(state(ctx, u)), deed = s.deeds.at(-1); assert.ok(deed?.observers.includes('vera'), JSON.stringify(deed)); const who = () => confirmDeed({state: s, deed, outcome: 'succeeded', witnesses: ['nina', 'vera']}).appraisals.map(a => a.npc);
   assert.ok(who().includes('vera')); s.characters.vera.status = 'unconscious'; assert.ok(!who().includes('vera'));
 });

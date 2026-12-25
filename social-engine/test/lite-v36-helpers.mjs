@@ -38,6 +38,8 @@ export function home(ctx, u, {travel} = {}) {
 }
 export const wait = (ctx, u, hours) => ctx.narrator('advance_time', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), hours});
 export const act = (kind, target, quote, extra = {}) => ({kind, target, quote, ...extra});
+/** Имя адресата в падеже: если в сцене несколько человек, фраза игрока обязана сказать, о ком речь. */
+export const WHOM = {nina: ['Нину', 'Нины'], vera: ['Веру', 'Веры'], gleb: ['Глеба', 'Глеба'], timur: ['Тимура', 'Тимура'], alla: ['Аллу', 'Аллы'], zoya: ['Зою', 'Зои']};
 let n = 0;
 /** Ход целиком через рассказчика; текст — цитаты актов подряд. */
 /** Ход, о котором сервер переспросил: игрок отвечает «да». Вопрос должен быть только о тяжести исхода, если не сказано иначе (odd). */

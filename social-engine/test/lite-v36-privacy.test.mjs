@@ -26,11 +26,11 @@ function story(ctx, u) {
   yard(ctx, u, ['nina', 'vera', 'gleb', 'timur']);
   const outs = [];
   const p = (...a) => { const r = play(ctx, u, ...a); outs.push(['submit_action', r.res], ['submit_narration', r.out]); return r; };
-  p([act('rescue', 'nina', 'вытаскиваю из машины', {outcome: 'succeeded'})]);
-  p([act('insult', 'vera', 'Дура ты'), act('request', 'gleb', 'Помоги донести'), act('ask_personal', 'timur', 'Что скрываешь?')]);
+  p([act('rescue', 'nina', 'вытаскиваю Нину из машины', {outcome: 'succeeded'})]);
+  p([act('insult', 'vera', 'Дура ты, Вера'), act('request', 'gleb', 'Помоги донести'), act('ask_personal', 'timur', 'Что скрываешь?')]);
   p([act('strike', 'gleb', 'бью Глеба в плечо')]);
-  p([act('apology', 'gleb', 'Прости'), act('promise', 'nina', 'Вернусь через полчаса', {promise: {kind: 'return', due_in_minutes: 30}})]);
-  p([act('care', 'nina', 'накрываю пледом')]);
+  p([act('apology', 'gleb', 'Прости'), act('promise', 'nina', 'Нина, вернусь через полчаса', {promise: {kind: 'return', due_in_minutes: 30}})]);
+  p([act('care', 'nina', 'накрываю Нину пледом')]);
   return outs;
 }
 
@@ -94,10 +94,10 @@ test('36-84 тот же рубеж через настоящий HTTP MCP: conte
       body: JSON.stringify({jsonrpc: '2.0', id: 1, method: 'tools/call', params: {name, arguments: args}})})).json()).result;
     yard(ctx, u, ['nina', 'gleb']);
     const base = () => ({operation_id: op(), universe_id: u, expected_revision: rev(ctx, u)});
-    const T = {turn_id: 'h1', actor_id: 'player', duration_seconds: 5, player_text: 'вытаскиваю из машины. Вернусь через полчаса'};
+    const T = {turn_id: 'h1', actor_id: 'player', duration_seconds: 5, player_text: 'вытаскиваю Нину из машины. Вернусь через полчаса'};
     const bad = await call('submit_action', {...base(), ...T, acts: [act('request', 'nina', 'Вернусь через полчаса')]});
     assert.ok(bad.isError); assert.equal(bad.structuredContent.error.code, 'COMMITMENT_MISMATCH');
-    const ok = await call('submit_action', {...base(), ...T, acts: [act('rescue', 'nina', 'вытаскиваю из машины', {outcome: 'attempted'}), act('promise', 'nina', 'Вернусь через полчаса', {promise: {kind: 'return', due_in_minutes: 30}})]});
+    const ok = await call('submit_action', {...base(), ...T, acts: [act('rescue', 'nina', 'вытаскиваю Нину из машины', {outcome: 'attempted'}), act('promise', 'nina', 'Вернусь через полчаса', {promise: {kind: 'return', due_in_minutes: 30}})]});
     const done = await call('commit_turn', {...base(), turn_id: 'h1', fallback: true});
     const cx = await call('get_turn_context', {universe_id: u});
     for (const r of [bad, ok, done, cx]) { const s = JSON.stringify(r); assert.ok(!r.isError || r === bad, s.slice(0, 300)); assert.ok(!BAD.test(s.replaceAll('\\"', '"')) && !PROSE.test(s)); assert.deepEqual(suspicious(r.structuredContent), []); }
@@ -120,7 +120,7 @@ test('36-85 причины отказов и устойчивых решений
 
 test('36-P: рассказчик знает, что NPC показалось, но не знает, верно ли это; владелец знает', () => {
   const ctx = liteSetup(), u = world(ctx, 'guess', {keep: ['nina', 'vera'], patch: {vera: c => { c.relations = {player: {sympathy: 90}, nina: {sympathy: 20}}; }}});
-  yard(ctx, u, ['nina', {id: 'vera', distance: 'far'}], {noise: 0.7}); const {turn_id} = play(ctx, u, [act('insult', 'nina', 'ты ничтожество')]);
+  yard(ctx, u, ['nina', {id: 'vera', distance: 'far'}], {noise: 0.7}); const {turn_id} = play(ctx, u, [act('insult', 'nina', 'Нина, ты ничтожество')]);
   const owner = JSON.stringify(ctx.owner('get_character', {universe_id: u, character_id: 'vera'}));
   assert.match(owner, /"kind":"false_belief"/); assert.match(owner, /"accurate":false/);
   const narrator = ['get_turn_context', 'get_character', 'get_turn', 'get_game_brief'].map(t => JSON.stringify(ctx.narrator(t, {universe_id: u, ...(t === 'get_character' ? {character_id: 'vera'} : t === 'get_turn' ? {turn_id} : {})}))).join('\n');

@@ -5,11 +5,11 @@ import {op, rev} from './helpers.mjs';
 import {relation} from '../src/social/state.js';
 import {agendaPeriod} from '../src/lite/agenda.js';
 import {liteSetup} from './lite-helpers.mjs';
-import {act, all, home, play, rel, set, state, sure, wait, world, yard} from './lite-v36-helpers.mjs';
+import {WHOM, act, all, home, play, rel, set, state, sure, wait, world, yard} from './lite-v36-helpers.mjs';
 
 const KEEP = ['vera', 'gleb', 'alla', 'timur', 'nina', 'stas'];
 const rejects = (f, code) => assert.throws(f, e => e.code === code);
-const RESCUE = t => act('rescue', t, 'вытаскиваю из горящей машины', {outcome: 'succeeded'});
+const RESCUE = t => act('rescue', t, `вытаскиваю ${WHOM[t][0]} из горящей машины`, {outcome: 'succeeded'});
 const WARM = all(set('relations.player', {trust: 60, sympathy: 60, cooperation: 70}), set('personality.temperament.warmth', 0.9));
 const COLD = all(set('relations.player', {trust: 20, sympathy: 15, resentment: 60, dislike: 50}), set('personality.temperament.warmth', 0.1));
 const contacts = (ctx, u, npc) => state(ctx, u).intentions.filter(i => i.npc === npc && i.kind === 'contact_player');

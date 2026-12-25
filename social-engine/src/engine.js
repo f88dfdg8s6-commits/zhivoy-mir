@@ -54,7 +54,8 @@ import {ambienceReactions, ambienceStep, offscreenEntry, warmExtras} from './lit
 import {worldHandlers, worldToolDefs} from './lite/world-tools.js';
 import {injuryClaim, notice, visibleOf} from './lite/appearance.js';
 import {WEIGHTY, doubts, replyOf, settle} from './lite/context.js';
-import {deniesAct, leaves, matchViolence, openText, repeatedAct, stays, unfamiliar} from './lite/evidence.js';
+import {happened} from './lite/happened.js';
+import {leaves, matchViolence, openText, repeatedAct, stays, unfamiliar} from './lite/evidence.js';
 import {stems} from './lite/meaning.js';
 import {seal} from './lite/fallen.js';
 import {FATE, couldFell, fateLine, outcomeView, seenByPresent, turnPerils, witnessFate} from './lite/peril.js';
@@ -697,27 +698,37 @@ export class SocialEngine {
    * v3.6: разбор сверяется со словами до расчёта (lite/evidence.js): отрицаемое, воображаемое и повторённое не становится событием,
    * а явный удар не пропадает. Возвращает акты с пометкой средства; ничего ещё не записано, поэтому ход просто исправляют.
    */
-  verifyActs(state, actorId, text, acts, hidden, present, overrides = [], {scene = state.scene, figurative = [], facts = [], confirm = null, asks = [], reviewed = false, whole = text} = {}) {
+  verifyActs(state, actorId, text, acts, hidden, present, overrides = [], {scene = state.scene, figurative = [], facts = [], confirm = null, asks = [], reviewed = false, whole = text, said = []} = {}) {
     if (!isV36(state)) return acts;
-    acts.forEach((a, act_index) => { const why = deniesAct(text, a, hidden); if (why) fail('ACTION_NOT_STATED', `Акт ${a.kind}: ${why}. Уберите акт или возьмите фразу, где это действие совершено.`, {details: {act_index, quote: a.quote.slice(0, 200)}}); });
     const twice = repeatedAct(text, acts);
     if (twice !== null) fail('ACTION_REPEATED', `Акт ${acts[twice].kind} → ${state.characters[acts[twice].target]?.name ?? acts[twice].target} уже есть с этой же цитатой: сказанное один раз записывается один раз.`, {details: {act_index: twice}});
     const profile = state.places?.[scene.place_id]?.profile, places = [...stems([scene.title, scene.location, scene.place, profile?.title, profile?.kind].filter(Boolean).join(' '))].filter(x => x.length >= 3);
     // Сказанное раньше в этой же сцене: водяной пистолет, взятый прошлым ходом, настоящим не становится.
     const past = state.turn_order.map(id => state.turns[id]).filter(t => t.actor === actorId && t.status === 'committed' && t.consequences?.scene_seq === state.clock.scene_seq).slice(-20), earlier = past.map(t => openText(stripOoc(t.player_text).ic, [...(t.speech ?? []), ...extractSpeech(t.player_text), ...(t.unspoken ?? [])]));
     for (const f of figurative) if (!normalizeText(text).includes(normalizeText(f.quote))) fail('QUOTE_NOT_IN_SOURCE', 'figurative.quote — дословный фрагмент текста игрока.');
+    // Совершено ли, кем и кому — по фразе из текста игрока; цитата лишь указывает на неё (lite/happened.js). Нет — отказ, неясно — вопрос.
+    const talk = scene === state.scene ? past.at(-1)?.acts.map(a => a.target).filter(id => id && id !== actorId).at(-1) ?? null : null;
+    const heard = acts.map((a, act_index) => { const h = happened(whole, a, {actor: state.characters[actorId], characters: state.characters, speech: said, present, talk});
+      if (h.status === 'no') fail('ACTION_NOT_STATED', `Акт ${a.kind}: ${h.why}. Ничего не рассчитано. Уберите акт или возьмите фразу, где это действие совершено.`, {details: {act_index, quote: a.quote.slice(0, 200)}});
+      if (h.status === 'ask' && !reviewed) asks.push({why: [String(h.why).slice(0, 120)], line: [`${WEIGHTY[a.kind]?.what ?? a.kind} — ${state.characters[a.target]?.name ?? a.target}: «${a.quote.slice(0, 120)}»`]});
+      return h; });
+    // Факт о поступке держится на тех же словах: чужое, несостоявшееся и отрицаемое в память очевидцев не попадает.
+    for (const f of facts) { const P = f.proposition, did = P.predicate === 'did' && !P.negated && state.characters[P.subject]; if (f.mode !== 'said' && !did) continue;
+      const self = f.mode === 'said' || P.subject === actorId, h = happened(whole, {kind: f.mode === 'said' ? 'tell' : 'deed', quote: f.quote}, {actor: self ? state.characters[actorId] : state.characters[P.subject], characters: state.characters, speech: said, present, talk, speaker: self ? null : state.characters[actorId].name});
+      if (h.status === 'no') fail('ACTION_NOT_STATED', `Факт «${f.quote.slice(0, 120)}»: ${h.why}. Ничего не рассчитано. Уберите факт или запишите его за тем, кто это сделал.`, {details: {quote: f.quote.slice(0, 200)}});
+      if (h.status === 'ask' && !reviewed) asks.push({why: [String(h.why).slice(0, 120)], line: [`${f.mode === 'said' ? 'сказано вслух' : `${state.characters[P.subject].name} это делает`}: «${f.quote.slice(0, 120)}»`]}); }
     const m = matchViolence({text, acts, actor: state.characters[actorId], characters: state.characters, present, hidden, places, earlier, figurative, confirmed: confirm ? replyOf(confirm.reply) : null,
       prior: scene === state.scene ? past.flatMap(t => t.acts) : [], grave: (id, kind, n) => couldFell(state, id, kind, n), reviewed});
-    overrides.push(...m.overrides); asks.push(...m.asks, ...(reviewed ? [] : this.doubted(state, state.characters[actorId], whole, acts, facts, whole !== text)));
+    overrides.push(...m.overrides); asks.push(...m.asks, ...(reviewed ? [] : this.doubted(state, state.characters[actorId], whole, acts, facts, whole !== text, heard)));
     return m.acts;
   }
   /** Слова и поступки, рядом с которыми сказано, что их могло и не быть: «Обещаю. Это цитата», «Согласна. Шучу». Отказ и отзыв согласия под сомнение не ставятся. */
-  doubted(state, actor, text, acts, facts, parted) {
-    const name = id => state.characters[id]?.name ?? id, asks = [], except = acts.filter(a => ['withdraw_consent', 'break_up'].includes(a.kind) || a.kind === 'answer_proposal' && a.closeness?.answer !== 'accept').map(a => a.quote);
-    for (const a of acts) { const how = WEIGHTY[a.kind] ?? (parted && ['strike', 'shove'].includes(a.kind) ? {what: 'удар или толчок', back: true} : null); if (!how) continue;
+  doubted(state, actor, text, acts, facts, parted, heard = []) {
+    const name = id => state.characters[id]?.name ?? id, asks = [], except = acts.filter(a => ['withdraw_consent', 'break_up'].includes(a.kind) || a.kind === 'answer_proposal' && a.closeness?.answer !== 'accept');
+    for (const [i, a] of acts.entries()) { const how = WEIGHTY[a.kind] ?? (parted && ['strike', 'shove'].includes(a.kind) ? {what: 'удар или толчок', back: true} : null); if (!how) continue;
       const told = extractSpeech(text).some(x => normalizeText(x).includes(normalizeText(a.quote))), consent = a.closeness?.answer === 'accept', closed = consent || how.closed === 'always' || how.closed === 'told' && !told;
-      const why = doubts(text, a.quote, {back: how.back, yes: consent || a.kind === 'propose_closeness', except});
-      if (closed) why.push(...unfamiliar(text, a.quote, {actor, characters: state.characters, except: [...except, ...acts.flatMap(x => [...(WEIGHTY[x.kind] || PRESSURE.has(x.kind) ? [x.quote] : []), ...(x.circumstances?.quote ? [x.circumstances.quote] : [])])]}));
+      const others = except.filter(z => z !== a).map(z => z.quote), why = doubts(text, heard[i]?.core ?? a.quote, {back: how.back, yes: consent || a.kind === 'propose_closeness', except: others});
+      if (closed) why.push(...unfamiliar(text, heard[i]?.core ?? a.quote, {actor, characters: state.characters, except: [...others, ...acts.flatMap(x => [...(WEIGHTY[x.kind] || PRESSURE.has(x.kind) ? [x.quote] : []), ...(x.circumstances?.quote ? [x.circumstances.quote] : [])])]}));
       if (why.length) asks.push({why, line: [`${how.what} — ${name(a.target)}: «${a.quote.slice(0, 120)}»`]}); }
     for (const f of facts) { const why = doubts(text, f.quote, {back: false}); if (why.length) asks.push({why, line: [`${f.mode === 'said' ? 'сказано вслух' : f.mode === 'covert' ? 'сделано незаметно' : 'сделано на виду'}: «${f.quote.slice(0, 120)}»`]}); }
     return asks;
@@ -751,8 +762,10 @@ export class SocialEngine {
     const actor = state.characters[input.actor_id], quiet = [...extractSpeech(input.player_text), ...(input.unspoken ?? []), ...(m.unspoken ?? [])];
     const stay = actor && leaves({text: stripOoc(input.player_text).ic, quote: m.quote, actor, characters: state.characters, scene: m.scene, places: state.places, hidden: quiet});
     if (stay) fail('MOVE_NOT_STATED', `Переход не подтверждён словами «${m.quote.slice(0, 160)}»: ${stay}. Место и время не изменились. Уберите move или спросите игрока.`, {details: {quote: m.quote.slice(0, 200)}});
+    const went = actor && isV36(state) ? happened(input.player_text, {kind: 'deed', quote: m.quote}, {actor, characters: state.characters, speech: input.extra_speech ?? [], present: state.scene.present.map(p => p.id)}) : null;
+    if (went?.status === 'no') fail('MOVE_NOT_STATED', `Переход не подтверждён словами «${m.quote.slice(0, 160)}»: ${went.why}. Место и время не изменились. Уберите move или спросите игрока.`, {details: {quote: m.quote.slice(0, 200)}});
     // Вторая часть сверяется сейчас: когда она начнётся, отклонять её будет поздно.
-    const asks = [], away = actor ? doubts(input.player_text, m.quote, {move: true}) : [], laterOverrides = [], figs = z => (input.figurative ?? []).filter(f => normalizeText(z).includes(normalizeText(f.quote)));
+    const asks = [], away = actor ? [...(went?.status === 'ask' ? [String(went.why).slice(0, 120)] : []), ...doubts(input.player_text, m.quote, {move: true})] : [], laterOverrides = [], figs = z => (input.figurative ?? []).filter(f => normalizeText(z).includes(normalizeText(f.quote)));
     const later = actor ? this.verifyActs(state, input.actor_id, rest, acts, [...extractSpeech(rest), ...(m.unspoken ?? []), ...facts.filter(f => f.mode === 'covert').map(f => f.quote)], m.scene.present.map(p => p.id), laterOverrides, {scene: m.scene, figurative: figs(rest), facts, confirm: input.confirm, asks, whole: input.player_text}) : acts;
     if (away.length) asks.push({why: away, line: [`${actor.name} уходит: ${m.scene.title || m.scene.location || m.scene.id}`]});
     for (const a of acts) if (!m.scene.present.some(p => p.id === a.target)) fail('TARGET_NOT_PRESENT', `Адресата ${a.target} нет в новой сцене (move.scene.present).`);
@@ -788,7 +801,7 @@ export class SocialEngine {
         if (!normalizeText(ic).includes(normalizeText(extra))) fail('QUOTE_NOT_IN_SOURCE', 'Дополнительная реплика не найдена в исходном тексте.');
         if (isPrivate(privateText, extra)) fail('INVALID_INPUT', 'Дополнительная реплика взята из непроизнесённого или скрытого текста: мысли и заметки не являются речью.');
       }
-      const acts = !lite || verified ? input.acts : this.verifyActs(state, input.actor_id, ic, input.acts, [...extractSpeech(ic), ...(input.extra_speech ?? []), ...privateText], state.scene.present.map(p => p.id), overrides, {figurative: input.figurative ?? [], facts, confirm: input.confirm, asks: input.asks, reviewed: state.mode === 'strict', ...(input.whole ? {whole: input.whole} : {})});
+      const acts = !lite || verified ? input.acts : this.verifyActs(state, input.actor_id, ic, input.acts, [...extractSpeech(ic), ...(input.extra_speech ?? []), ...privateText], state.scene.present.map(p => p.id), overrides, {figurative: input.figurative ?? [], facts, confirm: input.confirm, asks: input.asks, reviewed: state.mode === 'strict', said: input.extra_speech ?? [], ...(input.whole ? {whole: input.whole} : {})});
       if (input.asks && isV36(state) && this.settleAsks(state, input.actor_id, input.whole ?? input.player_text, input.asks, input.confirm) && input.asks.length)
         overrides.push({kind: 'confirmed', quote: input.asks.flatMap(a => a.line ?? []).join('; ').slice(0, 500), detected: [...new Set(input.asks.flatMap(a => a.why))].slice(0, 8), reason: `ответ игрока: ${input.confirm.reply}`});
       const speech = [...new Set([...extractSpeech(ic).filter(x => !isPrivate(privateText, x)), ...(input.extra_speech ?? [])])];
@@ -951,7 +964,7 @@ export class SocialEngine {
       // Атомарная замена: новые акты и новые факты целиком заменяют прежние; те же проверки, что при первой подаче.
       const privateText = [...(t.unspoken ?? []), ...input.facts.filter(f => f.mode === 'covert').map(f => f.quote)];
       const overrides = this.validateInterpretation(state, t.actor, t.player_text, input.acts, input.facts, privateText);
-      const asks = [], acts = this.isLite(state) ? this.verifyActs(state, t.actor, stripOoc(t.player_text).ic, input.acts, [...t.speech, ...extractSpeech(t.player_text), ...privateText], state.scene.present.map(p => p.id), overrides, {asks, reviewed: true}) : input.acts;
+      const asks = [], acts = this.isLite(state) ? this.verifyActs(state, t.actor, stripOoc(t.player_text).ic, input.acts, [...t.speech, ...extractSpeech(t.player_text), ...privateText], state.scene.present.map(p => p.id), overrides, {asks, reviewed: true, facts: input.facts, said: t.speech}) : input.acts;
       if (asks.length) this.settleAsks(state, t.actor, t.player_text, asks, null);
       // v3.4: если исправление объявило часть текста скрытой, она перестаёт быть речью игрока.
       const speech = t.speech.filter(x => !isPrivate(privateText, x));

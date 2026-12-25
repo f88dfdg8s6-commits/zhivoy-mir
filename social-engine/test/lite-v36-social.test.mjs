@@ -190,7 +190,7 @@ test('36-S06 чужой разговор о чувствах игрок слыш
 // ---------- Возраст ----------
 test('36-S07 неизвестный возраст: дружба, симпатия, помощь и приглашения живут как у всех; закрыта только романтика', () => {
   const ctx = liteSetup(), u = world(ctx, 'age', {patch: {gleb: set('relations.player', {trust: 75, sympathy: 80, romance: 90, attraction: 90})}}); yard(ctx, u, ['gleb', 'alla']);
-  const s0 = rel(ctx, u, 'alla').sympathy; for (const [i, t] of ['Как смена?', 'Помочь донести?'].entries()) play(ctx, u, [act(i ? 'help' : 'small_talk', 'alla', t)]);
+  const s0 = rel(ctx, u, 'alla').sympathy; for (const [i, t] of ['Как смена?', 'Помогаю Алле донести сумки'].entries()) play(ctx, u, [act(i ? 'help' : 'small_talk', 'alla', t)]);
   assert.ok(rel(ctx, u, 'alla').sympathy > s0);
   home(ctx, u); // дальше — месяц обычной жизни без игрока рядом
   const st = state(ctx, u), all_ = seeds(8).flatMap(seed => socialLife({state: structuredClone(st), hours: 24 * 30, seed}).social_events), k = new Set(all_.map(e => e.kind));

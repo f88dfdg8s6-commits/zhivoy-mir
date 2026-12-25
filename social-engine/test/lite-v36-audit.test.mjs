@@ -218,7 +218,7 @@ test('D3: увидев человека позже срока, Нина суди
 const promiseDo = id => {
   const ctx = liteSetup(), u = world(ctx, id, {keep: ['nina', 'vera'], patch: {nina: c => { c.relations = {...c.relations, player: {trust: 35, respect: 45, sympathy: 45}}; }}});
   yard(ctx, u, ['nina', 'vera']);
-  play(ctx, u, [act('promise', 'nina', 'Обещаю, починю кран', {promise: {kind: 'do', what: 'починить кран'}})]);
+  play(ctx, u, [act('promise', 'nina', 'Нина, обещаю, починю кран', {promise: {kind: 'do', what: 'починить кран'}})]);
   return {ctx, u, after: () => ({nina: rel(ctx, u, 'nina'), vera: rel(ctx, u, 'vera')})};
 };
 const keep = (q = 'закручиваю новый кран, вода не течёт', id = 'o1', o = 'succeeded') => act('keep_promise', 'nina', q, {obligation_id: id, outcome: o});
@@ -356,7 +356,7 @@ const pump = (id, who = 'player') => {
 };
 const help = (q, o) => act('help', 'gleb', q, {outcome: o});
 test('B1: зонтик, попытка, неудача и один починенный узел насоса не чинят насос — и ложной памяти нет ни у кого', () => {
-  for (const [id, acts] of [['b1n', null], ['b1u', [help('держу зонтик над Глебом', 'succeeded')]], ['b1a', [help('берусь за насос', 'attempted')]], ['b1f', [help('берусь за насос', 'failed')]], ['b1p', [help('чиню один узел насоса, сам насос ещё сломан', 'partial')]]]) {
+  for (const [id, acts] of [['b1n', null], ['b1u', [help('держу зонтик над Глебом', 'succeeded')]], ['b1a', [help('берусь за насос Глеба', 'attempted')]], ['b1f', [help('берусь за насос Глеба', 'failed')]], ['b1p', [help('чиню один узел насоса Глеба, сам насос ещё сломан', 'partial')]]]) {
     const x = pump(id);
     if (acts) play(x.ctx, x.u, acts);
     assert.equal(x.finish(), 'active', id);

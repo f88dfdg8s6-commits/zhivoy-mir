@@ -101,7 +101,7 @@ test('цепочка 5: без игрока — беда, замечена, по
 
 test('цепочка 6: унижение → реакция → обида → решение → время → последствия держатся', () => {
   const ctx = liteSetup(), u = world(ctx, 'ch6', {keep: ['nina', 'vera']}); yard(ctx, u, ['nina', 'vera']); const b = rel(ctx, u, 'nina');
-  const t = play(ctx, u, [act('spit', 'nina', 'плюю на неё'), act('insult', 'nina', 'ничтожество')]); assert.ok(t.res.consequences.reactions.some(r => r.npc === 'nina'));
+  const t = play(ctx, u, [act('spit', 'nina', 'плюю на Нину'), act('insult', 'nina', 'ничтожество')]); assert.ok(t.res.consequences.reactions.some(r => r.npc === 'nina'));
   const a = rel(ctx, u, 'nina'); assert.ok(a.resentment > b.resentment && a.respect < b.respect);
   assert.ok(did(state(ctx, u), 'vera').length, 'Вера видела'); const dec = state(ctx, u).decisions.filter(x => x.npc === 'nina' && x.status === 'active').length; assert.ok(dec > 0);
   home(ctx, u); wait(ctx, u, 24 * 20); const c = rel(ctx, u, 'nina'); assert.ok(c.resentment >= a.resentment * 0.8); assert.ok(c.respect <= a.respect && c.dislike >= a.dislike, 'само не прошло');
@@ -110,7 +110,7 @@ test('цепочка 6: унижение → реакция → обида → �
 });
 
 test('цепочка 7: событие → перезапуск → та же жизнь, что без него; повторного начисления нет', () => {
-  const life = stop => { const ctx = liteSetup(), u = world(ctx, 'ch7', {keep: ['nina', 'vera', 'gleb', 'alla']}); yard(ctx, u, ['nina', 'vera']); liteTurn(ctx, u, {turn_id: 'same', player_text: 'вытаскиваю из-под балки', acts: [act('rescue', 'nina', 'вытаскиваю из-под балки', {outcome: 'succeeded'})]});
+  const life = stop => { const ctx = liteSetup(), u = world(ctx, 'ch7', {keep: ['nina', 'vera', 'gleb', 'alla']}); yard(ctx, u, ['nina', 'vera']); liteTurn(ctx, u, {turn_id: 'same', player_text: 'вытаскиваю Нину из-под балки', acts: [act('rescue', 'nina', 'вытаскиваю Нину из-под балки', {outcome: 'succeeded'})]});
     const r = rel(ctx, u, 'nina'); if (stop) { reopen(ctx); assert.deepEqual(rel(ctx, u, 'nina'), r); } home(ctx, u); for (let i = 0; i < 6; i++) { wait(ctx, u, 24); if (stop) reopen(ctx); }
     const v = ctx.owner('verify_integrity', {universe_id: u}); assert.ok(v.ok && v.replay_matches_snapshot); assert.equal(v.history.contradictions, 0);
     const s = state(ctx, u); return hashOf({r: s.relations, l: s.social_log, d: s.deeds.map(x => ({...x, turn_id: null, id: null})), n: s.cognition.memories.length, o: s.obligations ?? []}); };

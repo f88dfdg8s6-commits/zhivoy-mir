@@ -7,7 +7,9 @@ import {CASES, consentShare, measure} from '../tools/parity.mjs';
 import {run} from '../tools/social-sim.mjs';
 
 for (const name of Object.keys(CASES)) test(`равноправие: ${name} — одинаковые последствия, кто бы ни был исполнителем`, () => {
-  const p = measure(name, 'player', 3), n = measure(name, 'gleb', 3);
+  // Отклик на флирт отчасти случаен для каждой пары: три мира сравнивать точно нельзя, поэтому миров больше, а раздражение — с допуском.
+  const flirt = name === 'флирт', p = measure(name, 'player', flirt ? 40 : 3), n = measure(name, 'gleb', flirt ? 40 : 3);
+  if (flirt) { assert.ok(Math.abs(p.irritation - n.irritation) < 0.3, `${p.irritation} и ${n.irritation}`); p.irritation = n.irritation; }
   assert.deepEqual(p, n);
   if (name !== 'флирт') assert.ok(Object.values(p).some(v => v !== 0), 'поступок вообще что-то меняет'); // отклик на флирт у трети пар нулевой
 });

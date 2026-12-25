@@ -38,7 +38,7 @@ test('C1: кто мог видеть — по месту, часам, сну, р
 test('C1: слышал, но не видел; видел, но не слышал; узнал от другого — разные сведения', () => {
   const ctx = liteSetup(), u = world(ctx, 'c1h', {keep: ['nina', 'vera', 'gleb']});
   yard(ctx, u, ['nina', {id: 'vera', distance: 'far'}], {noise: 0.5});
-  play(ctx, u, [act('small_talk', 'nina', 'шепчу ей: сейф открыт', {volume: 'whisper'}), act('help', 'nina', 'доношу её сумки до двери', {outcome: 'succeeded'})]);
+  play(ctx, u, [act('small_talk', 'nina', 'шепчу ей: сейф открыт', {volume: 'whisper'}), act('help', 'nina', 'доношу сумки Нины до двери', {outcome: 'succeeded'})]);
   const mine = who => state(ctx, u).cognition.memories.filter(m => m.npc === who);
   assert.ok(mine('vera').some(m => m.claim.predicate === 'did' && m.kind === 'observation'), 'издалека видно дело рук');
   assert.ok(!mine('vera').some(m => JSON.stringify(m.claim).includes('сейф')), 'шёпот издалека не слышен');
@@ -110,7 +110,7 @@ test('C3: план, внешность, факт и цель записываю�
 
 // ---------- D1 ----------
 const crane = (id, more = []) => { const ctx = liteSetup(), u = world(ctx, id, {keep: ['nina', 'vera']}); yard(ctx, u, ['nina', 'vera']);
-  play(ctx, u, [act('promise', 'nina', 'Обещаю, починю кран', {promise: {kind: 'do', what: 'починить кран'}}), ...more]); return {ctx, u}; };
+  play(ctx, u, [act('promise', 'nina', 'Нина, обещаю, починю кран', {promise: {kind: 'do', what: 'починить кран'}}), ...more]); return {ctx, u}; };
 const keep = (q, id, who = 'nina') => act('keep_promise', who, q, {obligation_id: id, outcome: 'succeeded'});
 test('D1: одно действие, исполнившее два настоящих обещания, засчитано каждому один раз; обещания разным людям — разные', () => {
   const {ctx, u} = crane('d1two', [act('promise', 'vera', 'Вера, обещаю, починю кран', {promise: {kind: 'do', what: 'починить кран'}})]);

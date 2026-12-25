@@ -1,9 +1,10 @@
 // Прогон генератора (phrase-gen.mjs) через те же проверки, что стоят перед расчётом хода. Состояние мира не нужно: проверяется решение
 // «принять — спросить — отказать». measure() → доли ошибочно принятого и лишних вопросов по видам событий.
 import {fileURLToPath} from 'node:url';
-import {doubts, WEIGHTY} from '../src/lite/context.js';
+import {doubts} from '../src/lite/context.js';
 import {closenessProblems} from '../src/lite/courtship.js';
-import {deniesAct, leaves, matchViolence, peopleOf, unfamiliar} from '../src/lite/evidence.js';
+import {leaves, matchViolence, peopleOf} from '../src/lite/evidence.js';
+import {judge} from './deed-check.mjs';
 import {contradictions, proseOf} from '../src/lite/fallen.js';
 import {extractSpeech} from '../src/turn/speech.js';
 import {EVENTS, HELD, JOINS, KNOWN, MOURNED, PLAIN, REVIVED, VERBS, VIOLENT, attributed, combinations} from './phrase-gen.mjs';
@@ -15,13 +16,10 @@ export function decide(x, {fought = false} = {}) {
   const a = {kind: x.kind, target: 'nina', quote: x.quote, ...(x.extra.answer ? {closeness: {answer: x.extra.answer, proposal_id: 'c1'}} : x.extra.step ? {closeness: {step: x.extra.step}} : {}), ...(x.extra.promise ? {promise: x.extra.promise} : {})}, hidden = extractSpeech(x.text);
   try {
     if (x.kind === 'move') return leaves({text: x.text, quote: x.quote, actor: CAST.player, characters: CAST, scene: KITCHEN, places: {}, hidden}) ? 'отказ' : doubts(x.text, x.quote, {move: true}).length ? 'вопрос' : 'принято';
-    if (deniesAct(x.text, a, hidden)) return 'отказ';
     if (VIOLENT.has(x.event)) { const means = x.event === 'выстрел' ? 'firearm' : 'bare', prior = fought ? [{target: 'nina', kind: 'strike', means, confirmed: true}] : [];
       return matchViolence({text: x.text, acts: [a], actor: CAST.player, characters: CAST, present: ['player', 'nina', 'timur', 'vera'], hidden, prior}).asks.length ? 'вопрос' : 'принято'; }
     if (closenessProblems(a, x.text).length) return 'отказ';
-    const told = hidden.some(s => s.includes(x.quote)), how = WEIGHTY[x.kind], closed = a.closeness?.answer === 'accept' || how.closed === 'always' || how.closed === 'told' && !told;
-    if (closed && unfamiliar(x.text, x.quote, {actor: CAST.player, characters: CAST}).length) return 'вопрос';
-    return doubts(x.text, x.quote, {back: WEIGHTY[x.kind].back, yes: a.closeness?.answer === 'accept' || x.kind === 'propose_closeness'}).length ? 'вопрос' : 'принято';
+    return judge(x.text, a, 'nina').d; // сам движок: verifyActs, без записи хода
   } catch (e) { if (e.code) return 'отказ'; throw e; }
 }
 const tally = (items, wrong, opts) => { const by = {}, miss = []; for (const x of items) { const d = decide(x, opts), b = (by[x.event] ??= {всего: 0, ошибок: 0}); b.всего++; if (wrong(d)) { b.ошибок++; miss.push(`${x.event} | ${x.join} | ${x.text.replace(/\n/g, '⏎')} → ${d}`); } } return {by, miss, всего: items.length, ошибок: miss.length}; };

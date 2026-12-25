@@ -5,13 +5,13 @@ import assert from 'node:assert/strict';
 import {op, rev} from './helpers.mjs';
 import {FATE} from '../src/lite/peril.js';
 import {liteSetup} from './lite-helpers.mjs';
-import {act, home, play, rel, state, wait, world, yard} from './lite-v36-helpers.mjs';
+import {WHOM, act, home, play, rel, state, wait, world, yard} from './lite-v36-helpers.mjs';
 import {decide} from '../src/lite/hearts.js';
 
 const npcs = s => Object.values(s.characters).filter(c => c.kind === 'npc').map(c => c.id);
 test('ненависть: преданная и избитая за год без встреч не прощает и решения не меняет', () => {
   const ctx = liteSetup(), u = world(ctx, 'hate', {keep: ['nina', 'vera']}); yard(ctx, u, ['nina', 'vera']);
-  play(ctx, u, [act('betray', 'nina', 'сдаю её хозяину')]); play(ctx, u, [act('strike', 'nina', 'бью Нину по лицу')]); home(ctx, u);
+  play(ctx, u, [act('betray', 'nina', 'сдаю Нину хозяину')]); play(ctx, u, [act('strike', 'nina', 'бью Нину по лицу')]); home(ctx, u);
   const before = rel(ctx, u, 'nina').resentment; wait(ctx, u, 24 * 180); wait(ctx, u, 24 * 185);
   assert.ok(before >= 30 && rel(ctx, u, 'nina').resentment >= before, `${before} → ${rel(ctx, u, 'nina').resentment}`);
   assert.ok(state(ctx, u).decisions.some(d => d.npc === 'nina' && d.subject === 'player' && d.kind === 'no_contact'));
@@ -27,7 +27,7 @@ test('соперник: при тех же чувствах к игроку же
 });
 test('одиночество: обидев всех, игрок остаётся один — никто не идёт мириться и не пишет по-дружески; остаются только претензии', () => {
   const ctx = liteSetup(), u = world(ctx, 'alone', {}), all = npcs(state(ctx, u));
-  for (const id of all) { yard(ctx, u, [id], {id: `y-${id}`}); for (const a of [act('betray', id, 'сдаю тебя хозяину'), act('strike', id, 'бью по лицу')]) play(ctx, u, [a]); }
+  for (const id of all) { yard(ctx, u, [id], {id: `y-${id}`}); for (const a of [act('betray', id, `сдаю ${WHOM[id]?.[0] ?? 'тебя'} хозяину`), act('strike', id, 'бью по лицу')]) play(ctx, u, [a]); }
   home(ctx, u); const n = state(ctx, u).social_log.length; wait(ctx, u, 24 * 60); const s = state(ctx, u), l = s.social_log.slice(n).filter(e => e.kind === 'npc_contacts_player');
   assert.equal(all.length, 10); assert.ok(all.every(id => rel(ctx, u, id).trust < 10));
   assert.deepEqual(l.filter(e => e.mode !== 'confront'), [], 'обидчику дарят прощение');
@@ -42,7 +42,7 @@ test('секрет: доверенное знакомой расходится �
 });
 test('помощь не пришла: обещанное игроку NPC само собой не исполняется и помощью не становится', () => {
   const ctx = liteSetup(), u = world(ctx, 'nohelp', {keep: ['nina', 'vera']}); yard(ctx, u, ['nina', 'vera']);
-  play(ctx, u, [act('promise', 'player', 'Обещаю, завтра починю тебе кран', {promise: {kind: 'do', what: 'починить кран', due_in_minutes: 1440}})], {actor: 'nina'});
+  play(ctx, u, [act('promise', 'player', 'Максим, обещаю, завтра починю тебе кран', {promise: {kind: 'do', what: 'починить кран', due_in_minutes: 1440}})], {actor: 'nina'});
   const o = () => state(ctx, u).obligations.find(x => x.from === 'nina' && x.to === 'player'); assert.ok(o()); home(ctx, u); wait(ctx, u, 24 * 14);
   assert.ok(!o().status.startsWith('fulfilled'), o().status); assert.ok(['overdue', 'broken'].includes(o().status), o().status);
   assert.ok(!(state(ctx, u).deeds ?? []).some(d => d.actor === 'nina' && d.beneficiary === 'player'));

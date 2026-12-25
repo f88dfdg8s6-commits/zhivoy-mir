@@ -45,8 +45,8 @@ const FRAME = /(?:представля|представ[иь]|вообража|�
 /** Почему сказанное в этой части фразы — не случившееся; null — утверждается. */
 export function unreal(c, {past = true} = {}) {
   if (c.question) return 'это вопрос';
-  if (UNREAL.test(` ${c.s} `) || /(?:^|[^а-я])почти [а-я]+(?:ю|у|л|ла|ли)(?=$|[^а-я])/.test(c.s) || /(?:^|[^а-я])(?:если|во сне|представь[а-я]*|представим)(?=$|[^а-я])/.test(` ${c.before} `)) return 'это условие, мысль или «почти», а не случившееся';
-  if (past && EARLIER.test(` ${c.before}${c.s} `)) return 'это о прошлом, а не о том, что происходит сейчас';
+  if (UNREAL.test(` ${c.s} `) || /(?:^|[^а-я])почти (?!сразу)[а-я]+(?:ю|у|л|ла|ли)(?=$|[^а-я])/.test(c.s) || /(?:^|[^а-я])(?:если|во сне|представь[а-я]*|представим)(?=$|[^а-я])/.test(` ${c.before} `)) return 'это условие, мысль или «почти», а не случившееся';
+  if (past && EARLIER.test(` ${c.before}${c.s} `.replace(/ не (?:вчера|позавчера|раньше|давно)(?=[^а-я])/g, ' '))) return 'это о прошлом, а не о том, что происходит сейчас';
   if (FRAME.test(c.before.trimEnd()) && /^\s*(?:что|как|будто|о том|чтобы)(?=\s)/.test(c.s)) return 'это содержание мысли, слов или притворства, а не событие';
   return null;
 }
@@ -121,7 +121,9 @@ const FIGURE = /(?:^|[^а-я])(?:глазами|глазками|взглядо�
 /** Сказанное следом отменяет удар: промах, остановленная рука, «но только мысленно». */
 const UNDONE = /промах|мимо(?=$|[^а-я])|не попада|в последний момент|(?:останавлива|остановил|сдержива|сдержал)[а-я]* (?:руку|кулак|удар|себя)|(?:^|[^а-я])(?:мысленно|в мыслях|понарошку|в шутку|в воображении)\s*$|(?:^| )не (?:бью|ударяю|стреляю|касаюсь|режу)(?=$|[^а-я])/;
 const START = V('начинаю', 'начинает', 'начал[аи]?', 'продолжаю', 'продолжает', 'продолжал[аи]?', 'принимаюсь', 'стал[аи]?', 'бросаюсь', 'бросился', 'бросилась', 'кидаюсь', 'кинулся', 'кинулась');
-const INF = [[/^(?:бить|избивать|пинать|лупить|колотить|душить|молотить)$/, 'strike'], [/^(?:резать|колоть)$/, 'strike', 'blade'], [/^стрелять$/, 'strike', 'firearm'], [/^толкать$/, 'shove']];
+const INF = [[/^(?:бить|избивать|пинать|лупить|колотить|душить|молотить|ударить|избить|пнуть|стукнуть|побить)$/, 'strike'], [/^(?:резать|колоть|порезать|пырнуть|зарезать)$/, 'strike', 'blade'], [/^(?:стрелять|выстрелить|застрелить)$/, 'strike', 'firearm'], [/^(?:толкать|толкнуть|оттолкнуть)$/, 'shove']];
+/** «Смог ударить», «успел выстрелить» — ударил и выстрелил. */
+const MANAGED = V('смог(?:ла)?', 'сумел[аи]?', 'успел[аи]?', 'умудрил(?:ся|ась)', 'решил(?:ся|ась)');
 const GIVE = V('даю', 'дает', 'дал[аи]?', `влепля${L}`, 'влепил[аи]?', `отвешива${L}`, 'отвесил[аи]?', 'наношу', 'наносит', 'нанес', 'нанесл[аи]', 'прописываю', 'прописал[аи]?');
 const MAKE = V('делаю', 'делает', 'сделал[аи]?', 'произвожу', 'производит', 'произвел[аи]?');
 const BLOW = /^(?:пощечин|оплеух|подзатыльник|затрещин|тумак|пинк|пинок|пендел|леща$|удар(?:а|ы|ов)?$)/, MUG = /^(?:морд|челюст|зуб|нос$|глаз$|рож[уе]|ухо$|табло$|лоб$)/;
@@ -169,7 +171,7 @@ export const peopleOf = characters => Object.values(characters).map(c => ({...c,
 /** Все удары и толчки, которые в тексте действительно совершает actor: каждый со своим местом, целью, числом и средством. */
 export function violenceIn(text, {actor, characters, present, hidden = [], places = [], earlier = []}) {
   const t = openText(text, hidden), people = peopleOf(characters), around = present.filter(id => id !== actor.id), units = [], refused = [], cl = clausesOf(t);
-  const before = earlier.flatMap(x => clausesOf(normalizeText(x))), aside = ELSEWHERE.test(t) ? t.match(ELSEWHERE)[0].trim() : null, isVerb = w => [HIT, HIT_PERSON, CUT, SHOOT, PUSH, GRAB, ATTACK, THROW, GIVE, MAKE, START].some(r => r.test(w)) || INF.some(([r]) => r.test(w)) || /^(?:нажима|нажал|спуска|спустил)/.test(w);
+  const before = earlier.flatMap(x => clausesOf(normalizeText(x))), aside = ELSEWHERE.test(t) ? t.match(ELSEWHERE)[0].trim() : null, isVerb = w => [HIT, HIT_PERSON, CUT, SHOOT, PUSH, GRAB, ATTACK, THROW, GIVE, MAKE, START, MANAGED].some(r => r.test(w)) || INF.some(([r]) => r.test(w)) || /^(?:нажима|нажал|спуска|спустил)/.test(w);
   cl.forEach((c, n) => {
     const tok = tokensOf(c.s);
     // «Ещё раз» отдельной частью сразу за ударом — ещё один такой же удар; «снова», «опять» и «ещё» сами по себе — нет: повторяться может что угодно.
@@ -185,15 +187,17 @@ export function violenceIn(text, {actor, characters, present, hidden = [], place
       if (ATTACK.test(x.w)) cls = 'attack';
       if (THROW.test(x.w) && tok.some(y => HARD.test(y.w)) && tok.some(y => y.w === 'в')) { cls = 'throw'; kind = 'strike'; human = true; }
       if (cls && FIGURE.test(c.s)) return;
-      const inf = INF.find(([r]) => r.test(x.w)); if (inf && START.test(prev ?? '')) { cls = inf[2] ?? 'hit'; kind = inf[1]; }
+      const inf = INF.find(([r]) => r.test(x.w)); const mustnt = inf && prev === 'не' && /^с?мо(?:г|гла|гу)$/.test(tok[k - 2]?.w ?? '') && tok[k - 3]?.w === 'не'; // «не мог не ударить»
+      if (inf && (START.test(prev ?? '') || MANAGED.test(prev ?? '') && tok[k - 2]?.w !== 'не' || mustnt)) { cls = inf[2] ?? 'hit'; kind = inf[1]; }
       if (GIVE.test(x.w) && (tok.some(y => BLOW.test(y.w)) || /^да/.test(x.w) && (tok.some((y, j) => MUG.test(y.w) && tok[j - 1]?.w === 'в') || /сдачи/.test(c.s)))) { cls = 'hit'; human = false; }
       if (MAKE.test(x.w) && tok.some(y => /^выстрел/.test(y.w))) cls = 'firearm';
       if (!cls) return;
-      const no = /^(?:не|ни)$/.test(prev ?? '') || ['я', 'стал', 'стала', 'стали', 'начал', 'начала', 'начинаю', 'продолжаю'].includes(prev) && tok[k - 2]?.w === 'не';
+      const no = !mustnt && /^(?:не|ни)$/.test(prev ?? '') || ['я', 'стал', 'стала', 'стали', 'начал', 'начала', 'начинаю', 'продолжаю'].includes(prev) && tok[k - 2]?.w === 'не';
       const after = cl.slice(n + 1).filter(z => z.from === c.from).slice(0, 2).some(z => UNDONE.test(z.s) && !tokensOf(z.s).some((y, j, q) => HIT.test(y.w) && q[j - 1]?.w !== 'не'));
       const why = no ? 'сказано, что этого не было' : tok.slice(k + 1).some(y => y.w === 'мимо') || after ? 'сказано, что удара по человеку нет' : unreal(c);
       if (why) { refused.push({a: c.a, b: c.b, why}); return; }
       if (!byActor(t, c, tok, k, people, actor)) { refused.push({a: c.a, b: c.b, why: 'это делает другой человек'}); return; }
+      if (/[а-я]{3}ли$/.test(x.w) && !tokensOf(c.sentence).some(y => y.w === 'я' || y.w === 'мы' || people.find(p => p.id === actor.id)?.forms.nom.has(y.w))) { refused.push({a: c.a, b: c.b, why: 'кто это сделал, не сказано'}); return; } // «Нину толкнули»
       let P = patient(tok, k, people, actor.id, DATIVE.test(x.w));
       if (P.none && human && !tok.some(y => BODY.test(y.w)) && !tok.some(y => GUNS.test(y.w) || BLADES.test(y.w) && instr(y.w))) return;
       if (P.unknown && (BLADES.test(P.unknown) || GUNS.test(P.unknown) || BLOW.test(P.unknown) || /^кур/.test(P.unknown))) P = {none: true};
@@ -310,22 +314,7 @@ export function matchViolence({text, acts, actor, characters, present, hidden = 
 /** Средство по одной цитате — для записей, где сверка с текстом не проводилась. */
 export const meansIn = (quote, actor, characters) => violenceIn(quote, {actor, characters, present: Object.keys(characters)}).units[0]?.means ?? 'bare';
 
-// ---------- Отрицание и повторы прочих действий ----------
-const NOT_DOING = /(?:^|[^а-я])не (?:стану |буду |собираюсь |хочу |хотел[аи]? |думаю )?(?:теб[яе] |вас |вам |ее |его |ей |ему )?(?:угрожа|оскорбл|обзыва|унижа|унизи|издева|насмеха|предаю|предава|предать|сдаю|сдава|сдать|выдаю|выдава|обманыва|обмануть|обиде|обижа|извиня|прошу прощен|обеща|дарю|помога|флирту|заигрыва|плюю|прикаса|трога|загоражива)/;
-const ABSENCE = new Set(['ignore', 'refuse_help', 'leave', 'break_promise', 'explain_delay', 'withdraw_consent', 'break_up', 'answer_proposal', 'reschedule_promise', 'state_intention', 'state_assumption', 'small_talk', 'request', 'persuade', 'joke', 'greet', 'ask_personal', 'apology']);
-/** Действия руками: здесь «не …ю» значит, что действия нет. */
-const DOING = new Set(['help', 'rescue', 'care', 'gift', 'affection', 'touch_unwanted', 'invade_space', 'block_path', 'spit', 'deliver_message', 'forward_message']);
-/** Цитата прямо отрицает действие, которым её записывают: «я тебе не угрожаю» — не угроза. */
-export function deniesAct(text, act, hidden) {
-  if (['strike', 'shove'].includes(act.kind) || ABSENCE.has(act.kind)) return null;
-  const at = placesOf(normalizeText(text), act.quote), cl = clausesOf(normalizeText(text)).filter(c => at.some(([a, b]) => a < c.b && b > c.a)), open = clausesOf(openText(text, hidden)).filter(c => at.some(([a, b]) => a < c.b && b > c.a));
-  if (!cl.length) return null;
-  // Обращение («…, Нина») — не вторая фраза: отрицание решает, если ничего другого в цитате не сказано.
-  if (cl.some(c => NOT_DOING.test(c.s)) && cl.every(c => NOT_DOING.test(c.s) || tokensOf(c.s).length < 2)) return 'говорящий прямо отрицает это';
-  if (DOING.has(act.kind) && open.length && open.every(c => tale(c.sentence))) return 'это происходит в игре, фильме или сне';
-  if (!DOING.has(act.kind)) return null; // для слов «не» — часть сказанного: «я тебя не люблю»
-  return open.length && open.every(c => /(?:^|[^а-я])не (?!могу не |жале|раздум|дума|спеш|тороп)[а-я]+(?:ю|ю?сь|жу|шу|чу|щу|ду|гу|ку)(?=$|[^а-я])/.test(c.s) || /если бы|мысленно|делаю вид/.test(c.s)) ? 'сказано, что этого действия нет' : null;
-}
+// ---------- Повторы прочих действий (совершено ли действие — happened.js) ----------
 /** Одна и та же реплика одному и тому же человеку, разобранная дважды: вторая запись не создаёт второго поступка. */
 export function repeatedAct(text, acts) {
   const t = normalizeText(text), taken = {};
@@ -358,6 +347,7 @@ export function leaves({text, quote, actor, characters, scene, places, hidden = 
   if (/(?:^|[^а-я])домой(?=$|[^а-я])/.test(go.s) && scene.publicness === 'public' && !dest.length) return `сказано «домой», а не «${scene.location ?? scene.title ?? scene.id}»`;
   if (/(?:^|[^а-я])(?:домой|к себе|сюда|туда|наружу|наверх|вниз|внутрь|обратно|следом)(?=$|[^а-я])/.test(go.s) || /^\s*(?:выхожу|вышел|вышла)/.test(go.s) && !dest.length) return null;
   const known = d => overlap(stems(label), stems(d)).length > 0 || scene.present.some(p => p.id !== actor.id && mentions(d, characters[p.id]?.name ?? ''));
+  const not = [...go.s.matchAll(/(?:^|[^а-я])не (?:в|во|на|к|ко|до)\s+([а-я-]+)/g)].map(z => z[1]); if (not.some(known) && !dest.some(d => known(d) && !not.some(z => d.startsWith(z)))) return `сказано: не «${not[0]}»`;
   if (dest.some(known)) return null;
   const with_ = scene.present.some(p => p.id !== actor.id && mentions(go.s, characters[p.id]?.name ?? '')); // «иду за Ниной», «провожаю Нину»
   if (with_) return null;

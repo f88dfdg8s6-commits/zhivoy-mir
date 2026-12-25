@@ -675,7 +675,7 @@ export const MUTANTS = [
   ["v3.6 Y: чужой уход — уход героя", "src/engine.js", "if (went?.status === 'no') fail(", "if (false) fail(", {"target": "36-Y07"}],
   ["v3.6 Y: прежний собеседник не помнится", "src/engine.js", "past.at(-1)?.acts.map(a => a.target).filter(id => id && id !== actorId).at(-1) ?? null : null", "null : null", {"target": "36-Y04"}],
   ["v3.6 Y: исполнителя не сверяют", "src/lite/happened.js", "if (by !== 'me' && by.sure) return", "if (false) return", {"target": "36-Y12"}],
-  ["v3.6 Y: адресата не сверяют", "src/lite/happened.js", "const whom = whomOf(live.map(r => [r.i, !!r.content, told])); if (whom)", "const whom = null; if (whom)", {"target": "36-Y01"}],
+  ["v3.6 Y: адресата не сверяют", "src/lite/happened.js", "const whom = whomOf(aim.map(r => [r.i, !!r.content, told])); if (whom)", "const whom = null; if (whom)", {"target": "36-Y01"}],
   ["v3.6 Y: «чуть не» — случилось", "src/lite/happened.js", "  if (near && !(follows && isGerund", "  if (false && !(follows && isGerund", {"target": "36-Y12"}],
   ["v3.6 Y: намерение — поступок", "src/lite/happened.js", "    if (WOULD.test(gov.w)) return out(", "    if (false) return out(", {"target": "36-Y12"}],
   ["v3.6 Y: «бы» не замечено", "src/lite/happened.js", "(?=$|[^а-я])/.test(s) && !polite) return out('no', 'сказано «бы»", "(?=$|[^а-я])/.test(s) && false) return out('no', 'сказано «бы»", {"target": "36-Y12"}],
@@ -697,7 +697,7 @@ export const MUTANTS = [
   ["v3.6 Y: «не прощу» — извинение", "src/lite/happened.js", "    if (act.kind === 'apology' && !idx.some(", "    if (false && !idx.some(", {"target": "36-Y12"}],
   ["v3.6 Y: сокращённая цитата прячет отмену", "src/lite/happened.js", "if (yes.length && seen.some(r => r.st !== 'yes' && !r.whom)) return", "if (false) return", {"target": "36-Y12"}],
   ["v3.6 Y: имя, которого нет в мире, не замечено", "src/lite/roles.js", "    if (x.strange.has(y) && strangerCase(y) === 'nom') return", "    if (false) return", {"target": "36-Y01"}],
-  ["v3.6 Y: «Это Коля. Подарил…» — герой", "src/lite/roles.js", "    if (!fits(s) || s.id && s.id === target) continue;", "    continue;", {"target": "36-Y03"}],
+  ["v3.6 Y: «Это Коля. Подарил…» — герой", "src/lite/roles.js", "    if (!fits(s) || s.id && s.id === target || ", "    if (true || !fits(s) || s.id && s.id === target || ", {"target": "36-Y03"}],
   ["v3.6 Y: «не Вере, а Нине» — Вере", "src/lite/roles.js", "if (all.some(z => z.neg && z.id === target) &&", "if (false &&", {"target": "36-Y01"}],
   ["v3.6 Y: «себе» — ей", "src/lite/roles.js", "/^(?:себе|себя)$/.test(y) && (kind", "false && (kind", {"target": "36-Y03"}],
   ["v3.6 Y: обращение не видно", "src/lite/roles.js", "if (content && call.length) return", "if (false) return", {"target": "36-Y12"}],
@@ -706,5 +706,14 @@ export const MUTANTS = [
   ["v3.6 Y: неназванный адресат принят", "src/lite/roles.js", "return talk === target ? yes : ask();", "return yes;", {"target": "36-Y04"}],
   ["v3.6 Y: «не в комнату, а во двор» — в комнату", "src/lite/evidence.js", "  const not = [...go.s.matchAll(", "  const not = [...''.matchAll(", {"target": "36-Y07"}],
   ["v3.6 Y: «смог ударить» — не ударил", "src/lite/evidence.js", "|| MANAGED.test(prev ?? '') &&", "|| false &&", {"target": "36-Y02"}],
-  ["v3.6 Y: «Нину ударили» — ударил герой", "src/lite/evidence.js", "      if (/[а-я]{3}ли$/.test(x.w) &&", "      if (false &&", {"target": "36-Y09"}]
+  ["v3.6 Y: «Нину ударили» — ударил герой", "src/lite/evidence.js", "      if (/[а-я]{3}ли$/.test(x.w) &&", "      if (false &&", {"target": "36-Y09"}],
+  ["v3.6 Y: рассказ «сказал, что Нина дура» — о Вере", "src/lite/roles.js", "return {...no(about[0].name), hard: true}; }", "; }", {"target": "36-Y03"}],
+  ["v3.6 Y: название поступка — поступок", "src/lite/happened.js", "w.some(y => NAMED_DEED.test(y)) && !verbs.some(v => CARRY", "false && !verbs.some(v => CARRY", {"target": "36-Y03"}],
+  ["v3.6 Y: «без подарка» — с подарком", "src/lite/happened.js", "y === 'без' && (NAMED_DEED", "false && (NAMED_DEED", {"target": "36-Y12"}],
+  ["v3.6 Y: купил и выбросил — подарил", "src/lite/happened.js", "  if (act && kind === 'gift' && !told && (", "  if (false && (", {"target": "36-Y03"}],
+  ["v3.6 Y: отказ принять не замечен", "src/lite/happened.js", "nexts.some(z => REFUSED.test(z.s)) &&", "false &&", {"target": "36-Y03"}],
+  ["v3.6 Y: чтение и запись — сказанное", "src/lite/happened.js", "return {st: 'ask', why: 'это цитата или собственные слова?'};", "{}", {"target": "36-Y03"}],
+  ["v3.6 Y: сказуемое о другом прячет отрицание", "src/lite/happened.js", "    if (off.length && !live.some(r => r.lex)) return", "    if (false) return", {"target": "36-Y03"}],
+  ["v3.6 Y: «весной» — сейчас", "src/lite/happened.js", "  if (act.t === 'past' && !told && /(?:^|[^а-я])(?:весной", "  if (false && /(?:^|[^а-я])(?:весной", {"target": "36-Y03"}],
+  ["v3.6 Y: «вытащил Веру рыбак» — вытащил герой", "src/lite/roles.js", "if (j > 0) return {name: w[j], sure: false}; }", "}", {"target": "36-Y12"}]
 ];

@@ -59,7 +59,7 @@ function subject(c, x, K, verb) {
       && !/(?:ый|ий|ого|его|ому|ему|ая|яя|ое|ее|ые|ие)$/.test(y) && (K.isPast(act) ? (/(?:ла|лась)$/.test(act) ? /[ая]$/.test(y) : !/(?:ли|лись)$/.test(act) && /[бвгджзклмнпрстфхцчшщйь]$/.test(y) && !/(?:[жшчщ]ь|[оеыи]м|[ое]й|[ая]х)$/.test(y)) : /[бвгджзклмнпрстфхцчшщая]$/.test(y))) return {name: y, sure: false};
   }
   // «Вытащил Веру рыбак»: лицо уже названо винительным, новое существительное после сказуемого — тот, кто это сделал.
-  if (K.isPast(act) && PERSONAL.has(x.kind) && w.some(y => ['acc', 'any'].includes(x.people.map(p => caseOf(y, p)).find(Boolean)))) { const j = w.findIndex((y, q) => q > fin && !PREP.test(w[q - 1] ?? '') && !(PREP.test(w[q - 2] ?? '') && /(?:ый|ий|ой|ом|ем|их|ых|ого|его|ую|юю)$/.test(w[q - 1])) && !/^(?:не|и|ли)$/.test(w[q - 1] ?? '') && y.length > 3 && !/^из-/.test(y) && /[бвгджзклмнпрстфхцчш]$/.test(y) && !/(?:[ая]х|[иы]х|ов|ев|их|раз|рядом|вслед|вон|прочь|вперед|назад|вверх|вниз)$/.test(y) && !STUFF.test(y) && !K.isGerund(y) && !K.isPast(y) && !x.people.some(p => caseOf(y, p))); if (j > 0) return {name: w[j], sure: false}; }
+  if (K.isPast(act) && PERSONAL.has(x.kind) && w.some(y => ['acc', 'any'].includes(x.people.map(p => caseOf(y, p)).find(Boolean)))) { const j = w.findIndex((y, q) => q > fin && !PREP.test(w[q - 1] ?? '') && !(PREP.test(w[q - 2] ?? '') && /(?:ый|ий|ой|ом|ем|их|ых|ого|его|ую|юю)$/.test(w[q - 1])) && !/^(?:не|и|ли)$/.test(w[q - 1] ?? '') && y.length > 3 && !/^из-/.test(y) && /[бвгджзйклмнпрстфхцчш]$/.test(y) && !/(?:[ыио]й|ей|[ая]х|[иы]х|ов|ев|их|раз|рядом|вслед|вон|прочь|вперед|назад|вверх|вниз)$/.test(y) && !STUFF.test(y) && !K.isGerund(y) && !K.isPast(y) && !x.people.some(p => caseOf(y, p))); if (j > 0) return {name: w[j], sure: false}; }
   return null;
 }
 /** Дела, объект которых — сам человек. */
@@ -102,13 +102,13 @@ function named(c, x, kind, {upto = Infinity} = {}) {
     const afterNoun = by && !prep && !x.K.isFinite(by) && !x.K.isInf(by) && !x.K.isGerund(by) && !/^(?:не|я|и|а|но|уже|сам|сама|вот|тут|там|еще|снова|опять|же|тогда|сейчас|потом|просто|вдруг|это|его|ее|их)$/.test(by) && !/о$/.test(by);
     const desc = kin ? x.people.filter(q => q.id !== x.actor.id && overlap(stems(y), stems(`${q.public_description ?? ''} ${(q.tags ?? []).join(' ')}`)).length) : [];
     const strong = !neg && how !== 'nom' && (prep ? !BESIDE.test(prep) && (prep === 'для' || prep === 'к' || prep === 'ко' || prep === 'перед' || prep === 'передо' || prep === 'на' || prep === 'с' || prep === 'со' || prep === 'в') : how === 'dat' && DAT.has(kind) || how === 'any' || how === 'acc' && ACC.has(kind) && !afterNoun || how === 'dat' && !ACC.has(kind));
-    out.push({id: p?.id ?? (desc.length === 1 ? desc[0].id : null), name: p?.name ?? y, neg, strong, beside: !!prep && BESIDE.test(prep), how, prep, j});
+    out.push({id: p?.id ?? (desc.length === 1 ? desc[0].id : null), name: p?.name ?? y, neg, strong, beside: !!prep && BESIDE.test(prep), how, prep, j, word: y, deep: PREP.test(w[k - 1] ?? '')});
   });
   return out;
 }
 const YOU = /(?:^|[^а-я])(?:ты|тебе|тебя|тобой|вам|вас|вами|твой|твоя|твою|твои|твоих|ваш[а-я]*)(?=$|[^а-я])/, HER = /^(?:ей|ее|ею|нее|ней|нею)$/, HIM = /^(?:ему|его|им|него|нем|ним|нему)$/, THEM = /^(?:всем|всех|обеим|обоим|обеих|обоих|каждому|каждой)$/;
 /** Обращение: часть фразы из одного имени — «Вера, …», «…, Нина!». */
-const vocative = (c, x) => { const w = tokens(c.s).filter(y => !/^(?:дорог[а-я]+|мил[а-я]+|ну|эй|слушай|послушай|прости|извини|привет|спасибо|да|нет|и|а|о)$/.test(y)); if (!w.length || w.length > 2) return null; const p = x.people.find(q => q.id !== x.actor.id && w.every(y => q.forms.nom.has(y))); return p ? {id: p.id, name: p.name} : w.length === 1 && x.strange.has(w[0]) && strangerCase(w[0]) === 'nom' ? {id: null, name: w[0]} : null; };
+const vocative = (c, x) => { const w = tokens(c.s).filter(y => y !== '-' && !/^(?:дорог[а-я]+|мил[а-я]+|ну|эй|слушай|послушай|прости|извини|привет|спасибо|да|нет|и|а|о)$/.test(y)); if (!w.length || w.length > 2) return null; const p = x.people.find(q => q.id !== x.actor.id && w.every(y => q.forms.nom.has(y))); return p ? {id: p.id, name: p.name} : w.length === 1 && x.strange.has(w[0]) && strangerCase(w[0]) === 'nom' ? {id: null, name: w[0]} : null; };
 
 /**
  * Тот ли это адресат: {st: 'yes' | 'no' | 'ask', why}. zone — номера частей, где совершено действие; content — это сказанные слова,
@@ -122,7 +122,7 @@ export function recipient(cl, zone, {kind, target, content, told}, x) {
   const from = cl[zone[0]].from, before = cl.filter((c, i) => i < zone[0]), SAY = /(?:^|[^а-я])(?:говор|сказ|шеп|крич|кри[кч]н|обраща|отвеч|ответ|кида|броса)[а-я]*/;
   const calls = cl.map((c, i) => ({i, v: vocative(c, x)})).filter(z => z.v), call = calls.filter(z => cl[z.i].from === from), called = call.length ? call : calls.filter(z => z.i < zone[0]).slice(-1);
   // «Сказал Вере, что Нина дура»: оскорблена Нина.
-  if (content && /^(?:insult|mock|compliment|praise_public)$/.test(kind)) { const about = zone.flatMap(i => named(cl[i], x, kind)).filter(z => z.how === 'nom' && !zone.some(i => vocative(cl[i], x))); if (about.length && !about.some(z => z.id === target) && !YOU.test(zone.map(i => cl[i].s).join(' '))) return {...no(about[0].name), hard: true}; }
+  if (content && /^(?:insult|mock|compliment|praise_public)$/.test(kind)) { if (YOU.test(zone.map(i => cl[i].s).join(' ')) && (call.length ? call.some(z => z.v.id === target) : false)) return {...yes, you: true}; const about = zone.flatMap(i => named(cl[i], x, kind)).filter(z => z.how === 'nom' && !zone.some(i => vocative(cl[i], x))); if (about.length && !about.some(z => z.id === target) && !YOU.test(zone.map(i => cl[i].s).join(' '))) return {...no(about[0].name), hard: true}; }
   if (content && call.length) return call.some(z => z.v.id === target) ? yes : no(call[0].v.name);
   const parts = OWNER.has(kind) && (content || /^что /.test(cl[zone.at(-1) + 1]?.s.trim() ?? '')) ? content ? [...zone] : [...zone, zone.at(-1) + 1] : content ? cl.flatMap((c, i) => (!zone.includes(i) && Math.abs(i - zone[0]) <= 3 && SAY.test(c.s) && !vocative(c, x) ? [i] : [])) : [...new Set([...zone, ...sibling])].sort((a, b) => a - b);
   const all = parts.flatMap(i => { const w = tokens(cl[i].s), inf = kind === 'promise' && w.some((y, j) => j && x.K.isInf(y) && w.slice(0, j).some(z => /^(?:по)?обеща/.test(z))) ? w.findIndex(y => x.K.isInf(y) && !/обеща/.test(y)) : Infinity; return named(cl[i], x, kind, {upto: inf}); }), has = all.filter(z => !z.neg), words = parts.flatMap(i => tokens(cl[i].s));
@@ -132,11 +132,14 @@ export function recipient(cl, zone, {kind, target, content, told}, x) {
   if (words.some(y => THEM.test(y)) && x.present.includes(target)) return yes;
   if (OWNER.has(kind)) { if (has.some(z => z.id === target) || called.some(z => z.v.id === target)) return yes; if ((has.length || called.length) && !words.some(y => HER.test(y) || HIM.test(y)) && !YOU.test(words.join(' '))) return ask(); }
   else {
+    // «Вытащил собаку Веры» — собаку, а не Веру.
+    if (PERSONAL.has(kind) && !content && has.some(z => z.id === target && !z.prep && !z.deep && z.word && !['acc', 'nom', 'dat'].some(f => T.forms[f]?.has(z.word))) && !has.some(z => z.id === target && T.forms.acc.has(z.word))) return ask();
     const strong = has.filter(z => z.strong), weak = has.filter(z => !z.strong && !z.beside && z.how !== 'nom');
     if (strong.length) return strong.some(z => z.id === target) ? yes : HANDS.has(kind) && weak.some(z => z.id === target) ? ask() : no(strong[0].name);
     if (HANDS.has(kind) || !content && kind !== 'gift') { if (has.some(z => z.id === target)) return yes; if (weak.length) return no(weak[0].name); }
     if (called.length && (content || told || YOU.test(cl[zone[0]].sentence))) return called.some(z => z.v.id === target) ? yes : call.length ? no(called[0].v.name) : ask();
   }
+  if (!content && HANDS.has(kind) && !has.some(z => z.id === target)) { const pet = words.find(y => /^(?:кот(?:а|у|ов)|кошк|котен|собак|пс[аеу]$|щен|лошад|птиц|голуб|попуга)/.test(y)); if (pet) return no(pet); } // «накормил кота»
   // Местоимение или ничего: последний подходящий из названных в ходе, иначе единственный подходящий в сцене, иначе прежний собеседник.
   const minus = j => words[j - 1] === 'не' || PREP.test(words[j - 1] ?? '') && words[j - 2] === 'не', pr = content ? null : words.find((y, j) => (HER.test(y) || HIM.test(y)) && !minus(j) && !(DAT.has(kind) && /^(?:его|ее|их)$/.test(y) && !(sexOf(T) === 'f' ? HER : HIM).test(y))); if (!content && !pr && words.some((y, j) => (sexOf(T) === 'f' ? HER : HIM).test(y) && minus(j))) return no();
   const S = !pr ? null : HER.test(pr) ? 'f' : pr === 'им' ? null : 'm';

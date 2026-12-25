@@ -715,5 +715,10 @@ export const MUTANTS = [
   ["v3.6 Y: чтение и запись — сказанное", "src/lite/happened.js", "return {st: 'ask', why: 'это цитата или собственные слова?'};", "{}", {"target": "36-Y03"}],
   ["v3.6 Y: сказуемое о другом прячет отрицание", "src/lite/happened.js", "    if (off.length && !live.some(r => r.lex)) return", "    if (false) return", {"target": "36-Y03"}],
   ["v3.6 Y: «весной» — сейчас", "src/lite/happened.js", "  if (act.t === 'past' && !told && /(?:^|[^а-я])(?:весной", "  if (false && /(?:^|[^а-я])(?:весной", {"target": "36-Y03"}],
-  ["v3.6 Y: «вытащил Веру рыбак» — вытащил герой", "src/lite/roles.js", "if (j > 0) return {name: w[j], sure: false}; }", "}", {"target": "36-Y12"}]
+  ["v3.6 Y: «вытащил Веру рыбак» — вытащил герой", "src/lite/roles.js", "if (j > 0) return {name: w[j], sure: false}; }", "}", {"target": "36-Y12"}],
+  ["v3.6 Y: «когда мы познакомились» — сейчас", "src/lite/happened.js", "  if (act.t === 'past' && !told && [...prevs, ...nexts].some(", "  if (false && [...prevs, ...nexts].some(", {"target": "36-Y03"}],
+  ["v3.6 Y: «листаю альбом: вот я дарю» — сейчас", "src/lite/happened.js", "  if (prevs.some(z => RECALL.test(z.s)", "  if (false && prevs.some(z => RECALL.test(z.s)", {"target": "36-Y03"}],
+  ["v3.6 Y: «сегодня вечером признаюсь» — уже", "src/lite/happened.js", "  if (act.t === 'one' && !told && /(?:^|[^а-я])(?:вечером", "  if (false && /(?:^|[^а-я])(?:вечером", {"target": "36-Y03"}],
+  ["v3.6 Y: «собаку Веры» — Веру", "src/lite/roles.js", "    if (PERSONAL.has(kind) && !content &&", "    if (false &&", {"target": "36-Y03"}],
+  ["v3.6 Y: «ты дура, а Нина умница» — не о Вере", "src/lite/happened.js", "if (hard && !R.some(z => z.st === 'yes' && z.you))", "if (hard)", {"target": "36-Y03"}]
 ];

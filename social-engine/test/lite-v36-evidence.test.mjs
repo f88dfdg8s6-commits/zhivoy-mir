@@ -344,4 +344,5 @@ test('36-V31 экран, сон, роль и рисунок — не событ�
   for (const x of ['Нина смотрит фильм, где починили кран', 'Нине снится починенный кран']) assert.ok(done(x), x); assert.equal(done('Кран починен, Нина рада'), null);
   for (const x of ['По сценарию иду на кухню', 'В игре иду на кухню']) assert.ok(go(x), x);
   const {ctx, u} = setup('hero'), t = 'В игре спасаю Нину от дракона'; fails('ACTION_NOT_STATED', () => submit(ctx, u, t, [act('rescue', 'nina', t, {outcome: 'attempted'})]));
+  for (const x of ['По сюжету я спасаю Нину от дракона', 'В сказке я спасаю Нину от дракона', 'Спас Нину в ролике']) fails('ACTION_NOT_STATED', () => submit(ctx, u, x, [act('rescue', 'nina', x, {outcome: 'attempted'})]), x);
 });

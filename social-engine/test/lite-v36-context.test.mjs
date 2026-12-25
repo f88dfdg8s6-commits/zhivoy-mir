@@ -149,8 +149,10 @@ test('36-W11 по HTTP, с сохранением, чтением состоян
 });
 test('36-W12 перевод строки — граница фразы; рядом с обещанием вне прямой речи непонятная фраза — вопрос, в прямой речи — нет', () => {
   assert.deepEqual([...units('Подхожу к Нине. Бью её\nСмотрю на Веру')[0].who], ['nina']); assert.equal(units('Бью Нину\nСнова тишина').length, 1);
-  const {ctx, u} = setup('w12'), promise = act('promise', 'nina', 'Обещаю вернуть тебе ключ', {promise: {kind: 'return', what: 'ключ'}}), before = snapshot(ctx, u);
-  for (const x of HELD.slice(0, 8)) fails('ACTION_UNCLEAR', () => submit(ctx, u, `Обещаю вернуть тебе ключ. ${x}.`, [promise]), x); assert.equal(snapshot(ctx, u), before);
-  fails('ACTION_UNCLEAR', () => submit(ctx, u, 'Обещаю вернуть тебе ключ. Будильник звонит.', [promise, act('joke', 'nina', 'Будильник звонит')]), 'непонятое не закрыть посторонним актом'); assert.equal(snapshot(ctx, u), before);
-  submit(ctx, u, '— Обещаю вернуть тебе ключ, Нина.\nГде-то лает собака.', [promise]);
+  const {ctx, u} = setup('w12'), promise = act('promise', 'nina', 'Обещаю Нине вернуть ключ', {promise: {kind: 'return', what: 'ключ'}}), before = snapshot(ctx, u);
+  for (const x of HELD.slice(0, 8)) fails('ACTION_UNCLEAR', () => submit(ctx, u, `Обещаю Нине вернуть ключ. ${x}.`, [promise]), x); assert.equal(snapshot(ctx, u), before);
+  fails('ACTION_UNCLEAR', () => submit(ctx, u, 'Обещаю Нине вернуть ключ. Будильник звонит.', [promise, act('joke', 'nina', 'Будильник звонит')]), 'непонятое не закрыть посторонним актом'); assert.equal(snapshot(ctx, u), before);
+  for (const kind of ['small_talk', 'ignore']) fails('ACTION_UNCLEAR', () => submit(ctx, u, 'Обещаю Нине вернуть ключ. Будильник звонит.', [promise, act(kind, 'nina', 'Будильник звонит')]), `${kind}: сам по себе вопроса не вызывает`); assert.equal(snapshot(ctx, u), before);
+  submit(ctx, u, '— Обещаю вернуть тебе ключ, Нина.\nГде-то лает собака.', [{...promise, quote: 'Обещаю вернуть тебе ключ'}]);
+  const w = setup('w12b'); submit(w.ctx, w.u, 'Обещаю Нине вернуть ключ.', [promise]); // без непонятной фразы вопроса нет: выше спрошено именно о ней
 });

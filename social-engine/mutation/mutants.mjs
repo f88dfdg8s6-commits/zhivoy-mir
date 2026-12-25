@@ -751,5 +751,18 @@ export const MUTANTS = [
   ["v3.6 Y: «цветы для Веры отдал встречной» — Вере", "src/lite/roles.js", "    if (strong.length > 1 && !content && DAT.has(kind)", "    if (false && DAT.has(kind)", {"target": "36-Y03"}],
   ["v3.6 Y: «подметаю пол, Нина моет окна» — помог Нине", "src/lite/roles.js", "HANDS.has(kind) && it.every(z => z.how === 'nom' && !tokens(own).includes(z.word)) ? ask() : yes", "yes", {"target": "36-Y03"}],
   ["v3.6 Y: «просит прощения у Веры» — у Нины", "src/lite/roles.js", "kind === 'apology' && prep === 'у' && w.some", "false && w.some", {"target": "36-Y03"}],
-  ["v3.6 Y: «извинился перед Ниной на глазах у Веры» — перед Верой", "src/lite/roles.js", " && !/^(?:глазах|виду)$/.test(w[k - 1] ?? '')", "", {"target": "36-Y03"}]
+  ["v3.6 Y: «извинился перед Ниной на глазах у Веры» — перед Верой", "src/lite/roles.js", " && !/^(?:глазах|виду)$/.test(w[k - 1] ?? '')", "", {"target": "36-Y03"}],
+  ["v3.6 Y: «Подумаю», «надо поговорить» — обещание и расставание", "src/lite/happened.js", "NEEDS_WORD.has(act.kind) && !around.some", "false && !around.some", {"target": "36-Y03"}],
+  ["v3.6 Y: «посмотрим, может, приду» — обещание", "src/lite/happened.js", "return !MULL.test(c.sentence) && w.some", "return w.some", {"target": "36-Y03"}],
+  ["v3.6 Y: «отворачиваюсь» — защитил", "src/lite/happened.js", "isInf(y)) && !ASIDE.test(y)); //", "isInf(y))); //", {"target": "36-Y03"}],
+  ["v3.6 Y: «никаких обещаний» — обещание", "src/lite/happened.js", "  if (NONE_OF.test(s)) return", "  if (false) return", {"target": "36-Y03"}],
+  ["v3.6 Y: «ещё одна ложь, и мы расстаёмся» — расставание", "src/lite/happened.js", "  if (prev && !tokens(prev.s).some(isFinite) && /^[^а-я]*еще", "  if (false && /^[^а-я]*еще", {"target": "36-Y03"}],
+  ["v3.6 Y: «Вера напоминает: я обещал» — обещаю", "src/lite/happened.js", "  if (prev && /(?:^|[^а-я])(?:напомин", "  if (false && /(?:^|[^а-я])(?:напомин", {"target": "36-Y03"}],
+  ["v3.6 Y: «помочь не поленился» — не помог", "src/lite/happened.js", " ?? verbs.find(v => v.j > act.j && (NOT_LEFT.test(v.w) || DID.test(v.w)))", "", {"target": "36-Y03"}],
+  ["v3.6 Y: «Глеб мямлит: «Прости»» — мои слова", "src/lite/happened.js", " && !(z === lead && intro)", "", {"target": "36-Y03"}],
+  ["v3.6 Y: «Купил Вере билет, а отдал его Нине» — Вере", "src/lite/happened.js", "if (act.kind === 'gift' && live.length > 1", "if (false && live.length > 1", {"target": "36-Y03"}],
+  ["v3.6 Y: «признаюсь Вере, что люблю Нину» — признание Вере", "src/lite/happened.js", "if (o && !o.some(y", "if (false && !o.some(y", {"target": "36-Y03"}],
+  ["v3.6 Y: «в школе я решал за Нину задачи» — сейчас", "src/lite/happened.js", ", ...s.matchAll(/(?:^|[^а-я])(?:в|на) (?:[а-я]+ )?((?:школ", ", ...s.matchAll(/(?:^|[^а-я])(?:в|на) (?:[а-я]+ )?((?:щщщ", {"target": "36-Y03"}],
+  ["v3.6 Y: «в компьютерной игре» — на самом деле", "src/lite/happened.js", "в (?:[а-я]+ой )?игре|", "в игре|", {"target": "36-Y03"}],
+  ["v3.6 Y: «угрожаю Глебу, чтобы не лез к Нине» — Нине", "src/lite/roles.js", "!/^\\s*(?:чтобы|чтоб|дабы)\\s/.test(cl[j].s) && ", "", {"target": "36-Y03"}]
 ];

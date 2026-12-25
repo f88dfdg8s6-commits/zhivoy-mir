@@ -113,7 +113,7 @@ const filled = L => L.created.length || L.updates.length || L.bonds.length || L.
 
 // ---------- Ход ----------
 const TALK = new Set(['small_talk', 'joke', 'tease']);
-const PRESSURE = new Set(['persuade', 'threaten', 'block_path', 'invade_space', 'touch_unwanted']);
+export const PRESSURE = new Set(['persuade', 'threaten', 'block_path', 'invade_space', 'touch_unwanted']);
 /**
  * Чувства и решения адресатов хода. Возвращает реакции для изображения, изменения отношений, записи и то, что могли увидеть
  * очевидцы (observed). results — рассчитанные реакции адресатов, witnessed(акт) — кто его воспринял.

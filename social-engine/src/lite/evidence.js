@@ -10,21 +10,23 @@
 // ещё не случилось, а ошибка в эту сторону стоит уточнения, а не чужой жизни.
 import {fail, normalizeText} from '../util.js';
 import {ASIDE, ELSEWHERE, RETRACTED, SURE, armsWord, predicated, startsAside, strangeWeapon, tale, unresolved} from './frame.js';
+import {doubts, restOfTurn} from './context.js';
 import {mentions, matterOf, overlap, stance, stems} from './meaning.js';
 
 const W = /[а-яa-z0-9-]+/g;
 const tokensOf = s => [...s.matchAll(W)].map(m => ({w: m[0], i: m.index}));
 /** Нормализованный текст, где скрытое (речь, мысли, заметки) заменено точками той же длины: места цитат не съезжают. */
 export function openText(text, hidden = []) {
-  let t = normalizeText(text);
+  // Перевод строки — граница фразы: он остаётся на месте пробела, длина та же.
+  let t = String(text ?? '').split(/\r?\n/).map(normalizeText).filter(Boolean).join('\n');
   for (const h of hidden.map(normalizeText).filter(Boolean).sort((a, b) => b.length - a.length)) {
-    const i = t.indexOf(h); if (i >= 0) t = t.slice(0, i) + '.'.repeat(h.length) + t.slice(i + h.length);
+    const i = t.replaceAll('\n', ' ').indexOf(h); if (i >= 0) t = t.slice(0, i) + '.'.repeat(h.length) + t.slice(i + h.length);
   }
   return t;
 }
 /** Части фразы с их местом: [{a, b, s, sentence, before}] — before: сказанное раньше в той же фразе. */
 export function clausesOf(t) {
-  const out = [], SENT = /[.!?…;]+/g; let from = 0;
+  const out = [], SENT = /[.!?…;]+|\n/g; let from = 0;
   const sentence = (a, b, end) => {
     const s = t.slice(a, b), CUT = /[,:"()*]|\s-\s|\s(?:и|но|а|или|либо|потом|затем|после чего)(?=\s)/g; let p = 0;
     const add = (x, y) => { if (/[а-яa-z]/.test(s.slice(x, y))) out.push({a: a + x, b: a + y, s: s.slice(x, y), sentence: s, before: s.slice(0, x), question: end.includes('?'), from: a}); };
@@ -127,13 +129,14 @@ const BLADES = /^(?:нож|лезв|клин|кинжал|топор|саб[ел
 const DATIVE = V('врезаю', 'врезал[аи]?', 'вмазываю', 'вмазал[аи]?', 'двинул[аи]?', 'заехал[аи]?', 'заряжаю', 'зарядил[аи]?', 'прописываю', 'прописал[аи]?', 'засветил[аи]?', 'даю', 'дает', 'дал[аи]?', `влепля${L}`, 'влепил[аи]?', 'отвешиваю', 'отвесил[аи]?', 'наношу', 'наносит', 'нанес', 'нанесл[аи]');
 const COUNT = {две: 2, два: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9, десять: 10};
 const MANY = /несколько раз|снова и снова|раз за разом|много раз|серию ударов|град ударов|еще и еще/;
-export const TIMES = Object.freeze({VAGUE: 3, MAX: 10});
-/** Сколько раз: {min, max}. «Бью» — один; «дважды» — ровно два; «несколько раз» и «избиваю» — от одного до трёх. */
-function timesOf(tok, s, verb) {
+export const TIMES = Object.freeze({/** «Несколько раз», «избиваю»: число назначает сервер, а не рассказчик. */ SEVERAL: 2, /** Столько же раз допускали прежние сохранения — только для их проверки. */ WAS: 3, MAX: 10});
+const AGAIN = /^\s*(?:(?:и|а|потом|затем)\s+)*еще раз(?:ок)?\s*$/, FILLER = /^\s*(?:(?:и|а|потом|затем|снова|опять|еще)\s*)+$/, REPEATS = /(?:^|[^а-я])(?:еще|снова|опять)(?=$|[^а-я])/;
+/** Сколько раз — одно число: «бью» — один, «дважды» — два, «несколько раз» и «избиваю» — SEVERAL. */
+function timesOf(tok, s, verb, whole) {
   let n = null;
   tok.forEach((x, j) => { if (x.w === 'дважды') n = 2; if (x.w === 'трижды') n = 3; if ((/^раза?$/.test(tok[j + 1]?.w ?? '') || BLOW.test(tok[j + 1]?.w ?? '') || /^выстрел/.test(tok[j + 1]?.w ?? '')) && (/^\d+$/.test(x.w) || COUNT[x.w])) n = COUNT[x.w] ?? Number(x.w); });
-  if (n !== null) { n = Math.max(1, Math.min(TIMES.MAX, n)); return {min: n, max: n}; }
-  return MANY.test(s) || ATTACK.test(verb) || /^(?:избива|колоч|колот|луп|моло|хлещ|хлест|бить|пинать|душить)/.test(verb) ? {min: 1, max: TIMES.VAGUE} : {min: 1, max: 1};
+  if (n !== null) { return Math.max(1, Math.min(TIMES.MAX, n)); }
+  return MANY.test(s) || /(?:^|[^а-я])(?:снова и снова|еще и еще|раз за разом)(?=$|[^а-я])/.test(whole) || /^(?:избива|колоч|колот|луп|моло|хлещ|хлест)/.test(verb) ? TIMES.SEVERAL : 1;
 }
 /** Чем: выстрел — только если стреляют; лезвие — если им режут или бьют. Названное, убранное и чужое оружие ни при чём. */
 function meansOf(tok, k, cls) {
@@ -169,7 +172,10 @@ export function violenceIn(text, {actor, characters, present, hidden = [], place
   const before = earlier.flatMap(x => clausesOf(normalizeText(x))), aside = ELSEWHERE.test(t) ? t.match(ELSEWHERE)[0].trim() : null, isVerb = w => [HIT, HIT_PERSON, CUT, SHOOT, PUSH, GRAB, ATTACK, THROW, GIVE, MAKE, START].some(r => r.test(w)) || INF.some(([r]) => r.test(w)) || /^(?:нажима|нажал|спуска|спустил)/.test(w);
   cl.forEach((c, n) => {
     const tok = tokensOf(c.s);
-    if (!tok.some(x => HIT.test(x.w)) && units.length && tok.length <= 6 && /(?:еще раз|и еще|снова|опять)/.test(c.s) && !unreal(c) && !/(?:^| )не /.test(c.s) && !tok.some(x => PUSH.test(x.w) || CUT.test(x.w) || SHOOT.test(x.w) || /(?:аю|яю|ую|ею|жу|шу|чу|лю)$/.test(x.w))) { units.push({...units.at(-1), a: c.a, b: c.b, needed: false}); return; }
+    // «Ещё раз» отдельной частью сразу за ударом — ещё один такой же удар; «снова», «опять» и «ещё» сами по себе — нет: повторяться может что угодно.
+    const last = units.at(-1);
+    if (last && last.ci.has(n - 1) && AGAIN.test(c.s)) { last.ci.add(n); units.push({...last, a: c.a, b: c.b, word: c.s.trim(), n: 1, ci: new Set([n])}); return; }
+    if (last && last.ci.has(n - 1) && FILLER.test(c.s) && (REPEATS.test(c.s) || c.from === cl[n - 1].from)) { last.ci.add(n); if (REPEATS.test(c.s) && !/снова и снова|еще и еще/.test(c.sentence)) last.unclear = [...new Set([...last.unclear ?? [], 'сколько раз'])]; return; }
     tok.forEach((x, k) => {
       let cls = null, kind = 'strike', human = false;
       const prev = tok[k - 1]?.w;
@@ -215,59 +221,91 @@ export function violenceIn(text, {actor, characters, present, hidden = [], place
       // «Бью охранника»: кто это, говорит карточка, а не рассказчик.
       let bound = null;
       if (P.unknown) { const R = people.filter(p => p.id !== actor.id && around.includes(p.id) && overlap(stems(P.unknown), stems(`${p.public_description ?? ''} ${(p.tags ?? []).join(' ')}`)).length); bound = P.unknown; if (R.length === 1) P = {who: new Set([R[0].id]), named: true}; else bound = null; }
-      const means = cls === 'throw' ? 'bare' : /^(?:им|ими|ей|ею)$/.test(tok[k + 1]?.w ?? '') && cls === 'hit' && /(?:^|[^а-я])(?:нож|топор|кинжал|меч|саблю|заточку)(?=$|[^а-я])/.test(c.before) ? 'blade' : meansOf(tok, k, cls), times = timesOf(tok, c.s, x.w);
+      const means = cls === 'throw' ? 'bare' : /^(?:им|ими|ей|ею)$/.test(tok[k + 1]?.w ?? '') && cls === 'hit' && /(?:^|[^а-я])(?:нож|топор|кинжал|меч|саблю|заточку)(?=$|[^а-я])/.test(c.before) ? 'blade' : meansOf(tok, k, cls), times = timesOf(tok, c.s, x.w, c.sentence);
       // Связка: у каждого слова этой части и её продолжений без своего сказуемого должна быть роль.
       const ctx = {people, who: P.who, actorId: actor.id, places, verb: isVerb, bound}, i = cl.indexOf(c), rest = cl.filter((z, j) => z !== c && (z.from === c.from || j > i && startsAside(tokensOf(z.s)) && cl.slice(i + 1, j).every(q => q.from === c.from || q.from === z.from))).filter(z => !predicated(tokensOf(z.s), z.s, ctx));
       const odd = P.thing ? [] : [...unresolved(tok, ctx), ...rest.flatMap(z => unresolved(tokensOf(z.s), {...ctx, who: new Set(people.map(p => p.id))})), ...strangeWeapon(means, cl, before, ctx, tokensOf, c)];
       const plain = !SURE.test(c.s) && !tok.some((y, j) => j !== k && (BODY.test(y.w) || instr(y.w))) && before.filter(z => !tokensOf(z.s).some(y => armsWord(y.w))).map(z => z.s).join(' ').match(ELSEWHERE)?.[0].trim();
       const back = t.slice(c.b).match(RETRACTED)?.[0].replace(/^[^а-я]+/, '');
       const unclear = P.thing ? [] : [...odd, ...(back ? [back] : []), ...(aside ? [aside] : plain ? [plain] : []), ...(P.unknown ? [P.unknown] : []),
-        ...(P.who?.size > 1 && (!P.named || !cl.slice(i).some(z => z.from === c.from && z !== c) && !/(?:^|[^а-я])(?:обоих|всех)(?=$|[^а-я])/.test(c.s)) ? ['кого именно'] : []), ...(means !== 'bare' && times.min !== times.max ? ['сколько раз'] : [])];
-      units.push({a: c.a, b: c.b, kind, cls, ...(unclear.length ? {unclear: [...new Set(unclear)]} : {}), ...times, means, ...P, needed: cls !== 'grab' && !/не (?:просто|только) /.test(c.s), word: c.s.trim().slice(0, 80)});
+        ...(P.who?.size > 1 && (!P.named || !cl.slice(i).some(z => z.from === c.from && z !== c) && !/(?:^|[^а-я])(?:обоих|всех)(?=$|[^а-я])/.test(c.s)) ? ['кого именно'] : []), ...(means !== 'bare' && times === TIMES.SEVERAL && MANY.test(c.sentence) ? ['сколько раз'] : [])];
+      units.push({a: c.a, b: c.b, kind, cls, ...(unclear.length ? {unclear: [...new Set(unclear)]} : {}), n: times, max: times === TIMES.SEVERAL ? TIMES.WAS : times, means, ...P, ci: new Set([n, ...rest.map(z => cl.indexOf(z))]), needed: cls !== 'grab' && !/не (?:просто|только) /.test(c.s), word: c.s.trim().slice(0, 80)});
     });
   });
+  // Остальной ход: всё, что рядом с ударом, должно быть понятно — «только в воображении» и «это цитата» перечислить нельзя.
+  if (units.length) {
+    const spoken = hidden.filter(h => normalizeText(h)), own = new Set(units.flatMap(u => [...u.ci])), ctx = {people, who: null, actorId: actor.id, places, verb: isVerb, bound: null};
+    cl.forEach((c, i) => { if (refused.some(x => x.a === c.a && !/условие|мысль|вопрос|содержание/.test(x.why)) && units.every(u => u.named)) own.add(i); }); // «бью Тимура, Нину не трогаю», «а он бьёт меня»
+    const rest = restOfTurn(cl, own, ctx, tokensOf, spoken); if (rest.words.length) for (const u of units) u.around = rest;
+  }
   return {t, units, refused};
 }
+/** Что в ходе, кроме самих слов quote, сервер не понимает: для согласия, признания, обещания и расставания это повод переспросить. */
+export function unfamiliar(text, quote, {actor, characters, places = [], except = []}) {
+  const lines = String(text).split(/\r?\n+/), q = [quote, ...except].map(normalizeText), whole = lines.length > 1 && q[0] && !lines.some(x => normalizeText(x).includes(q[0]));
+  const t = normalizeText(whole ? text : lines.map(x => (/[.!?…;:,]\s*$/.test(x) ? x : x + '.')).join(' ')), at = q.flatMap(x => placesOf(t, x)), cl = clausesOf(t);
+  const own = new Set(cl.flatMap((c, i) => (at.some(([a, b]) => a < c.b && b > c.a) ? [i] : [])));
+  return restOfTurn(cl, own, {people: peopleOf(characters), who: null, actorId: actor.id, places, verb: () => false, bound: null}, tokensOf, [], true).words;
+}
 const placesOf = (t, q) => { const n = normalizeText(q), out = []; if (n) for (let i = t.indexOf(n); i >= 0; i = t.indexOf(n, i + 1)) out.push([i, i + n.length]); return out; };
+const VERBS = {firearm: 'стреляет', blade: 'бьёт лезвием', bare: 'бьёт', shove: 'толкает'}, RANK = {bare: 0, blade: 1, firearm: 1};
 /**
  * Сверка разбора со словами: каждый удар и толчок опирается на своё событие в тексте, и каждое явное событие есть в разборе.
- * Возвращает {acts — с пометкой means, overrides}. Непонятая фраза возвращается вопросом игроку: рассказчик не может объявить её ударом,
- * а только — с объяснением в журнал — не насилием (figurative).
+ * Возвращает {acts — с пометкой means, overrides, asks}. asks — о чём сервер обязан спросить игрока до расчёта: фраза или весь ход поняты не
+ * целиком либо это первое в сцене действие с тяжёлым исходом. Решает ответ игрока: рассказчик может предложить только, кого имели в виду.
+ * confirmed: 'yes' | 'no' | null; prior — уже совершённое этим же человеком в сцене; grave(target, вид, раз) — может ли удар быть
+ * тяжёлым; reviewed — строгий режим: смысл хода целиком проверяет независимый контролёр.
  */
-export function matchViolence({text, acts, actor, characters, present, hidden = [], places = [], earlier = [], figurative = []}) {
-  const {units, refused} = violenceIn(text, {actor, characters, present, hidden, places, earlier}), full = normalizeText(text), used = new Map(), overrides = [];
-  const unclearly = (u, act_index) => fail('ACTION_UNCLEAR', `Фраза «${u.word}» понята не вся: ${u.unclear.map(x => `«${x}»`).join(', ')}. От этого зависит, было ли насилие, над кем, чем и сколько раз, а последствия необратимы. Ничего не рассчитано. Спросите игрока и передайте его ответ новым ходом — простой фразой: кто, кого, чем («Бью … кулаком», «Стреляю в … из настоящего пистолета»).${act_index === null ? ' Если это заведомо не насилие (игра, оборот речи), передайте figurative: [{quote, reason}] — объяснение останется в журнале.' : ''}`, {details: {ask_player: true, unclear: u.unclear, quote: u.word, ...(act_index === null ? {} : {act_index})}});
-  const nameOf = id => characters[id]?.name ?? id, key = (u, id) => `${units.indexOf(u)}:${id}`;
-  const out = acts.map((act, act_index) => {
-    if (!['strike', 'shove'].includes(act.kind)) return act;
-    const at = placesOf(full, act.quote), touch = x => at.some(([a, b]) => a < x.b && b > x.a), here = units.filter(touch), said = `«${act.quote.slice(0, 120)}»`, details = {act_index, quote: act.quote.slice(0, 200)};
-    if (!here.length) fail('ACTION_NOT_STATED', `Акт ${act.kind}: из слов ${said} не следует, что ${actor.name} это делает${refused.find(touch) ? ` — ${refused.find(touch).why}` : ''}. Ничего не рассчитано. Уберите акт или спросите игрока, что именно он делает.`, {details});
+export function matchViolence({text, acts, actor, characters, present, hidden = [], places = [], earlier = [], figurative = [], confirmed = null, prior = [], grave = () => false, reviewed = false}) {
+  const {units, refused} = violenceIn(text, {actor, characters, present, hidden, places, earlier}), full = normalizeText(text), used = new Map(), overrides = [], asks = [];
+  const nameOf = id => characters[id]?.name ?? id, key = (u, id) => `${units.indexOf(u)}:${id}`, force = u => (u.kind === 'shove' ? 'shove' : u.means), said = a => `«${a.quote.slice(0, 120)}»`, violent = a => ['strike', 'shove'].includes(a.kind);
+  const at = acts.map(a => (violent(a) ? placesOf(full, a.quote) : [])), touched = (i, x) => at[i].some(([a, b]) => a < x.b && b > x.a);
+  // Кого можно назвать адресатом: сказанного в тексте; если там незнакомое слово («охранник») — любого из присутствующих, но решит игрок.
+  const fits = (u, id) => !u.thing && (u.who ? u.who.has(id) : !!u.unknown && present.includes(id) && id !== actor.id);
+  acts.forEach((act, act_index) => {
+    if (!violent(act)) return;
+    const here = units.filter(u => touched(act_index, u)), details = {act_index, quote: act.quote.slice(0, 200)}, no = refused.find(x => touched(act_index, x));
+    if (!here.length) fail('ACTION_NOT_STATED', `Акт ${act.kind}: из слов ${said(act)} не следует, что ${actor.name} это делает${no ? ` — ${no.why}` : ''}. Ничего не рассчитано. Уберите акт или спросите игрока, что именно он делает.`, {details});
     const same = here.filter(u => u.kind === act.kind);
-    if (!same.length) fail('ACTION_KIND_MISMATCH', `Акт ${act.kind}: в словах ${said} — ${here[0].kind === 'strike' ? 'удар (strike)' : 'толчок (shove)'}.`, {details});
-    const dim = same.find(u => u.unclear && (!u.who || u.who.has(act.target))); if (dim && !same.some(u => !u.unclear && u.who?.has(act.target))) unclearly(dim, act_index);
-    const fit = same.filter(u => u.who?.has(act.target) && !u.unclear);
-    if (!fit.length) fail('ACTION_TARGET_MISMATCH', `Акт ${act.kind}: слова ${said} — не о персонаже ${nameOf(act.target)}${same[0].thing ? `, а о предмете («${same[0].thing}»)` : ''}.`, {details});
-    const free = fit.find(u => (used.get(key(u, act.target)) ?? 0) < u.max);
-    if (!free) fail('ACTION_REPEATED', `Акт ${act.kind} → ${nameOf(act.target)}: в тексте это действие совершено ${fit.length === 1 && fit[0].max === 1 ? 'один раз' : 'меньше раз'}. Повтор в разборе не создаёт второго удара.`, {details});
-    used.set(key(free, act.target), (used.get(key(free, act.target)) ?? 0) + 1);
-    return {...act, means: free.means};
+    if (!same.length) fail('ACTION_KIND_MISMATCH', `Акт ${act.kind}: в словах ${said(act)} — ${here[0].kind === 'strike' ? 'удар (strike)' : 'толчок (shove)'}.`, {details});
+    if (!same.some(u => fits(u, act.target))) fail('ACTION_TARGET_MISMATCH', `Акт ${act.kind}: слова ${said(act)} — не о персонаже ${nameOf(act.target)}${same[0].thing ? `, а о предмете («${same[0].thing}»)` : ''}.`, {details});
   });
   // Толчок из-под удара — спасение, хлопок по спине подавившемуся — помощь: такое событие уже записано добрым делом.
   const saved = (u, id) => acts.some(a => a.target === id && ['rescue', 'help', 'care'].includes(a.kind) && placesOf(full, a.quote).some(([a_, b]) => a_ < u.b && b > u.a)) && (u.kind === 'shove' || /подави|поперхн|откашл|дыха|непрямой/.test(full));
-  const nots = figurative.map(f => ({...f, at: placesOf(full, f.quote)}));
-  for (const u of units) if (u.unclear && u.needed && (!u.who || [...u.who].some(id => present.includes(id)))) {
-    if ([...(u.who ?? [])].some(id => saved(u, id))) continue;
-    const f = nots.find(x => x.at.some(([a, b]) => a < u.b && b > u.a));
-    if (!f) unclearly(u, null);
-    if (!overrides.some(o => o.quote === f.quote)) overrides.push({kind: 'figurative', quote: f.quote, detected: u.unclear, reason: f.reason});
+  const heavyKind = (u, whom) => u.means !== 'bare' || whom.some(id => grave(id, u.kind, u.n));
+  const nots = figurative.map(f => ({...f, at: placesOf(full, f.quote)})), skip = new Set(), about = new Map();
+  for (const u of units) {
+    const named = [...new Set(acts.flatMap((a, i) => (violent(a) && a.kind === u.kind && touched(i, u) && fits(u, a.target) ? [a.target] : [])))];
+    const there = [...(u.who ?? [])].filter(id => present.includes(id)); if (!u.needed && !named.length || u.thing || u.who && !there.length) { skip.add(u); continue; }
+    if (there.some(id => saved(u, id))) { skip.add(u); continue; }
+    // Кого: названные в тексте; иначе — кого предложил рассказчик; иначе — единственный возможный.
+    const whom = u.named ? there : named.length ? named : there.length === 1 ? there : []; about.set(u, whom);
+    const fought = id => prior.some(p => p.target === id && p.kind === 'strike' && RANK[p.means ?? 'bare'] >= RANK[u.means]), heavy = reviewed ? [] : whom.filter(id => (u.means !== 'bare' || grave(id, u.kind, u.n)) && !prior.some(p => p.target === id && p.confirmed && RANK[p.means ?? 'bare'] >= RANK[u.means]));
+    // В уже идущей драке незнакомое слово рядом не повод переспрашивать — но только пока удар не может свалить с ног.
+    const odd = [...(u.unclear ?? []), ...(u.around && !reviewed && (u.around.meta || !whom.length || !whom.every(fought) || heavyKind(u, whom)) ? u.around.words : [])];
+    if (!odd.length && (!heavy.length || actor.kind !== 'player')) continue;
+    const f = (u.unclear || u.around?.meta) && !named.length && nots.find(x => x.at.some(([a, b]) => a < u.b && b > u.a));
+    if (f) { skip.add(u); if (!overrides.some(o => o.quote === f.quote)) overrides.push({kind: 'figurative', quote: f.quote, detected: odd, reason: f.reason}); continue; }
+    if (confirmed === 'no') { skip.add(u); overrides.push({kind: 'denied', quote: u.word, detected: odd, reason: 'игрок ответил, что этого не происходит'}); continue; }
+    asks.push({why: odd, open: !whom.length});
   }
-  for (const u of units) if (u.needed && u.who && !u.unclear) {
-    if ([...u.who].some(id => saved(u, id))) continue;
-    const there = [...u.who].filter(id => present.includes(id)); if (!there.length) continue;
-    const got = id => used.get(key(u, id)) ?? 0, missing = u.named ? there.find(id => got(id) < u.min) : there.reduce((n, id) => n + got(id), 0) < u.min ? there[0] : null;
-    if (missing) fail('ACTION_MISSING', `В словах игрока есть ${u.kind === 'strike' ? 'удар' : 'толчок'} («${u.word}»)${u.min > 1 ? `, ${u.min} раза` : ''}, а в разборе ${u.kind} → ${u.who.size > 1 && !u.named ? 'его адресат' : nameOf(missing)} нет или меньше. Добавьте акт: последствие нельзя пропустить.`, {details: {kind: u.kind, targets: there, times: u.min}});
+  if (asks.length) for (const u of units) if (!skip.has(u) && about.get(u).length) asks.push({why: [], line: about.get(u).map(id => `${actor.name} ${VERBS[force(u)]} — ${nameOf(id)}, раз: ${u.n}`)});
+  if (asks.length && confirmed !== 'yes') return {acts, overrides, asks};
+  const out = acts.map((act, act_index) => {
+    if (!violent(act)) return act;
+    const fit = units.filter(u => touched(act_index, u) && u.kind === act.kind && fits(u, act.target)), details = {act_index, quote: act.quote.slice(0, 200)}, live = fit.filter(u => !skip.has(u));
+    if (!live.length) fail('ACTION_NOT_STATED', `Акт ${act.kind}: ${confirmed === 'no' ? 'игрок ответил, что этого не происходит' : 'это не удар и не толчок'}. Уберите акт.`, {details});
+    const free = live.find(u => (used.get(key(u, act.target)) ?? 0) < u.n);
+    if (!free) fail('ACTION_REPEATED', `Акт ${act.kind} → ${nameOf(act.target)}: в тексте это действие совершено ${live.length === 1 && live[0].n === 1 ? 'один раз' : 'меньше раз'}. Повтор в разборе не создаёт второго удара.`, {details});
+    used.set(key(free, act.target), (used.get(key(free, act.target)) ?? 0) + 1);
+    return {...act, means: free.means, ...(asks.length ? {confirmed: true} : {})};
+  });
+  for (const u of units) if (!skip.has(u) && (u.who || about.get(u).length)) {
+    const there = u.named ? about.get(u) : u.who ? [...u.who].filter(id => present.includes(id)) : about.get(u), got = id => used.get(key(u, id)) ?? 0;
+    const missing = u.named ? there.find(id => got(id) < u.n) : there.reduce((n, id) => n + got(id), 0) < u.n ? there[0] : null;
+    if (missing) fail('ACTION_MISSING', `В словах игрока есть ${u.kind === 'strike' ? 'удар' : 'толчок'} («${u.word}»), раз: ${u.n}, а в разборе ${u.kind} → ${there.length > 1 && !u.named ? 'его адресат' : nameOf(missing)} нет или меньше. Добавьте акт: последствие нельзя пропустить.`, {details: {kind: u.kind, targets: there, times: u.n}});
   }
-  return {acts: out, overrides};
+  return {acts: out, overrides, asks};
 }
 /** Средство по одной цитате — для записей, где сверка с текстом не проводилась. */
 export const meansIn = (quote, actor, characters) => violenceIn(quote, {actor, characters, present: Object.keys(characters)}).units[0]?.means ?? 'bare';
@@ -333,6 +371,8 @@ export function sentencesOf(text, quote) {
   for (const c of clausesOf(t)) if (at.some(([a, b]) => a < c.b && b > c.a)) seen.set(c.from, {s: c.sentence, question: c.question, from: c.from, prior: t.slice(0, c.from)});
   return [...seen.values()];
 }
+/** Рядом с фразой сказано, что этого не было: «Нина уходит на час. Только во сне». */
+export const takenBack = (text, quote) => { const d = doubts(text, quote); return d.length ? `рядом сказано, что этого могло и не быть: «${d[0]}»` : null; };
 /** О ком фраза: назван сам человек; местоимение годится, если последним до него назван он же. */
 export function about(state, x, who) {
   if (mentions(x.s, who.name)) return true;
@@ -376,6 +416,7 @@ export const SPAN = Object.freeze({/** Срок не назван — запис
 export function supportsPlan(state, text, quote, npc, {place, lasts_minutes, ends = false}) {
   const X = sentencesOf(text, quote).filter(x => about(state, x, npc));
   if (!X.length) return `во фразе нет ни имени, ни прямого указания на то, что речь о персонаже ${npc.name}`;
+  const taken = takenBack(text, quote); if (taken) return taken;
   if (X.every(x => tale(x.s))) return 'это происходит в фильме, игре, сне или рассказе, а не с этим человеком';
   const FIG = /(?:^|[^а-я])(?:от ответа|от разговора|от темы|в себя|с головой|к (?:стол|окн|двер|плит|раковин|кроват|диван|кресл|тебе|нему|ней|вам)[а-я]*)(?=$|[^а-я])/, MAYBE = /(?:^|[^а-я])(?:бы|если|будто|якобы|словно|кажется|вероятно|наверное|возможно|передумал[а]?|вчера|раньше|когда-то|вспомина[а-я]*|просит|хотел[а]?)(?=$|[^а-я])/;
   const acts = x => [...x.s.matchAll(new RegExp(AWAY.source, 'g'))].some(m => !FIG.test(` ${x.s.slice(m.index).split(/[,;:]/)[0]} `) && does(state, x, npc, m.index + 1));
@@ -396,6 +437,7 @@ const looks = s => new Set([...stems(s), ...(/(?:^|[^а-я])рук/.test(normali
 export function supportsLook(state, text, quote, who, {label, gone = false}) {
   const X = sentencesOf(text, quote).filter(x => about(state, x, who));
   if (!X.length) return `во фразе нет ни имени, ни прямого указания на то, что речь о персонаже ${who.name}`;
+  const taken = takenBack(text, quote); if (taken) return taken;
   if (X.every(x => tale(x.s, normalizeText(label)))) return 'это видно на экране, рисунке или во сне, а не на самом человеке';
   const L_ = looks(label), others = Object.values(state.characters).filter(c => c.id !== who.id);
   const own = x => x.s.split(/[,;:]| но | а /).some(part => overlap(looks(part), L_).length && !tokensOf(part).some((y, j, q) => q[j - 1]?.w === 'не' && overlap(looks(y.w), L_).length) // «не перевязана»

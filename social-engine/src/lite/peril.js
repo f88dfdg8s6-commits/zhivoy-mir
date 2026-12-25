@@ -34,6 +34,8 @@ export function harmAt(body, ms) {
   return round(body.harm >= LIMIT.CRITICAL && !body.aided ? body.harm + HOURLY.WORSE * h : Math.max(0, body.harm - HOURLY.HEAL * h), 4);
 }
 const bodyOf = (state, id, ms) => { const b = state.bodies?.[id]; return b ? {...b, harm: harmAt(b, ms), at_ms: ms} : {harm: 0, at_ms: ms}; };
+/** Может ли после n таких ударов без оружия человек упасть — по верхней границе, без броска. */
+export const couldFell = (state, id, kind, n = 1) => bodyOf(state, id, absMs(state)).harm + FORCE[kind][1] * n >= LIMIT.OUT;
 const resultOf = harm => (harm >= LIMIT.DEAD ? 'dead' : harm >= LIMIT.OUT ? 'unconscious' : 'hurt');
 
 /** Повод NPC напасть, записанный движком раньше этого хода: null — повода нет, и телесного исхода у нападения не будет. */

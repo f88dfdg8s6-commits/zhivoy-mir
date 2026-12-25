@@ -12,7 +12,7 @@ async function serve(engine) {
   const server = createHttpServer(engine); await new Promise(r => server.listen(0, '127.0.0.1', r));
   const rpc = async (token, method, params) => (await (await fetch(`http://127.0.0.1:${server.address().port}/mcp`, {method: 'POST', headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + token},
     body: JSON.stringify({jsonrpc: '2.0', id: 1, method, params})})).json()).result;
-  const call = async (token, name, args) => { const r = await rpc(token, 'tools/call', {name, arguments: args}); if (r.isError) throw Object.assign(new Error(r.structuredContent.error.message), {code: r.structuredContent.error.code}); return r.structuredContent; };
+  const call = async (token, name, args) => { const r = await rpc(token, 'tools/call', {name, arguments: args}); if (r.isError) throw Object.assign(new Error(r.structuredContent.error.message), {code: r.structuredContent.error.code, details: r.structuredContent.error.details}); return r.structuredContent; };
   return {rpc, call, close: () => new Promise(r => { server.close(r); server.closeAllConnections(); })};
 }
 
@@ -80,10 +80,12 @@ test('HTTP MCP: драка до беспамятства — исход счит
     const N = engine.createPrincipal({id: 'story', role: 'narrator', universes: []}), sc = liteScenario(), log = [];
     await h.call(N, 'import_universe', {operation_id: op(), universe: {...sc.universe, universe_id: u, title: 'Драка по HTTP', rules: 'lite-3.6'}, characters: sc.characters, places: [GENERATOR_YARD(), ROOM()]});
     const st = () => engine.store.universe(u).state, n1 = async (name, x) => { const r = await h.call(N, name, {operation_id: op(), universe_id: u, expected_revision: engine.store.universe(u).revision, ...x}); log.push(JSON.stringify(r)); return r; };
-    const down = () => ['player', 'nina'].find(x => st().characters[x].status !== 'alive'); let hidden = 0;
+    const down = () => ['player', 'nina'].find(x => st().characters[x].status !== 'alive'); let hidden = 0, asked = 0;
     for (let i = 0; i < 40 && !down(); i++) {
       if (!st().scene.present.some(p => p.id === 'nina') || !st().scene.id) await n1('set_scene', {scene: {id: `f${i}`, title: 'Комната', publicness: 'private', noise: 0.1, location: 'Комната', place_id: 'room', present: [{id: 'player', distance: 'near'}, {id: 'nina', distance: 'near'}]}});
-      const text = `Бью Нину кулаком, раз ${i}`, turn_id = `d${i}`, res = await n1('submit_action', {turn_id, actor_id: 'player', duration_seconds: 5, player_text: text, acts: [act('strike', 'nina', text)]});
+      const text = `Бью Нину кулаком, раз ${i}`, turn_id = `d${i}`, hit = {turn_id, actor_id: 'player', duration_seconds: 5, player_text: text, acts: [act('strike', 'nina', text)]};
+      // Когда очередной удар может свалить с ног, сервер спрашивает игрока и ждёт его «да».
+      const res = await n1('submit_action', hit).catch(e => { assert.equal(e.code, 'ACTION_UNCLEAR'); asked++; return n1('submit_action', {...hit, confirm: {id: e.details.confirm.id, reply: 'Да.'}}); });
       const c = await h.call(N, 'get_turn_context', {universe_id: u}), spans = {}, lines = [c.presentation.heading, c.presentation.stamp];
       if (res.narration_requirements.verbatim_speech.length) lines.push('**Ты:**', ...res.narration_requirements.verbatim_speech.map(s => `— ${s}`));
       for (const r of res.consequences.reactions) { spans[r.id] = r.role === 'background' ? `${r.label}.` : `${r.npc_name} ${r.label}.`; lines.push(`*${spans[r.id]}*`); }

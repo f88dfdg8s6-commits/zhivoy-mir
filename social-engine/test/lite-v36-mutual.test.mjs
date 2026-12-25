@@ -5,7 +5,7 @@ import {op, rev} from './helpers.mjs';
 import {relation} from '../src/social/state.js';
 import {agendaPeriod} from '../src/lite/agenda.js';
 import {liteSetup} from './lite-helpers.mjs';
-import {act, all, home, play, rel, set, state, wait, world, yard} from './lite-v36-helpers.mjs';
+import {act, all, home, play, rel, set, state, sure, wait, world, yard} from './lite-v36-helpers.mjs';
 
 const KEEP = ['vera', 'gleb', 'alla', 'timur', 'nina', 'stas'];
 const rejects = (f, code) => assert.throws(f, e => e.code === code);
@@ -65,7 +65,7 @@ test('36-63 B-02: новая тяжёлая обида лишает благод
     yard(ctx, u, ['nina']); play(ctx, u, [RESCUE('nina')]);
     if (!contacts(ctx, u, 'nina').some(x => x.mode === 'thank')) continue;
     n++;
-    ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: `x${i}`, actor_id: 'player', duration_seconds: 5, player_text: 'предаю её, выдаю письма, бью', acts: [act('betray', 'nina', 'предаю её'), act('strike', 'nina', 'бью'), act('insult', 'nina', 'выдаю письма')]});
+    sure(ctx, {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: `x${i}`, actor_id: 'player', duration_seconds: 5, player_text: 'предаю её, выдаю письма, бью', acts: [act('betray', 'nina', 'предаю её'), act('strike', 'nina', 'бью'), act('insult', 'nina', 'выдаю письма')]}, {odd: true});
     ctx.narrator('commit_turn', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: `x${i}`, fallback: true});
     home(ctx, u); wait(ctx, u, 24 * 2);
     const c = contacts(ctx, u, 'nina').find(x => x.mode === 'thank');

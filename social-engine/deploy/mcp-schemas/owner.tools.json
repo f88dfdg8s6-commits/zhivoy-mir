@@ -5056,6 +5056,26 @@
             },
             "maxItems": 10,
             "minItems": 0
+          },
+          "confirm": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 40,
+                "minLength": 5
+              },
+              "reply": {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "reply"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

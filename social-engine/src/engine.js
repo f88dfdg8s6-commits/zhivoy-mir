@@ -27,7 +27,7 @@ import {guardNarration} from './lite/guard.js';
 import {examine, replayDifference} from './lite/integrity.js';
 import {OBLIGATION_KINDS, commitmentProblems, obligationStep, validateObligationActs} from './lite/obligations.js';
 import {deliverTo} from './lite/mutual.js';
-import {closenessProblems, closenessView, validateCloseness} from './lite/courtship.js';
+import {PRESSURE, closenessProblems, closenessView, validateCloseness} from './lite/courtship.js';
 import {STEPS} from './model/acts.js';
 import {adulthood} from './model/character.js';
 import {narratorSafe, portraitFull, responseOf, stanceView} from './lite/stance.js';
@@ -53,9 +53,11 @@ import {RULES, RULES_V33, absMs, defaultLiteRules, isV34, isV35, isV36, knownRul
 import {ambienceReactions, ambienceStep, offscreenEntry, warmExtras} from './lite/ambience.js';
 import {worldHandlers, worldToolDefs} from './lite/world-tools.js';
 import {injuryClaim, notice, visibleOf} from './lite/appearance.js';
-import {deniesAct, leaves, matchViolence, openText, repeatedAct, stays} from './lite/evidence.js';
+import {WEIGHTY, doubts, replyOf, settle} from './lite/context.js';
+import {deniesAct, leaves, matchViolence, openText, repeatedAct, stays, unfamiliar} from './lite/evidence.js';
 import {stems} from './lite/meaning.js';
-import {FATE, fateLine, outcomeView, seenByPresent, turnPerils, witnessFate} from './lite/peril.js';
+import {seal} from './lite/fallen.js';
+import {FATE, couldFell, fateLine, outcomeView, seenByPresent, turnPerils, witnessFate} from './lite/peril.js';
 import {pointOf} from './lite/whereabouts.js';
 import {placeHandlers, placeProblems, placeSchema, placeToolDefs} from './lite/places.js';
 
@@ -144,7 +146,7 @@ export const TOOLS = [
   ['get_turn_context', 'read.public', obj({...uni, detail: oneOf(['compact', 'full'])}, ['universe_id']), false,
     'Первый вызов на ход: сцена, ревизия, действующие правила (обязательны), состояние присутствующих NPC. Lite: по умолчанию компактно (detail=compact) — память NPC только помнящаяся и значимая, портрет вместо числовой личности, конституция — уровни статей (полный текст — get_constitution, полная карточка — get_character); detail=full — всё целиком.'],
   ['submit_action', 'turn.submit', obj({...op, ...uni, ...rev, turn_id: id, actor_id: id, player_text: str(100000, 1), acts: arr(actSchema, 30), facts: arr(factSchema, 30), extra_speech: arr(str(20000, 1), 50),
-    duration_seconds: int(0, 86400), unspoken: arr(str(20000, 1), 50), move: moveSchema, figurative: arr(obj({quote: str(2000, 1), reason: str(1000, 10)}, ['quote', 'reason']), 10)},
+    duration_seconds: int(0, 86400), unspoken: arr(str(20000, 1), 50), move: moveSchema, figurative: arr(obj({quote: str(2000, 1), reason: str(1000, 10)}, ['quote', 'reason']), 10), confirm: obj({id: str(40, 5), reply: str(500, 1)}, ['id', 'reply'])},
     ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'actor_id', 'player_text', 'acts']), true,
     'Записать исходный текст действия дословно и его интерпретацию. Каждый акт ссылается на дословный фрагмент текста. Мысли, личные заметки, непроизнесённое — в unspoken (дословные фрагменты): они не становятся речью и никому не слышны; цитаты скрытых фактов (covert) тоже не считаются речью. Тихая речь — volume (whisper|quiet) у акта или факта said с адресатом. В обычном режиме сервер сразу рассчитывает и запечатывает реакции NPC. Lite: duration_seconds (обязательно, 0 — мгновенно) — сколько игрового времени занимает ход; время прибавляется атомарно при сохранении хода и только один раз.'],
   ['review_interpretation', 'turn.review', obj({...op, ...uni, ...rev, turn_id: id, approved: bool, notes: str(2000), interpretation_hash: str(64, 64)}, ['operation_id', 'universe_id', 'expected_revision', 'turn_id', 'approved']), true,
@@ -695,21 +697,40 @@ export class SocialEngine {
    * v3.6: разбор сверяется со словами до расчёта (lite/evidence.js): отрицаемое, воображаемое и повторённое не становится событием,
    * а явный удар не пропадает. Возвращает акты с пометкой средства; ничего ещё не записано, поэтому ход просто исправляют.
    */
-  verifyActs(state, actorId, text, acts, hidden, present, overrides = [], {scene = state.scene, figurative = []} = {}) {
+  verifyActs(state, actorId, text, acts, hidden, present, overrides = [], {scene = state.scene, figurative = [], facts = [], confirm = null, asks = [], reviewed = false, whole = text} = {}) {
     if (!isV36(state)) return acts;
     acts.forEach((a, act_index) => { const why = deniesAct(text, a, hidden); if (why) fail('ACTION_NOT_STATED', `Акт ${a.kind}: ${why}. Уберите акт или возьмите фразу, где это действие совершено.`, {details: {act_index, quote: a.quote.slice(0, 200)}}); });
     const twice = repeatedAct(text, acts);
     if (twice !== null) fail('ACTION_REPEATED', `Акт ${acts[twice].kind} → ${state.characters[acts[twice].target]?.name ?? acts[twice].target} уже есть с этой же цитатой: сказанное один раз записывается один раз.`, {details: {act_index: twice}});
     const profile = state.places?.[scene.place_id]?.profile, places = [...stems([scene.title, scene.location, scene.place, profile?.title, profile?.kind].filter(Boolean).join(' '))].filter(x => x.length >= 3);
     // Сказанное раньше в этой же сцене: водяной пистолет, взятый прошлым ходом, настоящим не становится.
-    const earlier = state.turn_order.map(id => state.turns[id]).filter(t => t.actor === actorId && t.status === 'committed' && t.consequences?.scene_seq === state.clock.scene_seq).slice(-20).map(t => openText(stripOoc(t.player_text).ic, [...(t.speech ?? []), ...extractSpeech(t.player_text), ...(t.unspoken ?? [])]));
+    const past = state.turn_order.map(id => state.turns[id]).filter(t => t.actor === actorId && t.status === 'committed' && t.consequences?.scene_seq === state.clock.scene_seq).slice(-20), earlier = past.map(t => openText(stripOoc(t.player_text).ic, [...(t.speech ?? []), ...extractSpeech(t.player_text), ...(t.unspoken ?? [])]));
     for (const f of figurative) if (!normalizeText(text).includes(normalizeText(f.quote))) fail('QUOTE_NOT_IN_SOURCE', 'figurative.quote — дословный фрагмент текста игрока.');
-    const m = matchViolence({text, acts, actor: state.characters[actorId], characters: state.characters, present, hidden, places, earlier, figurative});
-    overrides.push(...m.overrides);
+    const m = matchViolence({text, acts, actor: state.characters[actorId], characters: state.characters, present, hidden, places, earlier, figurative, confirmed: confirm ? replyOf(confirm.reply) : null,
+      prior: scene === state.scene ? past.flatMap(t => t.acts) : [], grave: (id, kind, n) => couldFell(state, id, kind, n), reviewed});
+    overrides.push(...m.overrides); asks.push(...m.asks, ...(reviewed ? [] : this.doubted(state, state.characters[actorId], whole, acts, facts, whole !== text)));
     return m.acts;
   }
+  /** Слова и поступки, рядом с которыми сказано, что их могло и не быть: «Обещаю. Это цитата», «Согласна. Шучу». Отказ и отзыв согласия под сомнение не ставятся. */
+  doubted(state, actor, text, acts, facts, parted) {
+    const name = id => state.characters[id]?.name ?? id, asks = [], except = acts.filter(a => ['withdraw_consent', 'break_up'].includes(a.kind) || a.kind === 'answer_proposal' && a.closeness?.answer !== 'accept').map(a => a.quote);
+    for (const a of acts) { const how = WEIGHTY[a.kind] ?? (parted && ['strike', 'shove'].includes(a.kind) ? {what: 'удар или толчок', back: true} : null); if (!how) continue;
+      const told = extractSpeech(text).some(x => normalizeText(x).includes(normalizeText(a.quote))), consent = a.closeness?.answer === 'accept', closed = consent || how.closed === 'always' || how.closed === 'told' && !told;
+      const why = doubts(text, a.quote, {back: how.back, yes: consent || a.kind === 'propose_closeness', except});
+      if (closed) why.push(...unfamiliar(text, a.quote, {actor, characters: state.characters, except: [...except, ...acts.flatMap(x => [...(WEIGHTY[x.kind] || PRESSURE.has(x.kind) ? [x.quote] : []), ...(x.circumstances?.quote ? [x.circumstances.quote] : [])])]}));
+      if (why.length) asks.push({why, line: [`${how.what} — ${name(a.target)}: «${a.quote.slice(0, 120)}»`]}); }
+    for (const f of facts) { const why = doubts(text, f.quote, {back: false}); if (why.length) asks.push({why, line: [`${f.mode === 'said' ? 'сказано вслух' : f.mode === 'covert' ? 'сделано незаметно' : 'сделано на виду'}: «${f.quote.slice(0, 120)}»`]}); }
+    return asks;
+  }
+  /** Вопрос по всему ходу сразу: один на все сомнения. */
+  settleAsks(state, actorId, text, asks, confirm) {
+    return settle({asks, confirm, npc: state.characters[actorId]?.kind === 'npc', key: `${state.id}:${state.turn_seq}:${actorId}:${normalizeText(text)}`, sign: x => this.store.seed(`confirm:${x}`)});
+  }
   t_submit_action(principal, input) {
-    return this.mutate(principal, input, (state, emit) => (input.move ? this.submitMove(state, emit, principal, input) : this.recordAction(state, emit, principal, input)));
+    return this.mutate(principal, input, (state, emit) => {
+      if (input.confirm) this.needsV36(state, 'submit_action.confirm');
+      return input.move ? this.submitMove(state, emit, principal, input) : this.recordAction(state, emit, principal, {...input, asks: []});
+    });
   }
   /**
    * v3.6: «говорю здесь — ухожу — прихожу туда» одним ходом. Сейчас рассчитывается только первая часть, в прежней сцене. Уход, дорога
@@ -731,14 +752,15 @@ export class SocialEngine {
     const stay = actor && leaves({text: stripOoc(input.player_text).ic, quote: m.quote, actor, characters: state.characters, scene: m.scene, places: state.places, hidden: quiet});
     if (stay) fail('MOVE_NOT_STATED', `Переход не подтверждён словами «${m.quote.slice(0, 160)}»: ${stay}. Место и время не изменились. Уберите move или спросите игрока.`, {details: {quote: m.quote.slice(0, 200)}});
     // Вторая часть сверяется сейчас: когда она начнётся, отклонять её будет поздно.
-    const laterOverrides = [], figs = z => (input.figurative ?? []).filter(f => normalizeText(z).includes(normalizeText(f.quote)));
-    const later = actor ? this.verifyActs(state, input.actor_id, rest, acts, [...extractSpeech(rest), ...(m.unspoken ?? []), ...facts.filter(f => f.mode === 'covert').map(f => f.quote)], m.scene.present.map(p => p.id), laterOverrides, {scene: m.scene, figurative: figs(rest)}) : acts;
+    const asks = [], away = actor ? doubts(input.player_text, m.quote, {move: true}) : [], laterOverrides = [], figs = z => (input.figurative ?? []).filter(f => normalizeText(z).includes(normalizeText(f.quote)));
+    const later = actor ? this.verifyActs(state, input.actor_id, rest, acts, [...extractSpeech(rest), ...(m.unspoken ?? []), ...facts.filter(f => f.mode === 'covert').map(f => f.quote)], m.scene.present.map(p => p.id), laterOverrides, {scene: m.scene, figurative: figs(rest), facts, confirm: input.confirm, asks, whole: input.player_text}) : acts;
+    if (away.length) asks.push({why: away, line: [`${actor.name} уходит: ${m.scene.title || m.scene.location || m.scene.id}`]});
     for (const a of acts) if (!m.scene.present.some(p => p.id === a.target)) fail('TARGET_NOT_PRESENT', `Адресата ${a.target} нет в новой сцене (move.scene.present).`);
     if (!state.places?.[m.scene.place_id] && !state.places?.[m.scene.place_parent]) fail('PLACE_NOT_DESCRIBED', 'Новое место не описано: scene.place_parent для помещения внутри известного места или describe_place до хода.');
     const arrival = absMs(state) + (input.duration_seconds ?? 0) * 1000 + m.travel_minutes * 60_000;
     const {missing} = this.placePeople(state, m.scene, arrival, true);
     if (missing.length) fail('NPC_ELSEWHERE', `${missing.map(x => `${x.name}: ${x.why}`).join('; ')}. Не обещайте встречу с тем, кого там быть не может.`, {details: {npc: missing[0].npc}});
-    const res = this.recordAction(state, emit, principal, {...input, player_text: first, figurative: figs(first)}, {quote: m.quote, scene: m.scene, travel_minutes: m.travel_minutes, text: rest, acts: later, facts, unspoken: m.unspoken ?? [], duration_seconds: m.duration_seconds ?? 0});
+    const res = this.recordAction(state, emit, principal, {...input, player_text: first, figurative: figs(first), whole: input.player_text, asks}, {quote: m.quote, scene: m.scene, travel_minutes: m.travel_minutes, text: rest, acts: later, facts, unspoken: m.unspoken ?? [], duration_seconds: m.duration_seconds ?? 0});
     return {...res, move: {status: 'planned', note: 'Повествование этого хода — только до ухода. Дорога, приход и остальное действие придут ответом на его сохранение.'}};
   }
   recordAction(state, emit, principal, input, move = null, verified = false) {
@@ -766,7 +788,9 @@ export class SocialEngine {
         if (!normalizeText(ic).includes(normalizeText(extra))) fail('QUOTE_NOT_IN_SOURCE', 'Дополнительная реплика не найдена в исходном тексте.');
         if (isPrivate(privateText, extra)) fail('INVALID_INPUT', 'Дополнительная реплика взята из непроизнесённого или скрытого текста: мысли и заметки не являются речью.');
       }
-      const acts = !lite || verified ? input.acts : this.verifyActs(state, input.actor_id, ic, input.acts, [...extractSpeech(ic), ...(input.extra_speech ?? []), ...privateText], state.scene.present.map(p => p.id), overrides, {figurative: input.figurative ?? []});
+      const acts = !lite || verified ? input.acts : this.verifyActs(state, input.actor_id, ic, input.acts, [...extractSpeech(ic), ...(input.extra_speech ?? []), ...privateText], state.scene.present.map(p => p.id), overrides, {figurative: input.figurative ?? [], facts, confirm: input.confirm, asks: input.asks, reviewed: state.mode === 'strict', ...(input.whole ? {whole: input.whole} : {})});
+      if (input.asks && isV36(state) && this.settleAsks(state, input.actor_id, input.whole ?? input.player_text, input.asks, input.confirm) && input.asks.length)
+        overrides.push({kind: 'confirmed', quote: input.asks.flatMap(a => a.line ?? []).join('; ').slice(0, 500), detected: [...new Set(input.asks.flatMap(a => a.why))].slice(0, 8), reason: `ответ игрока: ${input.confirm.reply}`});
       const speech = [...new Set([...extractSpeech(ic).filter(x => !isPrivate(privateText, x)), ...(input.extra_speech ?? [])])];
       const {ruleset, rules} = this.rules.active(input.universe_id); // загружается из базы для каждого хода
       const asleep = isV36(state) ? state.scene.present.filter(x => x.resting).map(x => x.id) : [];
@@ -927,7 +951,8 @@ export class SocialEngine {
       // Атомарная замена: новые акты и новые факты целиком заменяют прежние; те же проверки, что при первой подаче.
       const privateText = [...(t.unspoken ?? []), ...input.facts.filter(f => f.mode === 'covert').map(f => f.quote)];
       const overrides = this.validateInterpretation(state, t.actor, t.player_text, input.acts, input.facts, privateText);
-      const acts = this.isLite(state) ? this.verifyActs(state, t.actor, stripOoc(t.player_text).ic, input.acts, [...t.speech, ...extractSpeech(t.player_text), ...privateText], state.scene.present.map(p => p.id), overrides) : input.acts;
+      const asks = [], acts = this.isLite(state) ? this.verifyActs(state, t.actor, stripOoc(t.player_text).ic, input.acts, [...t.speech, ...extractSpeech(t.player_text), ...privateText], state.scene.present.map(p => p.id), overrides, {asks, reviewed: true}) : input.acts;
+      if (asks.length) this.settleAsks(state, t.actor, t.player_text, asks, null);
       // v3.4: если исправление объявило часть текста скрытой, она перестаёт быть речью игрока.
       const speech = t.speech.filter(x => !isPrivate(privateText, x));
       emit('turn_interpreted', {turn_id: input.turn_id, acts, facts: input.facts, by: principal.id, needs_review: true,
@@ -1053,8 +1078,8 @@ export class SocialEngine {
       }
       // Lite: по умолчанию кратко — номера пунктов и статей без текстов вопросов (они не меняются от хода к ходу).
       const brief = !!t.constitution && input.detail !== 'full';
-      const fell = committed ? Object.entries(t.consequences.perils?.statuses ?? {}) : [];
-      return {turn_id: input.turn_id, attempt, passed: result.passed, committed, ...(fell.length ? {outcome: fell.map(([x, s]) => fateLine(state.characters[x].name, s))} : {}), ...(moved ? {move: moved} : {}), violations: result.violations, ...(result.advisories ? {advisories: result.advisories} : {}),
+      const fell = committed ? this.fateLines(state, t) : [];
+      return {turn_id: input.turn_id, attempt, passed: result.passed, committed, ...(fell.length ? {outcome: fell, final_text: state.turns[t.turn_id].final.narration, show: 'Покажите игроку final_text дословно: последний абзац — исход, записанный сервером.'} : {}), ...(moved ? {move: moved} : {}), violations: result.violations, ...(result.advisories ? {advisories: result.advisories} : {}),
         llm_checklist: brief ? result.llm_checklist.map(c => ({id: c.id})) : result.llm_checklist, artistic_unverified: result.artistic_unverified,
         ...(result.passed ? {} : {next: 'Исправьте указанные фрагменты и отправьте новую попытку, либо commit_turn с fallback=true.'}),
         ...(result.constitution_unverified ? {constitution_unverified: brief ? result.constitution_unverified.map(({article, level}) => ({article, level})) : result.constitution_unverified} : {}),
@@ -1075,13 +1100,15 @@ export class SocialEngine {
       return {turn_id: input.turn_id, attempt: input.attempt, accepted: input.verdicts.every(v => v.pass)};
     });
   }
+  /** Необратимые исходы хода готовыми строками: их пишет сервер, а не рассказчик. */
+  fateLines(state, t) { return Object.entries(t.consequences?.perils?.statuses ?? {}).filter(([, s]) => s !== 'alive').map(([x, s]) => fateLine(state.characters[x].name, s)); }
   commit(state, emit, t, attempt, principal, source = 'narrator') {
     const a = t.attempts.find(x => x.attempt === attempt);
     const unverified = {
       llm_checks: source === 'server_fallback' ? [] : this.checklistFor(t).filter(c => !a.verdicts.some(v => v.verdicts.some(x => x.id === c.id && x.pass))).map(c => c.id),
       artistic: a.result.artistic_unverified.map(r => r.rule_id)
     };
-    emit('turn_committed', {turn_id: t.turn_id, attempt, source, narration: a.narration, consequences_hash: t.consequences.hash, by: principal.id, unverified,
+    emit('turn_committed', {turn_id: t.turn_id, attempt, source, narration: isV36(state) ? seal(a.narration, this.fateLines(state, t)) : a.narration, consequences_hash: t.consequences.hash, by: principal.id, unverified,
       ...(a.told?.length ? {told: a.told} : {})});
     // Lite: время хода прибавляется в той же транзакции, что и сохранение, ровно один раз (повтор operation_id — из журнала).
     // v3.6: сначала то, что решил сам ход, — на момент хода; потом идёт время.
@@ -1117,7 +1144,7 @@ export class SocialEngine {
         emit('narration_checked', {turn_id: t.turn_id, attempt, narration: fb.narration, reaction_spans: fb.reaction_spans,
           result: {...result, passed: true, fallback_rule_findings: result.violations, violations: []}, by: principal.id, source: 'server_fallback'});
         const moved = this.commit(state, emit, state.turns[t.turn_id], attempt, principal, 'server_fallback');
-        return {turn_id: t.turn_id, committed: true, ...(moved ? {move: moved} : {}), source: 'server_fallback', narration: fb.narration,
+        return {turn_id: t.turn_id, committed: true, ...(moved ? {move: moved} : {}), source: 'server_fallback', narration: state.turns[t.turn_id].final.narration,
           note: 'Резервное повествование сервера: последствия применены без изменений, игрок не заблокирован.'};
       }
       if (!input.attempt) fail('INVALID_INPUT', 'Укажите attempt или fallback=true.');
@@ -1130,7 +1157,7 @@ export class SocialEngine {
         if (missing.length) fail('VERIFICATION_INCOMPLETE', 'Нет положительных вердиктов контролёра по всем пунктам.', {details: {missing}});
       }
       const moved = this.commit(state, emit, t, input.attempt, principal);
-      return {turn_id: t.turn_id, committed: true, ...(moved ? {move: moved} : {}), attempt: input.attempt, narration: a.narration};
+      return {turn_id: t.turn_id, committed: true, ...(moved ? {move: moved} : {}), attempt: input.attempt, narration: state.turns[t.turn_id].final.narration};
     });
   }
   t_withdraw_action(principal, input) {

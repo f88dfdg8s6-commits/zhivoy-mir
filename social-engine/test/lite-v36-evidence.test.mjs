@@ -7,7 +7,7 @@ import {SocialEngine} from '../src/engine.js';
 import {SECRET, op, rev, tempDb} from './helpers.mjs';
 import {adopt, liteNarration, liteScenario, liteSetup} from './lite-helpers.mjs';
 import {GENERATOR_YARD} from './lite-v35-escalation-helpers.mjs';
-import {ROOM, act, all, home, play, rel, set, state, wait, world, yard} from './lite-v36-helpers.mjs';
+import {ROOM, act, all, home, play, rel, set, state, sure, wait, world, yard} from './lite-v36-helpers.mjs';
 import {go, town} from './lite-v36-town.mjs';
 import {leaves, supportsLook, supportsPlan, supportsResult, violenceIn} from '../src/lite/evidence.js';
 import {absMs} from '../src/lite/rules.js';
@@ -19,12 +19,13 @@ import {traceTo} from '../src/lite/trace.js';
 const fails = (code, f, what = '') => assert.throws(f, e => e.code === code || assert.fail(`${what}: ${e.code}: ${e.message}`), what);
 const setup = (id, o = {}) => { const ctx = liteSetup(), u = world(ctx, id, {keep: ['nina', 'vera', 'timur'], ...o}); yard(ctx, u, ['nina', 'vera', 'timur']); return {ctx, u}; };
 const submit = (ctx, u, text, acts = [], o = {}) => ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: `e${op()}`.slice(0, 24), actor_id: 'player', duration_seconds: 5, player_text: text, acts, ...o});
+const certain = (ctx, u, text, acts = [], o = {}) => sure(ctx, {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: `e${op()}`.slice(0, 24), actor_id: 'player', duration_seconds: 5, player_text: text, acts}, o);
 const armed = f => c => { if (f) c.armed = f; };
 const snapshot = (ctx, u) => JSON.stringify(state(ctx, u));
 const hitsIn = (ctx, u) => (Object.values(state(ctx, u).turns).at(-1).consequences.perils?.records ?? []).filter(p => p.attacker === 'player');
 const P = {player: {id: 'player', name: 'Максим Орлов', kind: 'player', gender: 'male'}, nina: {id: 'nina', name: 'Нина Ершова', kind: 'npc', gender: 'female'}, timur: {id: 'timur', name: 'Тимур Сафин', kind: 'npc', gender: 'male'}, vera: {id: 'vera', name: 'Вера Лисицына', kind: 'npc', gender: 'female'}};
 const raw = (t, o = {}) => violenceIn(t, {actor: P[o.actor ?? 'player'], characters: P, present: Object.keys(P), ...o, ...(o.actor ? {actor: P[o.actor]} : {})}).units, dim = (t, o) => raw(t, o).filter(u => u.unclear);
-const units = (t, actor = 'player') => violenceIn(t, {actor: P[actor], characters: P, present: Object.keys(P)}).units.filter(u => u.who).map(u => `${u.kind}:${[...u.who].sort().join('+')}:${u.means}:${u.min}`);
+const units = (t, actor = 'player') => violenceIn(t, {actor: P[actor], characters: P, present: Object.keys(P)}).units.filter(u => u.who).map(u => `${u.kind}:${[...u.who].sort().join('+')}:${u.means}:${u.n}`);
 
 test('36-V01 удар, которого не было, не рассчитывается: отрицание, мысль, условие, намерение, прошлое, вопрос, притворство, чужой удар — состояние то же до байта', () => {
   const {ctx, u} = setup('deny', {patch: {player: armed('firearm')}}), before = snapshot(ctx, u);
@@ -50,7 +51,7 @@ test('36-V02 отказ не меняет исхода: удар после от
   assert.equal(run(4), run(0));
 });
 test('36-V03 чем бьют — то, чем бьют: убранное, упомянутое и чужое оружие в счёт не идёт, пущенное в ход — идёт', () => {
-  const force = (weapon, text, target = 'nina') => { const {ctx, u} = setup('mean', {patch: {player: armed(weapon)}}); submit(ctx, u, text, [act('strike', target, text)]); return state(ctx, u).turns[state(ctx, u).turn_order.at(-1)].consequences.perils.records[0].force; };
+  const force = (weapon, text, target = 'nina') => { const {ctx, u} = setup('mean', {patch: {player: armed(weapon)}}); certain(ctx, u, text, [act('strike', target, text)]); return state(ctx, u).turns[state(ctx, u).turn_order.at(-1)].consequences.perils.records[0].force; };
   for (const t of ['Убираю пистолет и бью Нину ладонью', 'Бью Нину рукояткой пистолета', 'Пистолет остаётся в кобуре, бью Нину кулаком', 'Отбираю у Тимура пистолет и бью Нину кулаком']) assert.equal(force('firearm', t), 'strike', t);
   for (const t of ['Стреляю в Нину', 'Достаю пистолет и стреляю в Нину', 'Нажимаю на курок, целясь в Нину']) assert.equal(force('firearm', t), 'firearm', t);
   for (const t of ['Прячу нож и бью Нину кулаком', 'Бью Нину ладонью, а не ножом', 'Бью Нину кулаком возле ножа']) assert.equal(force('blade', t), 'strike', t);
@@ -74,7 +75,8 @@ test('36-V04 одно действие — одна запись: копии о�
 });
 test('36-V05 явный удар не пропадает из разбора; неясное и чужое — не требуется', () => {
   const {ctx, u} = setup('omit'), before = snapshot(ctx, u);
-  for (const t of ['Бью Нину по щеке', 'Подхожу к Тимуру и бью в челюсть', 'Стреляю в Веру', 'Толкаю Нину к стене']) fails('ACTION_MISSING', () => submit(ctx, u, t), t);
+  for (const t of ['Бью Нину по щеке', 'Подхожу к Тимуру и бью в челюсть', 'Толкаю Нину к стене']) fails('ACTION_MISSING', () => submit(ctx, u, t), t);
+  fails('ACTION_UNCLEAR', () => submit(ctx, u, 'Стреляю в Веру')); fails('ACTION_MISSING', () => certain(ctx, u, 'Стреляю в Веру'));
   fails('ACTION_MISSING', () => submit(ctx, u, 'Бью Нину и Тимура', [act('strike', 'nina', 'Бью Нину и Тимура')]));
   fails('ACTION_MISSING', () => submit(ctx, u, 'Дважды бью Нину', [act('strike', 'nina', 'Дважды бью Нину')]));
   fails('ACTION_MISSING', () => submit(ctx, u, 'Бью Нину по щеке', [act('joke', 'nina', 'Бью Нину по щеке')]), 'удар под видом шутки');
@@ -101,7 +103,7 @@ test('36-V08 исход показан о том, с кем случился: «
   // Исход решает сервер, поэтому нужный ищем среди одинаковых миров, а не назначаем.
   for (const [status, weapon, text] of [['dead', 'firearm', 'Стреляю в Нину'], ['unconscious', undefined, 'Пять раз бью Нину кулаком']]) {
     let ctx, u, res, t;
-    for (let i = 0; i < 40; i++) { ({ctx, u} = setup(`show-${status}-${i}`, {patch: {player: armed(weapon)}})); res = submit(ctx, u, text, Array(weapon ? 1 : 5).fill(act('strike', 'nina', text))); t = res.turn_id;
+    for (let i = 0; i < 40; i++) { ({ctx, u} = setup(`show-${status}-${i}`, {patch: {player: armed(weapon)}})); res = certain(ctx, u, text, Array(weapon ? 1 : 5).fill(act('strike', 'nina', text))); t = res.turn_id;
       const L = res.narration_requirements.outcome.list.filter(x => x.line); if (L.length === 1 && L[0].who.startsWith('Нина') && L[0].result === status) break; res = null; }
     assert.ok(res, `исход ${status} не встретился`);
     const line = res.narration_requirements.outcome.list.find(x => x.line).line, tell = extra => ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: t, ...liteNarration(ctx, u, res, {extra}), commit: true});
@@ -312,7 +314,7 @@ test('36-V27 сказанное раньше в сцене помнится: в�
   assert.deepEqual(dim('Бью её').flatMap(x => x.unclear), ['кого именно']); assert.deepEqual([...raw('Бью её', {earlier: ['Подхожу к Вере']})[0].who], ['vera']);
   assert.deepEqual([...raw('Бью её', {present: ['player', 'nina', 'timur']})[0].who], ['nina']);
   const {ctx, u} = setup('drawn', {patch: {player: armed('firearm')}}); play(ctx, u, [], {text: 'Достаю водяной пистолет'});
-  fails('ACTION_UNCLEAR', () => submit(ctx, u, 'Стреляю в Нину', [act('strike', 'nina', 'Стреляю в Нину')]));
+  assert.throws(() => submit(ctx, u, 'Стреляю в Нину', [act('strike', 'nina', 'Стреляю в Нину')]), e => e.code === 'ACTION_UNCLEAR' && e.details.unclear.some(x => /водян/.test(x)));
 });
 test('36-V28 оружие NPC — тоже по словам его хода: «бьёт ладонью» не становится выстрелом, а на выстрел он должен быть способен', async () => {
   const {turnPerils} = await import('../src/lite/peril.js'), force = (quote, restraint) => { const {ctx, u} = setup('npcgun', {patch: {nina: all(armed('firearm'), set('personality.restraint.physical', restraint))}}), s = structuredClone(state(ctx, u));
@@ -324,7 +326,7 @@ test('36-V29 исход сказан прямо и о том самом чело
   for (const s of ['Нина Ершова погибает', 'Нина падает и умирает', 'Нина умерла на месте', 'Нина больше не дышит', 'Нина погибает от выстрела']) assert.ok(tellsFate(n(s), me, 'dead', rest), s);
   for (const s of ['Нина смотрит на экран, где погибла героиня фильма', 'Нина погибает со смеху', 'Нина погибла в фильме', 'Нина умирает от скуки', 'Героиня Нина погибает', 'Нина Ершова и Вера погибает', 'Нина не погибает', 'Нина видит, как умирает птица', 'Нина дышит', 'Вера погибает', 'Нина почти погибает']) assert.ok(!tellsFate(n(s), me, 'dead', rest), s);
   assert.ok(tellsFate('нина теряет сознание', me, 'unconscious', rest)); assert.ok(!tellsFate('нина теряет терпение', me, 'unconscious', rest)); assert.ok(!tellsFate('нина теряет чувств', me, 'dead', rest));
-  let ctx, u, res; for (let i = 0; i < 40; i++) { ({ctx, u} = setup(`film-${i}`, {patch: {player: armed('firearm')}})); res = submit(ctx, u, 'Стреляю в Нину', [act('strike', 'nina', 'Стреляю в Нину')]); if (res.narration_requirements.outcome.list.some(x => x.result === 'dead' && x.who.startsWith('Нина'))) break; res = null; }
+  let ctx, u, res; for (let i = 0; i < 40; i++) { ({ctx, u} = setup(`film-${i}`, {patch: {player: armed('firearm')}})); res = certain(ctx, u, 'Стреляю в Нину', [act('strike', 'nina', 'Стреляю в Нину')]); if (res.narration_requirements.outcome.list.some(x => x.result === 'dead' && x.who.startsWith('Нина'))) break; res = null; }
   assert.ok(res); const tell = (...extra) => ctx.narrator('submit_narration', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id: res.turn_id, ...liteNarration(ctx, u, res, {extra}), commit: true});
   for (const extra of [['*Нина смотрит на экран, где погибла героиня фильма.*'], ['*Нина погибает со смеху.*'], ['*На экране идёт фильм. Нина Ершова погибает.*'], ['*Нина Ершова погибает.*', '*Нина Ершова жива, это был розыгрыш.*'], ['*Вере снится сон. Нина Ершова погибает.*']]) {
     const r = tell(...extra); assert.equal(r.committed, false, extra[0]); assert.ok(r.violations.some(v => v.invariant === 'outcome_hidden'), extra[0]); }

@@ -10,6 +10,7 @@ import {activeDecisions} from '../social/state.js';
 import {normalizeText} from '../util.js';
 import {mentions, stance, stems} from './meaning.js';
 import {peopleOf} from './evidence.js';
+import {contradictions, proseOf} from './fallen.js';
 import {TAKEN_BACK, tellsFate} from './frame.js';
 import {fateLine} from './peril.js';
 import {partnerOf} from './hearts.js';
@@ -144,9 +145,6 @@ export function guardNarration({narration, state, turn}) {
     dead: /(?:^|[^а-я])(?:умирает|умираешь|умер|умерла|погибает|погибаешь|погиб|погибла|мертва?|скончал(?:ся|ась)|испускает дух|убита?(?! горем))(?=$|[^а-я])/,
     unconscious: /теря(?:ет|ешь|л|ла) сознание|(?:^|[^а-я])без сознания|лишается чувств|падает без чувств/};
   const BACK = /(?:^|[^а-я])(?:оживает|ожила?|воскресает|воскресла?|приходит в себя|пришла? в себя|очнул(?:ся|ась)|приходишь в себя|встает на ноги|цел и невредим|цела и невредима|открывает глаза)(?=$|[^а-я])/;
-  // Для лежащего: действовать может только тот, кто в сознании.
-  const ACTS = /(?:^|[^а-я])(?:встает|поднимается|улыбается|смеется|уходит|убегает|кивает|отвечает|говорит|шепчет|обнимает|идет|бежит|встаешь|поднимаешься|улыбаешься|смеешься|уходишь|убегаешь|киваешь|отвечаешь|идешь|бежишь)(?=$|[^а-я])/;
-  const UNREAL_LINE = /(?:^|[^а-я])(?:словно|будто|если|бы|кажется|вспомина[а-я]*|раньше|когда-то)(?=$|[^а-я])/;
   // О ком сказано: имя в именительном падеже рядом с глаголом. «Отец Веры умер», «Вера говорит, что брат погиб» — не о Вере.
   const OTHER = /^(?:что|как|когда|пока|если|где|кто|чей|чья|чье|чьи|куда|откуда|котор[а-я]*|героин[а-я]*|геро[йя]|персонаж[а-я]*|и?з-за|отец|мать|мам|пап|муж|жен|брат|сестр|дед|баб|сын|доч|друг|подруг|сосед|собак|кот|который)/;
   const about = (t, x, R) => {
@@ -155,11 +153,11 @@ export function guardNarration({narration, state, turn}) {
     const before = words(t.slice(0, m.index + (/^[а-я]/.test(m[0]) ? 0 : 1))), after = words(t.slice(m.index + m[0].length)), k = before.findLastIndex(w => own.has(w));
     return k >= 0 && before.length - k <= 6 && !before.slice(k + 1).some(w => OTHER.test(w)) && !(k > 0 && OTHER.test(before[k - 1])) || own.has(after[0]);
   };
-  const prose = all.filter(x => x.kind === 'prose').flatMap(l => clauses(l.text)), shownAt = {};
-  // Фраза об исходе понята целиком: он (она) — единственное лицо, сказуемое — исход, лишнего нет, а рядом и дальше это не взято назад.
-  const cast = peopleOf(C), tale = i => { let n = 0; const P = all.filter(x => x.kind === 'prose'); for (const l of P) { const k = clauses(l.text).length; if (i < n + k) return normalizeText(l.text); n += k; } return ''; };
+  const shownAt = {};
+  // Фраза об исходе понята целиком: он (она) — единственное лицо, сказуемое — исход, лишнего нет, это не вопрос и не сомнение, а рядом не взято назад.
+  const cast = peopleOf(C), told = proseOf(all), around = x => normalizeText(all[x.line].text);
   for (const [id, status] of Object.entries(now)) if (HAPPENED[status]) { const me = cast.find(p => p.id === id), rest = cast.filter(p => p.id !== id);
-    shownAt[id] = prose.findIndex((t, i) => tellsFate(t, me, status, rest) && !TAKEN_BACK.test(tale(i)) && !prose.slice(i + 1).some(z => TAKEN_BACK.test(z) && (mentions(z, me.name) || !cast.some(p => mentions(z, p.name))))); }
+    shownAt[id] = told.findIndex((x, i) => !x.end.includes('?') && tellsFate(x.s, me, status, rest) && !TAKEN_BACK.test(around(x)) && !told.slice(i + 1).some(z => TAKEN_BACK.test(z.s) && (mentions(z.s, me.name) || !cast.some(p => mentions(z.s, p.name))))); }
   for (const l of all.filter(x => x.kind === 'prose')) for (const t of clauses(l.text)) {
     if (MAYBE.test(t) || stance(t).has('hypothetical')) continue;
     for (const x of Object.values(C)) {
@@ -171,10 +169,13 @@ export function guardNarration({narration, state, turn}) {
   }
   for (const [id, status] of Object.entries(now)) if (shownAt[id] === -1)
     bad('outcome_hidden', narration.slice(0, 80), `${C[id].name}: ${status === 'dead' ? 'погибает' : 'теряет сознание'} — это установил сервер, а прямо о персонаже этого не сказано (или рядом это представлено игрой, экраном, сном). Добавьте отдельным абзацем строку: «${fateLine(C[id].name, status)}».`);
-  for (const x of Object.values(C)) if (['dead', 'unconscious'].includes(now[x.id] ?? x.status) && (state.scene.present.some(p => p.id === x.id))) prose.forEach((t, i) => {
-    if (i > (now[x.id] ? shownAt[x.id] ?? Infinity : -1) && !(now[x.id] && shownAt[x.id] === -1) && !UNREAL_LINE.test(t) && about(t, x, ACTS)) bad('outcome_undone', t, `${x.name}: ${(now[x.id] ?? x.status) === 'dead' ? 'погиб(ла)' : 'без сознания'} и так действовать не может.`);
-  });
-  for (const l of all.filter(x => x.kind === 'speech' && x.who)) for (const x of Object.values(C)) if (['dead', 'unconscious'].includes(x.status) && mentions(l.who, x.name)) bad('fallen_speaks', l.text, `${x.name} не может говорить: ${x.status === 'dead' ? 'погиб(ла)' : 'без сознания'}.`);
+  // После исхода о лежащем можно сказать лишь то, что он лежит: перечислено разрешённое, а не запрещённое (fallen.js).
+  const fallen = cast.map(p => ({...p, status: now[p.id] ?? p.status, fresh: !!now[p.id], from: now[p.id] ? shownAt[p.id] : -1})).filter(p => ['dead', 'unconscious'].includes(p.status) && !(p.fresh && p.from === -1));
+  const is = p => (p.status === 'dead' ? 'погиб(ла)' : 'без сознания');
+  for (const x of contradictions(told, fallen, cast)) { const p = fallen.find(y => y.id === x.id);
+    bad(x.what === 'под сомнением' ? 'outcome_doubted' : 'outcome_undone', x.fragment, x.what === 'под сомнением' ? `${p.name}: ${is(p)} — это установлено; вопрос и сомнение здесь его отменяют. Уберите фразу.`
+      : x.what === 'взято назад' ? `${p.name}: ${is(p)}, и сказанное рядом берёт это назад. Уберите фразу.` : `${p.name}: ${is(p)} и так действовать не может. Если фраза о другом человеке — назовите его по имени; о прошлом — скажите, что это было раньше.`); }
+  all.forEach((l, line) => { if (l.kind === 'speech' && l.who) for (const p of fallen) if ((mentions(l.who, p.name) || p.kind === 'player' && isPlayer(l.who)) && (!p.fresh || line > told[p.from].line)) bad('fallen_speaks', l.text, `${p.name} не может говорить: ${is(p)}.`); });
   if (actor?.kind === 'player' && /(?:^|[^а-я])(?:бью|ударяю|стреляю|режу|пинаю|толкаю|луплю)(?=$|[^а-я])/.test(source) && !(turn.acts ?? []).some(a => ['strike', 'shove'].includes(a.kind)))
     note('violence_unmarked', turn.player_text, 'Игрок пишет о насилии, а акта strike или shove в разборе нет: телесного исхода у этого хода не будет.');
   // Неуязвимость код рассудить не может: только обратить внимание.

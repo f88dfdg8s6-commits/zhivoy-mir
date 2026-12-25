@@ -40,10 +40,17 @@ export const wait = (ctx, u, hours) => ctx.narrator('advance_time', {operation_i
 export const act = (kind, target, quote, extra = {}) => ({kind, target, quote, ...extra});
 let n = 0;
 /** Ход целиком через рассказчика; текст — цитаты актов подряд. */
+/** Ход, о котором сервер переспросил: игрок отвечает «да». Вопрос должен быть только о тяжести исхода, если не сказано иначе (odd). */
+export function sure(ctx, input, {odd = false, reply = 'Да'} = {}) {
+  try { return ctx.narrator('submit_action', input); } catch (e) {
+    if (e.code !== 'ACTION_UNCLEAR' || !e.details.confirm || e.details.unclear.length && !odd) throw e;
+    return ctx.narrator('submit_action', {...input, confirm: {id: e.details.confirm.id, reply}});
+  }
+}
 export function play(ctx, u, acts, {text, seconds = 5, facts = [], actor = 'player', extraText = '', lines = []} = {}) {
   const turn_id = `t${++n}`;
   const player_text = text ?? [...acts.map(a => a.quote), ...acts.map(a => a.circumstances?.quote).filter(Boolean), ...facts.map(f => f.quote), extraText].filter(Boolean).join('. ');
-  const res = ctx.narrator('submit_action', {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id, actor_id: actor, duration_seconds: seconds, player_text, acts, ...(facts.length ? {facts} : {})});
+  const res = sure(ctx, {operation_id: op(), universe_id: u, expected_revision: rev(ctx, u), turn_id, actor_id: actor, duration_seconds: seconds, player_text, acts, ...(facts.length ? {facts} : {})});
   // Исход, установленный сервером, рассказчик обязан изобразить.
   const fate = (res.narration_requirements.outcome?.list ?? []).filter(x => x.result !== 'hurt').map(x => `*${x.who} ${x.result === 'dead' ? 'погибает' : 'теряет сознание'}.*`);
   const nar = liteNarration(ctx, u, res, {extra: [...lines, ...fate]});

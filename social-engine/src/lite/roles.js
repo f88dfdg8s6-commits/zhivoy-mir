@@ -139,7 +139,7 @@ export function recipient(cl, zone, {kind, target, content, told}, x) {
     if (HANDS.has(kind) || !content && kind !== 'gift') { if (has.some(z => z.id === target)) return yes; if (weak.length) return no(weak[0].name); }
     if (called.length && (content || told || YOU.test(cl[zone[0]].sentence))) return called.some(z => z.v.id === target) ? yes : call.length ? no(called[0].v.name) : ask();
   }
-  if (!content && HANDS.has(kind) && !has.some(z => z.id === target)) { const pet = words.find(y => /^(?:кот(?:а|у|ов)|кошк|котен|собак|пс[аеу]$|щен|лошад|птиц|голуб|попуга)/.test(y)); if (pet) return no(pet); } // «накормил кота»
+  if (!content && HANDS.has(kind) && !has.some(z => z.id === target)) { const pet = words.find((y, j) => !PREP.test(words[j - 1] ?? '') && /^(?:кота|кошку|котенка|собаку|пса|щенка|лошадь|птицу|птиц|голубей|попугая)$/.test(y)); if (pet) return no(pet); } // «накормил кота»
   // Местоимение или ничего: последний подходящий из названных в ходе, иначе единственный подходящий в сцене, иначе прежний собеседник.
   const minus = j => words[j - 1] === 'не' || PREP.test(words[j - 1] ?? '') && words[j - 2] === 'не', pr = content ? null : words.find((y, j) => (HER.test(y) || HIM.test(y)) && !minus(j) && !(DAT.has(kind) && /^(?:его|ее|их)$/.test(y) && !(sexOf(T) === 'f' ? HER : HIM).test(y))); if (!content && !pr && words.some((y, j) => (sexOf(T) === 'f' ? HER : HIM).test(y) && minus(j))) return no();
   const S = !pr ? null : HER.test(pr) ? 'f' : pr === 'им' ? null : 'm';

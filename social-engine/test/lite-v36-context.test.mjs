@@ -30,9 +30,9 @@ test('36-W01 уточнение после точки, цитата, мысль,
   const ask = fails('ACTION_UNCLEAR', () => submit(ctx, u, SHOTS[0], [shot()])).details.confirm;
   fails('ACTION_NOT_STATED', () => submit(ctx, u, SHOTS[0], [shot()], {confirm: {id: ask.id, reply: 'Нет, конечно'}}), 'игрок сказал «нет», а рассказчик оставил выстрел'); assert.equal(snapshot(ctx, u), before);
   submit(ctx, u, SHOTS[0], [], {confirm: {id: ask.id, reply: 'Нет, конечно'}}); assert.equal(hits(ctx, u).length, 0); assert.equal(state(ctx, u).characters.nina.status, 'alive');
-  assert.deepEqual(state(ctx, u).interpretation_overrides.map(o => o.kind), ['denied']);
+  assert.deepEqual((state(ctx, u).interpretation_overrides ?? []).map(o => o.kind), ['denied']);
   const y = setup('w01y'), q = fails('ACTION_UNCLEAR', () => submit(y.ctx, y.u, SHOTS[1], [shot()])).details.confirm; submit(y.ctx, y.u, SHOTS[1], [shot()], {confirm: {id: q.id, reply: 'Да, по-настоящему'}});
-  assert.deepEqual(hits(y.ctx, y.u).map(p => p.force), ['firearm']); const note = state(y.ctx, y.u).interpretation_overrides.at(-1); assert.equal(note.kind, 'confirmed'); assert.match(note.reason, /Да, по-настоящему/);
+  assert.deepEqual(hits(y.ctx, y.u).map(p => p.force), ['firearm']); const note = state(y.ctx, y.u).interpretation_overrides?.at(-1); assert.equal(note?.kind, 'confirmed'); assert.match(note.reason, /Да, по-настоящему/);
 });
 test('36-W02 подтверждение — о том самом ходе, том самом человеке и том самом моменте; «да, но…» — не «да»', () => {
   const {ctx, u} = setup('w02'), t = 'Я стреляю в неё', ask = (to = 'nina') => fails('ACTION_UNCLEAR', () => submit(ctx, u, t, [shot(t, to)])).details.confirm, a = ask(), b = ask('vera'); assert.notEqual(a.id, b.id); assert.match(b.question, /Вера Лисицына/);
@@ -108,7 +108,7 @@ test('36-W08 после гибели: вопрос, сомнение, «ошиб
   assert.equal(next('Нина заваривает чай.'), false); assert.equal(next('Нина любила этот двор.'), true); assert.equal(next('Вера вспоминает, как Нина смеялась.'), true);
 });
 test('36-W09 исход пишет сервер: последний абзац сохранённого текста — его, что бы ни стояло выше; повтор не дублируется; запасной текст — так же', () => {
-  const x = fatal('w09'), r = x.tell(DEATH, '*Вера вскрикивает.*'), stored = () => last(x.ctx, x.u).final.narration; assert.equal(r.committed, true); assert.ok(r.final_text.endsWith(`*Вера вскрикивает.*\n\n${DEATH}`)); assert.equal(stored(), r.final_text); assert.deepEqual(r.outcome, ['Нина Ершова погибает.']);
+  const x = fatal('w09'), r = x.tell(DEATH, '*Вера вскрикивает.*'), stored = () => last(x.ctx, x.u).final.narration; assert.equal(r.committed, true); assert.ok(r.final_text?.endsWith(`*Вера вскрикивает.*\n\n${DEATH}`)); assert.equal(stored(), r.final_text); assert.deepEqual(r.outcome, ['Нина Ершова погибает.']);
   const y = fatal('w09b'), q = y.tell(DEATH); assert.equal(q.final_text.split(DEATH).length, 2, 'строка одна');
   const z = fatal('w09c'), f = z.ctx.narrator('commit_turn', {operation_id: op(), universe_id: z.u, expected_revision: rev(z.ctx, z.u), turn_id: z.res.turn_id, fallback: true}); assert.ok(f.narration.endsWith(DEATH)); assert.equal(last(z.ctx, z.u).final.narration, f.narration);
   assert.equal(seal('А\n\n*В.*\n\n*Г.*', ['В.', 'Г.']), 'А\n\n*В.*\n\n*Г.*'); assert.equal(seal('А\n\n*Г.*', ['В.', 'Г.']), 'А\n\n*В.*\n\n*Г.*'); assert.equal(seal('А', []), 'А');
@@ -143,7 +143,7 @@ test('36-W11 по HTTP, с сохранением, чтением состоян
       const L = res.narration_requirements.outcome.list.filter(x => x.line); killed = L.length === 1 && L[0].result === 'dead' && L[0].who.startsWith('Нина') ? L[0] : null; }
     assert.ok(killed, 'никто не погиб'); const lines = res.narration_requirements.outcome.list.filter(x => x.line).map(x => `*${x.line}*`), she = killed.who.split(' ')[0];
     for (const x of [`*${she} — кто знает, что с ней?*`, `*${she} встаёт и уходит.*`, `*${she} заполняет анкету и набирает номер врача.*`, '*Ошибка. Пуля прошла мимо.*', `*${she} погибает? Никто пока не знает.*`]) { const r = await draft(res, [...lines, x]); assert.equal(r.committed, false, x); }
-    await restart(); assert.equal((await draft(res, [...lines, `*${she} встаёт и уходит.*`])).committed, false); const ok = await draft(res, [...lines, '*Во дворе становится тихо.*']); assert.equal(ok.committed, true, JSON.stringify(ok.violations)); assert.ok(ok.final_text.endsWith(lines.at(-1)));
+    await restart(); assert.equal((await draft(res, [...lines, `*${she} встаёт и уходит.*`])).committed, false); const ok = await draft(res, [...lines, '*Во дворе становится тихо.*']); assert.equal(ok.committed, true, JSON.stringify(ok.violations)); assert.ok(ok.final_text?.endsWith(lines.at(-1)));
     await restart(); assert.equal(st().turns[res.turn_id].final.narration, ok.final_text); assert.equal(Object.values(st().characters).find(c => c.name === killed.who).status, 'dead'); assert.equal((await call('verify_integrity', {universe_id: u}, O)).ok, true);
   } finally { await stop(); engine.close(); }
 });
